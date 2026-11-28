@@ -6,7 +6,7 @@ import { HOST } from "@/lib/film/host";
 import { askOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
 import { secs } from "./format";
 import { Icon } from "./icons";
-import { Check, SubTop, busyLine, trackLabel, useNow } from "./parts";
+import { Check, SubTop, busyLine, useNow } from "./parts";
 
 function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: boolean; gen: GenState; now: number }) {
   const sid = s.id;
@@ -37,8 +37,8 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
           {head}
           <span className="m">{meta}</span>
         </span>
-        <span className="go">
-          <Icon name="play" />
+        <span className="go" aria-hidden="true">
+          <Icon name="chev" />
         </span>
       </a>
     );
@@ -107,6 +107,12 @@ function DeleteSeries({ id }: { id: string }) {
       )}
     </div>
   );
+}
+
+/** 시리즈 제목 끝의 괄호(개념 이름)는 제목 아래 회색 줄로 내린다: "…정해질까? (이항모형)" → 제목 "…정해질까?", 꼬리 "이항모형" */
+function splitTitle(t: string): { title: string; tag: string } {
+  const m = /^(.*\S)\s*\(([^()]{1,20})\)\s*$/.exec(t);
+  return m ? { title: m[1], tag: m[2] } : { title: t, tag: "" };
 }
 
 function noteOf(gen: GenState, id: string): string {
@@ -179,28 +185,30 @@ export default function SeriesView({ id }: { id: string }) {
   const done = have.filter((k) => seenOf(id, k)?.done).length;
   // 이어 보기: 아직 다 보지 않은 첫 편 (모두 봤으면 첫 편)
   const cont = have.find((k) => !seenOf(id, k)?.done) ?? have[0];
+  const head = splitTitle(s.title || "이름 없는 시리즈");
+  // 만든 편의 길이를 더해 대략 몇 분짜리인지 (만들지 않은 편은 셈하지 않는다)
+  const mins = have.length === n ? Math.round(have.reduce((a, k) => a + (loadShort(id, k)?.dur || 0), 0) / 60) : 0;
   return (
     <>
       <SubTop />
-      <div className="shead">
-        <span className="label">{trackLabel(s)}</span>
-        <h1>{s.title || "이름 없는 시리즈"}</h1>
-        <p className="sub">{s.kicker}</p>
+      <div className="shead sh2">
+        <p className="kick">{s.kicker}</p>
+        <h1>{head.title}</h1>
+        <p className="sub">{(head.tag ? head.tag + " · " : "") + `${n}편` + (mins ? ` · 약 ${mins}분` : "")}</p>
       </div>
       <div className="seen">
-        <span>본 편</span>
         <div className="bar" aria-hidden="true">
           <i style={{ width: (n ? Math.round((done / n) * 100) : 0) + "%" }} />
         </div>
-        <b>{`${done} / ${n}`}</b>
+        <b>{done ? `${done}편 봤어요` : "아직 안 봤어요"}</b>
       </div>
       {s.plan.after ? (
         <div className="after">
-          <b>다 보고 나면</b>
+          <b>다 보면 할 수 있어요</b>
           {s.plan.after}
         </div>
       ) : null}
-      {s.plan.example ? <p className="fine ex">{"시리즈 내내 쓰는 예시: " + s.plan.example}</p> : null}
+      {s.plan.example ? <p className="fine ex">{"예시 · " + s.plan.example}</p> : null}
       {/* 미리 만드는 편은 목록의 그 줄에서만 알린다: 누르지 않은 것 때문에 화면이 밀려 내려가지 않게 */}
       {mine && !mine.ahead ? <Making s={s} k={mine.k} message={mine.message} t0={mine.t0} have={have} /> : null}
       <div className="list">
@@ -218,7 +226,7 @@ export default function SeriesView({ id }: { id: string }) {
       {cont ? (
         <div className="dock">
           <a className="btn primary" href={`#w-${id}-${cont}`}>
-            {done && done < have.length ? "이어 보기 →" : done ? "처음부터 다시 보기 →" : `${cont}편부터 보기 →`}
+            {done && done < have.length ? "이어 보기" : done ? "처음부터 다시 보기" : `${cont}편부터 보기`}
           </a>
         </div>
       ) : null}

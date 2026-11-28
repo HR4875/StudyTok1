@@ -33,6 +33,16 @@ const ICONS = {
     </>
   ),
   up: <path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 19h14" {...stroke(2.2)} />,
+  chev: <path d="M9.5 5.5l6.5 6.5-6.5 6.5" {...stroke(2.2)} />,
+  home: <path d="M12 3.2 3 10.3V21h6.2v-6h5.6v6H21V10.3z" fill="currentColor" />,
+  list: <path d="M4 5h16v3H4zm0 5.5h16v3H4zM4 16h10v3H4z" fill="currentColor" />,
+  text: <path d="M5 7h14M5 12h9" {...stroke(2.2)} />,
+  note: (
+    <>
+      <rect x="6" y="3.5" width="12" height="17" rx="2.2" {...stroke(2)} />
+      <path d="M9 9h6M9 13h6" {...stroke(2)} />
+    </>
+  ),
   prev: (
     <>
       <path d="M18 5.2v13.6a.8.8 0 0 1-1.25.66L7 12.66a.8.8 0 0 1 0-1.32l9.75-6.8A.8.8 0 0 1 18 5.2z" fill="currentColor" />
