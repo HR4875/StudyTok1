@@ -5,8 +5,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { H, W, type Script } from "@/lib/film";
 import { HOST } from "@/lib/film/host";
-import { getPrefs, getSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
-import { dueReviews, finishProgress, introSeen, recordReview, saveProgress, seeIntro, spacedOn, useStudy } from "@/lib/film/study";
+import { getPrefs, getSeries, listSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
+import { dueReviews, finishProgress, introSeen, progressOf, recordReview, saveProgress, seeIntro, spacedOn, useStudy } from "@/lib/film/study";
 import { continueRange } from "./makeDraft";
 import { burstFrom } from "./fx";
 import { Icon } from "./icons";
@@ -293,12 +293,28 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
   );
 }
 
+/** 아직 끝까지 보지 않은 다른 내 시리즈: 보던 편이 있으면 그 편부터, 아니면 만든 첫 편부터 */
+function nextSeriesAfter(sid: string): { href: string } | null {
+  for (const s of listSeries("mine")) {
+    if (s.id === sid) continue;
+    const p = progressOf(s.id);
+    if (p && p.done) continue;
+    const ks = madeKs(s);
+    if (!ks.length) continue;
+    const k = p && ks.includes(p.k) ? p.k : ks[0];
+    return { href: `#w-${s.id}-${k}` };
+  }
+  return null;
+}
+
 /** 끝 화면 (완주 화면): 틀린 문제 다시 풀기, 다음 편이나 다음 범위 이어서 만들기, 처음부터 다시 보기 */
 function EndCard({ sid, drill, label, more, total, have, quizN, onTop }: { sid: string; drill: Drill; label: string; more: boolean; total: number; have: number; quizN: number; onTop: () => void }) {
   useFilmStore();
   useStudy();
   const wrong = drill === "review" ? 0 : wrongKs(sid).length;
   const next = drill || more ? null : nextRangeOf(sid);
+  // 완주 뒤 "다음": 같은 자료의 다음 범위가 없으면, 아직 다 보지 않은 내 시리즈 하나 (없으면 새 자료 올리기)
+  const after = drill || more || next ? null : nextSeriesAfter(sid);
   if (drill) {
     const left = drill === "wrong" ? wrong : dueReviews().length;
     return (
@@ -340,9 +356,13 @@ function EndCard({ sid, drill, label, more, total, have, quizN, onTop }: { sid: 
           <button type="button" className="btn primary" onClick={() => continueRange(next)}>
             {`다음 범위 이어서 만들기 · ${next.from}쪽~`}
           </button>
+        ) : after ? (
+          <a className="btn primary" href={after.href}>
+            다음 시리즈 보기 →
+          </a>
         ) : (
-          <a className="btn primary" href="#home">
-            홈으로
+          <a className="btn primary" href="#make">
+            새 자료 올리기 →
           </a>
         )}
         <button type="button" className="btn ghost" onClick={onTop}>

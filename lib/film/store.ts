@@ -3,6 +3,7 @@
 // 아직 로그인과 서버 저장이 없어서 localStorage에 둔다. 저장이 막힌 브라우저(사생활 보호 창 등)에서도 화면은 그대로 동작한다.
 import { useSyncExternalStore } from "react";
 import { BUILT_SERIES, SAMPLES, type BuiltShort } from "./library";
+import { FILM_LIMITS } from "./types";
 import { briefOf, checkScript, parsePlan, usablePlan, type Checked, type SeriesPlan } from "./plan";
 import { BUILT_DESIGN, designForShort, type DesignPick } from "./design";
 import { SKINS } from "./skins";
@@ -336,8 +337,17 @@ export function setShortSkin(sid: string, k: number, skin: string): void {
 /** 같은 PDF의 다음 쪽부터 이어서 만들 수 있으면 그 범위 */
 export function nextRangeOf(sid: string): { file: string; from: number; last: number } | null {
   const d = init().made.series.find((x) => x.id === sid);
-  if (!d || !d.file || !d.to || !d.last || d.to >= d.last) return null;
-  return { file: d.file, from: d.to + 1, last: d.last };
+  if (!d || !d.file || !d.to || !d.last) return null;
+  // 계획은 앞에서부터 최대 몇 편까지만 세운다. 편 수가 꽉 찼는데 계획이 인용한 마지막 쪽이 고른 범위보다 앞이면,
+  // 뒤쪽은 다루지 못한 것이라 그다음 쪽부터 이어서 만든다 (계획에 쪽 표시가 없으면 고른 범위의 끝을 쓴다).
+  let to = d.to;
+  const plan = getSeries(sid)?.plan;
+  if (plan && plan.shorts.length >= FILM_LIMITS.planDefault) {
+    const pages = plan.shorts.flatMap((x) => (x.src.match(/\d+/g) || []).map(Number)).filter((n) => n >= 1 && n <= (d.to || 0));
+    if (pages.length) to = Math.min(d.to, Math.max(...pages));
+  }
+  if (to >= d.last) return null;
+  return { file: d.file, from: to + 1, last: d.last };
 }
 export const seenOf = (sid: string, k: number): Seen | undefined => init().seen[keyOf(sid, k)];
 export function markSeen(sid: string, k: number, patch: Seen): void {
