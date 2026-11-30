@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { recommendDesign } from "@/lib/film/design";
 import { SKINS, SKIN_LIST } from "@/lib/film/skins";
-import { blocking, initGen, makePlan, stopGen, useGen } from "@/lib/film/gen";
+import { blocking, initGen, makePlan, retryGen, stopGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
 import { nextPartOf } from "@/lib/film/store";
@@ -248,19 +248,21 @@ export default function MakeView() {
     void submit();
   };
 
-  const msg =
-    d.err ||
-    (gen.error && gen.error.kind === "plan"
-      ? gen.error.message
+  // 입력칸 바로 아래 알림: 무엇이 안 됐는지 한 줄, 할 일 한 줄
+  const alert: { err: boolean; title: string; text?: string } | null = d.err
+    ? { err: true, title: d.err }
+    : gen.error && gen.error.kind === "plan"
+      ? { err: true, title: "만들지 못했어요", text: gen.error.message }
       : gen.avail === "none"
-        ? HOST.makeNone
+        ? { err: true, title: "지금은 새로 만들 수 없어요", text: "이미 있는 시리즈는 그대로 볼 수 있어요." }
         : gen.avail === "down"
-          ? HOST.makeDown
+          ? { err: true, title: "서버에 연결하지 못했어요", text: "인터넷 연결을 확인하고 다시 시도해 주세요. 적은 내용은 그대로 남아 있어요." }
           : making
-            ? "지금 다른 편을 만드는 중이에요. 한 번에 하나씩 만들어서, 끝나면 새 계획을 세울 수 있어요."
+            ? { err: false, title: "지금 다른 편을 만드는 중이에요", text: "한 번에 하나씩 만들어서, 끝나면 새 계획을 세울 수 있어요." }
             : gen.busy?.ahead
-              ? "지금 다음 편을 미리 만드는 중이에요. 새 계획을 세우면 미리 만들던 편은 멈추고, 그 편은 나중에 다시 만들 수 있어요."
-              : "");
+              ? { err: false, title: "다음 편을 미리 만드는 중이에요", text: "새 계획을 세우면 미리 만들던 편은 멈추고, 그 편은 나중에 다시 만들 수 있어요." }
+              : null;
+  const failed = !d.err && !!gen.error && gen.error.kind === "plan";
 
   if (busy) return <Planning message={busy.message} titles={busy.titles} t0={busy.t0} file={d.file || d.topic.trim()} />;
 
@@ -370,6 +372,17 @@ export default function MakeView() {
             <textarea id="paste" placeholder="교재나 필기 내용을 그대로 붙여 넣어요" value={d.paste} autoFocus onChange={(e) => setDraft({ paste: e.target.value, err: "" })} />
           </div>
         ) : null}
+        {alert ? (
+          <div className={"mkalert" + (alert.err ? " err" : "")} role={alert.err ? "alert" : "status"}>
+            <span className="dot" aria-hidden="true">
+              {alert.err ? "!" : "i"}
+            </span>
+            <div>
+              <b>{alert.title}</b>
+              {alert.text ? <span>{alert.text}</span> : null}
+            </div>
+          </div>
+        ) : null}
         <DesignPicker d={d} />
         {amount ? (
           <div className={"gauge" + (amount.pct > 100 ? " over" : "")}>
@@ -391,10 +404,15 @@ export default function MakeView() {
         ) : null}
         <div className="dock">
           {rangeLine(d) ? <p className="rline">{rangeLine(d)}</p> : null}
-          {msg ? <p className="note mt0">{msg}</p> : null}
-          <button className={"btn primary" + (msg ? " mt12" : "")} type="submit" disabled={!ok || d.reading || making}>
-            {submitLabel(d)}
-          </button>
+          {gen.avail === "down" ? (
+            <button className="btn primary" type="button" onClick={retryGen}>
+              다시 시도하기
+            </button>
+          ) : (
+            <button className="btn primary" type="submit" disabled={!ok || d.reading || making}>
+              {failed ? "다시 시도하기" : submitLabel(d)}
+            </button>
+          )}
         </div>
       </form>
       {HOST.steps.length ? (
