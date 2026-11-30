@@ -439,6 +439,24 @@ export function createDirector(svg, opts = {}) {
     if (u >= 1) { const k = clamp((t - s.t0 - s.dur) / 0.25); el("circle", { cx: B.x, cy: B.y, r: (B.r || 70) + 40 * k, fill: "none", stroke: c, "stroke-width": 6, opacity: (0.7 * (1 - k)).toFixed(3) }, world); }
   }
 
+  // How much of a starred word is the key word: drops a Korean particle or copula ending stuck to its end ("60억도" -> 60억, "담보라고" -> 담보,
+  // "저당채권이에요" -> 저당채권) and closing punctuation. A one-syllable particle goes only when two or more characters remain ("넓이" stays).
+  function keyLen(w) {
+    let s = w.replace(/[\s.,!?…~·)」』"']+$/, "");
+    const hasB = (ch) => { const c = ch.charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 ? c % 28 !== 0 : null; };
+    const LONG = ["이에요", "이예요", "예요", "입니다", "이라고", "라고", "이라는", "라는", "이라서", "라서", "이란", "이랑", "랑", "이죠", "이지요", "이야", "으로", "에서", "에게", "까지", "부터", "처럼", "보다", "만큼", "하고", "이나", "이고"];
+    const SHORT = { "은": true, "을": true, "과": true, "이": true, "는": false, "를": false, "와": false, "가": false, "로": null, "도": null, "만": null, "의": null, "에": null, "란": false };
+    for (const p of LONG) if (s.length - p.length >= 1 && s.endsWith(p) && /[가-힣0-9A-Za-z%]$/.test(s.slice(0, -p.length))) return s.length - p.length;
+    const last = s.slice(-1), need = SHORT[last];
+    // nouns that end in what looks like a particle (원가, 결과, 정도, 천만 …) keep it
+    const NOUN = /(원|주|단|시|물|정|대|평|매|고|저|종|호|특|할|감|단|유|변|추|국|진|증|소|공|최)가$|(결|효|성|초|학|사|교|부)과$|(주|정|제|속|태|온|각|강|빈|한|용|의|지|시|보|밀|농|난|척|진|매|양|비|고|적|경|위)도$|(천|백|십|미|불|이|만)만$|(회|정|합|강|동|논|주|협|결|질|건|토|모|광|민|본|임)의$|(도|경|통|진|회|과|항|활|철)로$|(차|길|넓|높|깊|나|사|아|오|거|모|비|금|가|수|이|주|어)이$/;
+    if (last in SHORT && s.length >= 3 && !NOUN.test(s)) {
+      const b = hasB(s.slice(-2, -1));
+      if (need === null || b === null || b === need) return s.length - 1;
+    }
+    return s.length;
+  }
+
   // ---------- the sentence: arrives word by word, leaves together; *word* is in the main colour ----------
   function sayWords(lines, t, tIn, tOut, o) {
     if (t < tIn || t >= tOut + 14 * F) return;
@@ -452,9 +470,17 @@ export function createDirector(svg, opts = {}) {
         const s = t - (tIn + n * gap * F); n++;
         if (s > 0) {
           const p = E.out(clamp(s / (26 * F))), a = clamp(s / (7 * F)) * (1 - out), bl = 9 * (1 - clamp(s / (15 * F))), yy = baseY + li * pitch + (1 - p) * size * 0.32 - out * size * 0.24;
-          const hot = o.mark.some((mm) => mm[0] === li && mm[1] === j);
-          if (hot && o.marker) rr(sg, x - 8, yy - size * 0.82, (ws[j] + 16) * clamp(s / (16 * F)), size * 1.02, 10, { fill: SK.accent, opacity: a.toFixed(3) });
-          const e = text(w, x, yy, size, weight, hot && !o.marker ? SK.primary : SK.ink, "start", sg); e.setAttribute("opacity", a.toFixed(3));
+          const mm = o.mark.find((q) => q[0] === li && q[1] === j), hot = !!mm;
+          const hx = hot && mm[2] > 0 ? tw(w.slice(0, mm[2]), size, weight) : 0, hw = hot ? (mm[3] != null && mm[3] < w.length ? tw(w.slice(0, mm[3]), size, weight) : ws[j]) - hx : 0;
+          if (hot && o.marker) rr(sg, x + hx - 8, yy - size * 0.82, (hw + 16) * clamp(s / (16 * F)), size * 1.02, 10, { fill: SK.accent, opacity: a.toFixed(3) });
+          let e;
+          if (hot && !o.marker && (hx > 0 || hw < ws[j] - 0.5)) { // colour only the key part
+            e = G(sg); const pre = w.slice(0, mm[2]), mid = w.slice(mm[2], mm[3]), post = w.slice(mm[3]);
+            if (pre) text(pre, x, yy, size, weight, SK.ink, "start", e);
+            text(mid, x + hx, yy, size, weight, SK.primary, "start", e);
+            if (post) text(post, x + hx + tw(mid, size, weight), yy, size, weight, SK.ink, "start", e);
+          } else e = text(w, x, yy, size, weight, hot && !o.marker ? SK.primary : SK.ink, "start", sg);
+          e.setAttribute("opacity", a.toFixed(3));
           const f = blurF(bl * 0.4, bl, [x - 4, yy - size, ws[j] + 8, size * 1.35]); if (f) e.setAttribute("filter", f);
         }
         x += ws[j] + sp;
@@ -466,8 +492,23 @@ export function createDirector(svg, opts = {}) {
     if (lines.length > 2) { size = 64; lines = wrapWords(plain, 960, size, 800); }
     if (lines.length > 2) { size = 54; lines = wrapWords(plain, 980, size, 800).slice(0, 3); }
     size = Math.min(size, ...lines.map((l) => fitSize(l, 980, size, 800)));
+    // mark: [line, word, from, to] in the word's characters. Only the starred part is lit ("*델타*라고" lights 델타), and a word starred whole
+    // drops the particle or ending stuck to it ("*60억도*" lights 60억, "*저당채권이에요*" lights 저당채권)
     const lw = lines.map((l) => l.split(" ").length), mark = []; let li = 0, wi = 0, on = false;
-    s.text.split(" ").forEach((w) => { if (wi >= lw[li]) { li++; wi = 0; } const starts = (w.match(/\*/g) || []).length; if (starts || on) mark.push([li, wi]); if (starts % 2 === 1) on = !on; wi++; });
+    s.text.split(" ").forEach((w) => {
+      if (wi >= lw[li]) { li++; wi = 0; }
+      const plainW = w.replace(/\*/g, "");
+      let from = -1, to = -1, k = 0, inside = on;
+      for (const ch of w) { if (ch === "*") { inside = !inside; continue; } if (inside) { if (from < 0) from = k; to = k + 1; } k++; }
+      if (from >= 0) {
+        // the starred run ends at the end of the word (and the run ends in this word): trim what is not the key word itself
+        const endsHere = !inside, whole = to === plainW.length || /^[\s.,!?…~·)」』"']*$/.test(plainW.slice(to));
+        if (endsHere && whole) to = from + keyLen(plainW.slice(from, to));
+        mark.push([li, wi, from, to]);
+      }
+      on = inside;
+      wi++;
+    });
     sayWords(lines, t, s.t0, s.t1, { y: 273 + size * 0.36 + ((lines.length - 1) * size * 1.18) / 2, size, mark, marker: SK.dark });
   }
 
