@@ -369,6 +369,9 @@ function EndCard({ sid, drill, label, more, total, have, quizN, onTop }: { sid: 
           처음부터 다시 보기
         </button>
       </div>
+      <a className="homelink" href="#home">
+        홈으로
+      </a>
     </div>
   );
 }
