@@ -53,7 +53,28 @@ export interface FilmShortResult {
   model: string;
 }
 
+/** 같은 범위로 새 문제 더 만들기: 계획과, 이미 낸 문제(겹치지 않게), 문제를 낼 편 */
+export interface FilmQuizRequest {
+  planText: string;
+  /** 이미 낸 문제의 질문 글 */
+  have: string[];
+  /** 문제를 낼 편 번호 (이미 만든 편) */
+  ks: number[];
+  n: number;
+}
+
+export interface FilmQuizResult {
+  /** "QUIZ 편번호 | 질문 | 정답 | 오답 | 오답 | why=이유" 줄들 */
+  lines: string;
+  n: number;
+  secs: number;
+  model: string;
+}
+
 export const FILM_LIMITS = {
+  /** 같은 범위 새 문제: 한 번에 내는 수, 보내는 이미 낸 문제 수의 상한 */
+  quizN: 6,
+  quizHave: 80,
   /** 한 번에 계획하는 편 수: 기본값과 상한 */
   planDefault: 6,
   planMax: 14,

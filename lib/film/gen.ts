@@ -4,13 +4,15 @@
 import { pickedDesign, recommendDesign } from "./design";
 import { useSyncExternalStore } from "react";
 import { ApiError, getHealth, postStream } from "../api";
-import { FILM_LIMITS, type FilmImage, type FilmPlanResult, type FilmShortResult } from "./types";
-import { addSeries, addShort, getSeries, loadShort, subscribe } from "./store";
+import { FILM_LIMITS, type FilmImage, type FilmPlanResult, type FilmQuizResult, type FilmShortResult } from "./types";
+import { addMoreSet, moreAsked } from "./more";
+import { quizLines } from "./script";
+import { addSeries, addShort, getSeries, loadShort, madeKs, subscribe } from "./store";
 import { planToText } from "./plan";
 import { HOST } from "./host";
 
 export interface GenBusy {
-  kind: "plan" | "short";
+  kind: "plan" | "short" | "quiz";
   /** 만드는 편 (kind가 short일 때) */
   sid: string;
   k: number;
@@ -25,7 +27,7 @@ export interface GenBusy {
 }
 
 export interface GenError {
-  kind: "plan" | "short";
+  kind: "plan" | "short" | "quiz";
   sid: string;
   k: number;
   message: string;
@@ -144,7 +146,7 @@ export function clearGenError(): void {
 /** 다시 눌러도 소용없는 오류: 만들기 자체를 닫는다 */
 const DEAD = new Set(["NO_KEY", "BAD_KEY", "NO_CREDIT", "BAD_MODEL"]);
 
-function fail(kind: "plan" | "short", sid: string, k: number, e: unknown): void {
+function fail(kind: GenError["kind"], sid: string, k: number, e: unknown): void {
   const err = e instanceof ApiError ? e : new ApiError("연결이 잠깐 끊겼어요. 다시 눌러 주세요", "NETWORK");
   if (err.code === "CANCELLED") {
     set({ busy: null });
@@ -265,7 +267,7 @@ export async function makeShort(sid: string, k: number, opts: { ahead?: boolean 
  * source는 쪽마다 [p.N] 표시를 붙인 글, label은 자료 이름(없으면 주제를 쓴다).
  */
 /** from: PDF에서 만들 때 파일 이름과 쓴 마지막 쪽, 파일의 마지막 쪽 (다음 범위 이어서 만들기에 쓴다) */
-export async function makePlan(topic: string, source: string, label: string, skin = "", from?: { file: string; to: number; last: number }, images: FilmImage[] = []): Promise<string | null> {
+export async function makePlan(topic: string, source: string, label: string, skin = "", from?: { file: string; start?: number; to: number; last: number }, images: FilmImage[] = []): Promise<string | null> {
   if (gen.avail !== "ok" || !makeRoom()) return null;
   const my = new AbortController();
   ctl = my;
@@ -296,4 +298,38 @@ export async function makePlan(topic: string, source: string, label: string, ski
   }
   if (id) void makeShort(id, 1);
   return id;
+}
+
+/**
+ * 같은 범위 새 문제: 이미 만든 편들의 계획으로 확인 문제를 더 만든다 (영상은 만들지 않는다).
+ * 이 시리즈에서 이미 낸 문제(편의 확인 문제와 앞서 만든 새 문제)는 함께 보내 겹치지 않게 한다. 성공하면 새 묶음 번호, 아니면 -1.
+ */
+export async function makeQuiz(sid: string): Promise<number> {
+  const s = getSeries(sid);
+  if (gen.avail !== "ok" || !s || !s.plan || !makeRoom()) return -1;
+  const ks = madeKs(s);
+  if (!ks.length) return -1;
+  const have = [...ks.flatMap((k) => (loadShort(sid, k)?.script.quiz || []).map((q) => q.q)), ...moreAsked(sid)];
+  const my = new AbortController();
+  ctl = my;
+  set({ busy: { kind: "quiz", sid, k: 0, message: "같은 범위에서 새 문제를 고르는 중", titles: [], t0: Date.now() }, error: null });
+  try {
+    const { data } = await postStream<FilmQuizResult>(
+      "/api/film/quiz",
+      { planText: planToText(s.plan), have: have.slice(-FILM_LIMITS.quizHave), ks, n: FILM_LIMITS.quizN },
+      { signal: my.signal, onStatus: (message) => ctl === my && setBusy({ message }) },
+    );
+    const seen = new Set(have);
+    const qs = data && typeof data.lines === "string" ? quizLines(data.lines).filter((q) => ks.includes(q.k) && !seen.has(q.q)) : [];
+    if (!qs.length) throw new ApiError("새 문제를 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT");
+    const i = addMoreSet(sid, qs);
+    used = true;
+    if (ctl === my) set({ busy: null });
+    return i;
+  } catch (e) {
+    if (ctl === my) fail("quiz", sid, 0, e);
+    return -1;
+  } finally {
+    if (ctl === my) ctl = null;
+  }
 }

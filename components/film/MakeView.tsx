@@ -6,6 +6,7 @@ import { SKINS, SKIN_LIST } from "@/lib/film/skins";
 import { blocking, initGen, makePlan, stopGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
+import { nextPartOf } from "@/lib/film/store";
 import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
 import { FILE_ACCEPT, getDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
@@ -40,7 +41,7 @@ async function submit() {
   }
   setDraft({ err: "" });
   const used = d.pages ? pickPages(d.pages, d.range, FILM_LIMITS.sourceChars).used : [];
-  const from = d.pages && used.length && d.pages.length ? { file: d.file, to: used[used.length - 1].n, last: d.pages[d.pages.length - 1].n } : undefined;
+  const from = d.pages && used.length && d.pages.length ? { file: d.file, start: used[0].n, to: used[used.length - 1].n, last: d.pages[d.pages.length - 1].n } : undefined;
   const id = await makePlan(topic, source, d.pages || images.length ? d.file : "", d.skin, from, images);
   // 기다리는 동안 다른 화면으로 갔으면 그 화면을 그대로 둔다
   if (id && window.location.hash === "#make") window.location.hash = "#s-" + id;
@@ -107,6 +108,20 @@ function amountOf(d: MakeDraft) {
   const lo = ns.length ? Math.min(...ns) : 0;
   const hi = ns.length ? Math.max(...ns) : 0;
   return { pct: Math.round((chars / cap) * 100), pages: sel.length, used: picked.used.length, all: picked.all, lo, hi, cut: picked.used.length < picked.all, chars: shown };
+}
+
+/** 만들기 직전 안내: 파일의 몇 쪽 중 어디로 몇 부를 만드는지, 나머지는 어떻게 이어 가는지 (파일 전체에서 만든다고 여기지 않게) */
+function rangeLine(d: MakeDraft): string {
+  if (!d.pages || d.pages.length < 2) return "";
+  const used = pickPages(d.pages, d.range, FILM_LIMITS.sourceChars).used;
+  if (!used.length) return "";
+  const last = d.pages[d.pages.length - 1].n;
+  const lo = used[0].n, hi = used[used.length - 1].n;
+  const part = nextPartOf(d.file, last);
+  const n = FILM_LIMITS.planDefault;
+  const span = lo === 1 && hi >= last ? `전체 ${last}쪽으로` : `${last}쪽 중 ${lo === hi ? lo : `${lo}–${hi}`}쪽으로`;
+  const rest = hi < last ? ` 나머지 ${hi + 1}–${last}쪽은 다 본 뒤 "이어서 만들기"로 ${part + 1}부를 만들 수 있어요.` : ` 한 번에 ${n}편까지라, ${n}편에 다 못 담은 쪽은 다 본 뒤 이어서 만들 수 있어요.`;
+  return `${span} ${part}부를 만들어요.` + rest;
 }
 
 /** 쪽 빨리 고르기 칩: 한 번에 되는 만큼(앞에서부터), 전체, 그다음 묶음 */
@@ -313,6 +328,7 @@ export default function MakeView() {
           </div>
         ) : null}
         <div className="dock">
+          {rangeLine(d) ? <p className="rline">{rangeLine(d)}</p> : null}
           {msg ? <p className="note mt0">{msg}</p> : null}
           <button className={"btn primary" + (msg ? " mt12" : "")} type="submit" disabled={!ok || d.reading || making}>
             {submitLabel(d)}

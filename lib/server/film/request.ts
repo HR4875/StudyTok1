@@ -41,3 +41,16 @@ export function parseShortRequest(body: unknown): { plan: SeriesPlan; k: number;
   if (!Number.isFinite(k) || k < 1 || k > plan.shorts.length) throw new AiError("없는 편이에요", "BAD_REQUEST", 400);
   return { plan, k, ahead: b.ahead === true };
 }
+
+/** 같은 범위 새 문제: 계획, 이미 낸 문제(겹치지 않게), 문제를 낼 편 */
+export function parseQuizRequest(body: unknown): { plan: SeriesPlan; have: string[]; ks: number[]; n: number } {
+  const b = obj(body);
+  const plan = usablePlan(parsePlan(plain(b.planText, FILM_LIMITS.planChars)));
+  if (!plan.series || !plan.shorts.length) throw new AiError("시리즈 계획을 읽지 못했어요", "BAD_REQUEST", 400);
+  const have = (Array.isArray(b.have) ? b.have : []).filter((x): x is string => typeof x === "string").slice(-FILM_LIMITS.quizHave).map((x) => plain(x, 200).replace(/\n/g, " "));
+  const all = plan.shorts.map((_, i) => i + 1);
+  const ks0 = (Array.isArray(b.ks) ? b.ks : []).map((x) => Math.round(Number(x))).filter((k) => all.includes(k));
+  const ks = ks0.length ? [...new Set(ks0)].sort((x, y) => x - y) : all;
+  const n = Math.min(10, Math.max(1, Math.round(Number(b.n)) || FILM_LIMITS.quizN));
+  return { plan, have, ks, n };
+}

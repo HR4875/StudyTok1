@@ -292,3 +292,17 @@ END 돈을 미리 받아도, 매출은 꽃을 보낸 달마다 나눠서 잡아�
 QUIZ 6개월 치 수업료 60만원을 1월에 받았어요. 1월 매출은 얼마일까요? | 10만원 | 60만원 | 0원 | why=60만원을 6개월로 나눠 한 달에 10만원씩이에요
 QUIZ 위 학원이 1월 말에 아직 수업해 줘야 하는 몫은 얼마일까요? | 50만원 | 10만원 | 60만원 | why=60만원에서 1월에 번 10만원을 빼요
 `;
+
+/** 같은 범위로 새 문제: 영상 없이 확인 문제만 더 낸다. 계획이 사실의 전부다 (계획에 없는 사실을 지어내지 않게). */
+export const QUIZ_PROMPT = `You write extra Korean multiple-choice questions for a student who has already watched a series of study shorts and wants more practice on the same pages. Below is the series plan: for each short its concept, the idea, the steps with their numbers, and the source pages. The plan is everything the student was taught, so every question must be answerable from it alone. Never invent facts, rules or numbers that the plan does not state or let the student compute.
+
+Write exactly the number of questions asked, one per line, in this notation and nothing else:
+QUIZ 편번호 | 질문 | 정답 | 오답 | 오답 | why=짧은 이유
+
+- 편번호 is the number of the short the question tests. Spread the questions over the shorts you are given, in their order, so each gets at least one when there are enough questions.
+- The first choice after the question is the right one; the app shuffles them. Give 3 or 4 choices.
+- Mix the kinds: compute with new small round numbers (different from the shorts' own example), pick the right term for a situation, spot the wrong statement, or say what changes when one thing changes. At least half should need a step of thinking, not only recall.
+- Wrong choices are the mistakes a beginner really makes (the common confusion, the forgotten step, the swapped term), never silly ones. Keep every choice short (under 20 characters when you can) and alike in length.
+- 질문 at most 60 characters, plain 해요체 Korean. why= one sentence of at most 50 characters that says why the right answer is right (with the calculation if there is one).
+- Do not repeat or lightly reword any question in the list of questions the student has already seen.
+- Use the material's own terms exactly as the plan names them.`;

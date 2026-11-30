@@ -44,8 +44,9 @@ export interface MadeSeries {
   at: number;
   /** 만들 때 고른 디자인과 그 까닭 */
   design?: DesignPick;
-  /** PDF에서 만들었으면: 파일 이름, 이번에 쓴 마지막 쪽, 파일의 마지막 쪽 (다음 범위 이어서 만들기) */
+  /** PDF에서 만들었으면: 파일 이름, 이번에 읽은 첫 쪽과 마지막 쪽, 파일의 마지막 쪽 (다음 범위 이어서 만들기) */
   file?: string;
+  start?: number;
   to?: number;
   last?: number;
 }
@@ -175,7 +176,7 @@ function cleanMade(v: unknown): Made {
   for (const d of Array.isArray(v.series) ? (v.series as unknown[]) : []) {
     if (!isObj(d) || typeof d.id !== "string" || !SERIES_ID.test(d.id) || ids.has(d.id) || typeof d.planText !== "string") continue;
     ids.add(d.id);
-    out.series.push({ id: d.id, kicker: typeof d.kicker === "string" ? d.kicker.slice(0, 80) : "내 자료", planText: d.planText, secs: num(d.secs), cut: d.cut === true, usd: num(d.usd), at: num(d.at), design: cleanDesign(d.design), ...(typeof d.file === "string" && num(d.to) > 0 && num(d.last) > 0 ? { file: d.file.slice(0, 200), to: num(d.to), last: num(d.last) } : {}) });
+    out.series.push({ id: d.id, kicker: typeof d.kicker === "string" ? d.kicker.slice(0, 80) : "내 자료", planText: d.planText, secs: num(d.secs), cut: d.cut === true, usd: num(d.usd), at: num(d.at), design: cleanDesign(d.design), ...(typeof d.file === "string" && num(d.to) > 0 && num(d.last) > 0 ? { file: d.file.slice(0, 200), to: num(d.to), last: num(d.last), ...(num(d.start) > 0 ? { start: num(d.start) } : {}) } : {}) });
   }
   if (isObj(v.shorts))
     for (const [key, m] of Object.entries(v.shorts)) {
@@ -334,21 +335,59 @@ export function setShortSkin(sid: string, k: number, skin: string): void {
   if (!SKINS[skin] || !SHORT_KEY.test(key)) return;
   setPrefs({ skins: { ...init().prefs.skins, [key]: skin } });
 }
-/** 같은 PDF의 다음 쪽부터 이어서 만들 수 있으면 그 범위 */
-export function nextRangeOf(sid: string): { file: string; from: number; last: number } | null {
-  const d = init().made.series.find((x) => x.id === sid);
-  if (!d || !d.file || !d.to || !d.last) return null;
-  // 계획은 앞에서부터 최대 몇 편까지만 세운다. 편 수가 꽉 찼는데 계획이 인용한 마지막 쪽이 고른 범위보다 앞이면,
-  // 뒤쪽은 다루지 못한 것이라 그다음 쪽부터 이어서 만든다 (계획에 쪽 표시가 없으면 고른 범위의 끝을 쓴다).
-  let to = d.to;
-  const plan = getSeries(sid)?.plan;
-  if (plan && plan.shorts.length >= FILM_LIMITS.planDefault) {
-    const pages = plan.shorts.flatMap((x) => (x.src.match(/\d+/g) || []).map(Number)).filter((n) => n >= 1 && n <= (d.to || 0));
-    if (pages.length) to = Math.min(d.to, Math.max(...pages));
-  }
-  if (to >= d.last) return null;
-  return { file: d.file, from: to + 1, last: d.last };
+/** 한 시리즈가 PDF의 어디를 다뤘는지 */
+export interface Cover {
+  file: string;
+  /** 읽은 첫 쪽 */
+  start: number;
+  /** 계획이 실제로 다룬 마지막 쪽 */
+  end: number;
+  /** 파일의 마지막 쪽 */
+  last: number;
+  /** 같은 파일에서 만든 몇 번째 시리즈인지 (1부, 2부…) */
+  part: number;
 }
+const pagesCited = (plan: SeriesPlan | null | undefined): number[] => (plan ? plan.shorts.flatMap((x) => (x.src.match(/\d+/g) || []).map(Number)) : []);
+function coverOfMade(d: MadeSeries): Omit<Cover, "part"> | null {
+  if (!d.file || !d.to || !d.last) return null;
+  const plan = getSeries(d.id)?.plan;
+  const cited = pagesCited(plan).filter((n) => n >= 1 && n <= (d.to || 0));
+  const start = d.start || (cited.length ? Math.min(...cited) : 1);
+  // 계획은 앞에서부터 최대 몇 편까지만 세운다. 편 수가 꽉 찼는데 계획이 인용한 마지막 쪽이 고른 범위보다 앞이면,
+  // 뒤쪽은 다루지 못한 것이라 그 쪽까지만 다룬 것으로 본다 (계획에 쪽 표시가 없으면 고른 범위의 끝을 쓴다).
+  let end = d.to;
+  if (plan && plan.shorts.length >= FILM_LIMITS.planDefault && cited.length) end = Math.min(d.to, Math.max(...cited));
+  return { file: d.file, start: Math.min(start, end), end, last: d.last };
+}
+/** 같은 파일에서 만든 시리즈들 (만든 순서대로) */
+function sameFile(file: string, last: number): MadeSeries[] {
+  return init().made.series.filter((x) => x.file === file && x.last === last).sort((a, b) => a.at - b.at);
+}
+export function coverOf(sid: string): Cover | null {
+  const d = init().made.series.find((x) => x.id === sid);
+  const c = d ? coverOfMade(d) : null;
+  if (!d || !c) return null;
+  return { ...c, part: sameFile(c.file, c.last).findIndex((x) => x.id === sid) + 1 };
+}
+/** 같은 파일에서 만든 모든 시리즈가 다룬 쪽 (진행 막대용) */
+export function coversOfFile(sid: string): { sid: string; start: number; end: number }[] {
+  const c = coverOf(sid);
+  if (!c) return [];
+  return sameFile(c.file, c.last).flatMap((x) => {
+    const y = coverOfMade(x);
+    return y ? [{ sid: x.id, start: y.start, end: y.end }] : [];
+  });
+}
+/** 같은 PDF의 다음 쪽부터 이어서 만들 수 있으면 그 범위. 그 쪽부터 만든 시리즈가 이미 있으면 made에 그 id */
+export function nextRangeOf(sid: string): { file: string; from: number; last: number; made?: string } | null {
+  const c = coverOf(sid);
+  if (!c || c.end >= c.last) return null;
+  const from = c.end + 1;
+  const made = coversOfFile(sid).find((x) => x.sid !== sid && x.start <= from && from <= x.end)?.sid;
+  return { file: c.file, from, last: c.last, ...(made ? { made } : {}) };
+}
+/** 새로 만들 시리즈가 같은 파일의 몇 부가 되는지 */
+export const nextPartOf = (file: string, last: number): number => sameFile(file, last).length + 1;
 export const seenOf = (sid: string, k: number): Seen | undefined => init().seen[keyOf(sid, k)];
 export function markSeen(sid: string, k: number, patch: Seen): void {
   const s = init();

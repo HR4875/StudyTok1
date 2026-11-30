@@ -3,8 +3,11 @@
 import { useEffect, useState } from "react";
 import { blocking, initGen, makeShort, stopGen, useGen, type GenState } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
-import { askOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
+import { FILM_LIMITS } from "@/lib/film/types";
+import { askOf, coverOf, coversOfFile, nextRangeOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
 import { secs } from "./format";
+import { continueRange } from "./makeDraft";
+import { MoreBox } from "./MoreQuiz";
 import { Icon } from "./icons";
 import { Check, SubTop, busyLine, trackLabel, useNow } from "./parts";
 
@@ -77,6 +80,49 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
       </span>
       {action}
     </div>
+  );
+}
+
+/** PDF에서 만든 시리즈: 파일의 몇 쪽 중 어디를 다뤘는지, 남은 쪽은 이어서 만들기 (끝까지 보지 않아도 여기서 바로) */
+function CoverBox({ id }: { id: string }) {
+  const c = coverOf(id);
+  if (!c) return null;
+  const segs = coversOfFile(id);
+  const next = nextRangeOf(id);
+  const done = new Set<number>();
+  segs.forEach((x) => {
+    for (let n = x.start; n <= x.end; n++) done.add(n);
+  });
+  const pct = (n: number) => (n / c.last) * 100 + "%";
+  const nextPart = next && next.made ? coverOf(next.made)?.part : 0;
+  return (
+    <section className="pcover" aria-label="다룬 쪽">
+      <div className="ch">
+        <b>{`${c.part}부 · p.${c.start}–${c.end}`}</b>
+        <span>{`${c.last}쪽 중 ${done.size}쪽 다뤘어요`}</span>
+      </div>
+      <div className="cbar" role="img" aria-label={`${c.last}쪽 중 ${done.size}쪽`}>
+        {segs.map((x) => (
+          <i key={x.sid} className={x.sid === id ? "me" : ""} style={{ left: pct(x.start - 1), width: pct(x.end - x.start + 1) }} />
+        ))}
+      </div>
+      {next ? (
+        next.made ? (
+          <a className="btn ghost small" href={"#s-" + next.made}>
+            {`${nextPart || c.part + 1}부 보기 · ${next.from}쪽~ →`}
+          </a>
+        ) : (
+          <>
+            <p className="fine">{`${next.from}–${c.last}쪽은 아직 다루지 않았어요. 한 시리즈는 ${FILM_LIMITS.planDefault}편까지라 남은 쪽은 이어서 만들어요.`}</p>
+            <button className="btn small" type="button" onClick={() => continueRange(next)}>
+              {`${next.from}쪽부터 이어서 만들기 →`}
+            </button>
+          </>
+        )
+      ) : (
+        <p className="fine">파일의 마지막 쪽까지 다뤘어요.</p>
+      )}
+    </section>
   );
 }
 
@@ -194,6 +240,7 @@ export default function SeriesView({ id }: { id: string }) {
         </div>
         <b>{`${done} / ${n}`}</b>
       </div>
+      <CoverBox id={id} />
       {s.plan.after ? (
         <div className="after">
           <b>다 보고 나면</b>
@@ -208,6 +255,7 @@ export default function SeriesView({ id }: { id: string }) {
           <ShortRow key={k} s={s} k={k} first={k === next} gen={gen} now={now} />
         ))}
       </div>
+      {have.length ? <MoreBox sid={id} /> : null}
       {have.length < n && noteOf(gen, id) ? <p className="note">{noteOf(gen, id)}</p> : null}
       {s.kind === "mine" ? (
         <>

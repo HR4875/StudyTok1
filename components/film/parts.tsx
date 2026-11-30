@@ -1,7 +1,7 @@
 "use client";
 // 여러 화면이 같이 쓰는 작은 조각: 로고, 뒤로 가기, 구역 제목, 트랙 번호, 만드는 중 화면의 조각, 진행 시간 시계
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { BRAND, listSeries, type Series } from "@/lib/film/store";
+import { BRAND, coverOf, listSeries, type Series } from "@/lib/film/store";
 import { Icon } from "./icons";
 
 export function Logo() {
@@ -49,9 +49,15 @@ export function trackNo(id: string): number {
 }
 /** 트랙 라벨에 쓰는 과목 이름: "파생상품 · 전공 강의자료 46쪽에서" → "파생상품", "내 자료 · 감가상각" → "감가상각" */
 export const subjectOf = (s: Series): string => s.kicker.replace(/^내 자료 · /, "").split(" · ")[0] || s.kicker;
+/** 같은 파일에서 나눠 만든 시리즈의 범위: "1부 p.1–12" (PDF에서 만든 것이 아니면 "") */
+export const partLabel = (sid: string): string => {
+  const c = coverOf(sid);
+  return c ? `${c.part}부 p.${c.start === c.end ? c.start : `${c.start}–${c.end}`}` : "";
+};
 export const trackLabel = (s: Series): string => {
   const n = trackNo(s.id);
-  return (n ? `Track #${n} : ` : "") + subjectOf(s);
+  const part = partLabel(s.id);
+  return (n ? `Track #${n} : ` : "") + subjectOf(s) + (part ? " · " + part : "");
 };
 
 /** 만드는 동안 흐른 초를 보여 주려고 0.5초마다 다시 그린다. 만들지 않을 때는 시계를 멈춘다. */
