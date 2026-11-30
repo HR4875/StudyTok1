@@ -205,3 +205,47 @@
 .film .rewind i { font-style: normal; font-size: 18px; letter-spacing: -4px; }
 @keyframes film-rew { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .film .rewind { animation-duration: .01s; animation-delay: .6s; } }
+
+/* ---------- 11/30 토스 원칙: 문제 · 정답오답 시트 · 완주 ---------- */
+/* 문제: 영어 라벨 대신 파란 작은 글자, 보기는 테두리·그림자 없는 흰 칸 */
+.film .fquiz { padding-top: 84px; }
+.film .fquiz .qkick { font: 700 14px/1.3 var(--f-body); color: var(--ocean); }
+.film .fquiz .q { margin-top: 8px; font: 800 24px/1.4 var(--f-title); letter-spacing: -0.025em; }
+.film .fquiz .q.long { font-size: 22px; }
+.film .fquiz .opts { gap: 10px; margin-top: 24px; }
+.film .fquiz .opt { min-height: 60px; margin: 0; padding: 14px 16px; gap: 12px; border: 2px solid transparent; border-radius: 16px; background: var(--surface); box-shadow: none; font: 700 18px/1.4 var(--f-body); transition: background-color .15s, border-color .15s, color .15s; }
+.film .fquiz .opt:active:not([aria-disabled="true"]) { transform: none; box-shadow: none; background: var(--chip); }
+.film .fquiz .opt .n { width: 28px; height: 28px; border-radius: 999px; background: var(--paper); color: var(--muted); font: 800 14px/1 var(--f-body); }
+.film .fquiz .opt .ok { margin-left: auto; flex: none; font: 700 15px/1 var(--f-body); color: var(--ocean); }
+.film .fquiz .opt.right { background: var(--surface); border-color: var(--ocean); color: var(--ink); }
+.film .fquiz .opt.right .n { background: var(--ocean); color: var(--white); }
+.film .fquiz .opt.wrong { border-color: transparent; color: var(--red); animation: film-shake .45s ease-in-out; }
+.film .fquiz .opt.wrong .n { background: var(--red-soft); color: var(--red); }
+.film .fquiz .opt.wrong .t { text-decoration: none; }
+.film .fquiz .opt.dim { opacity: 1; color: var(--grey); }
+.film .fquiz .fhint { font-size: 14px; }
+/* 시트: 맞든 틀리든 흰 시트에 파란 "다음" */
+.film .xsheet.fx, .film .xsheet.fx.no { background: var(--surface); gap: 8px; padding-top: 24px; border-radius: 24px 24px 0 0; }
+.film .xsheet.fx .xt, .film .xsheet.fx.no .xt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font: 800 22px/1.35 var(--f-title); letter-spacing: -0.02em; color: var(--ink); }
+.film .xsheet.fx .xt::before, .film .xsheet.fx.no .xt::before { content: none; }
+.film .xsheet.fx .xt em { font-style: normal; color: var(--ocean); }
+.film .xsheet.fx .combo { margin-left: 0; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--blue-soft); color: var(--ocean); font: 700 13px/1 var(--f-body); transform: none; }
+.film .xsheet.fx .xw { font: 500 16px/1.6 var(--f-body); }
+.film .xsheet.fx .xs { font-size: 14px; }
+.film .xsheet.fx .btn { margin-top: 12px; }
+/* 완주: 체크 동그라미, 결과 한 칸, 큰 버튼 하나와 글자 버튼 */
+.film .fend { padding-top: 96px; }
+.film .fend .fdone { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 999px; background: var(--ocean); color: var(--white); animation: film-tick .35s cubic-bezier(.3, 1.6, .5, 1); }
+.film .fend .fdone svg { width: 32px; height: 32px; }
+.film .fend h2 { margin-top: 20px; font: 800 28px/1.35 var(--f-title); letter-spacing: -0.025em; }
+.film .fend .sub { margin-top: 6px; font-size: 15px; }
+.film .fres { margin-top: 24px; padding: 4px 18px; border-radius: 20px; background: var(--surface); }
+.film .fres div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 0; font: 600 15px/1.4 var(--f-body); }
+.film .fres div + div { border-top: 1px solid var(--line1); }
+.film .fres span { color: var(--muted); flex: none; }
+.film .fres b { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.film .fres b.r { color: var(--red); }
+.film .fend .cta { display: grid; gap: 4px; }
+.film .fend .cta .btn + .textbtn { margin-top: 4px; }
+.film .fend .textbtn { width: 100%; }
+@media (prefers-reduced-motion: reduce) { .film .fend .fdone, .film .fquiz .opt.wrong { animation: none; } }
