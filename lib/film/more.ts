@@ -16,6 +16,15 @@ export interface MoreSet {
 }
 
 const KEY = "film.more";
+/**
+ * 새 문제도 오답노트와 간격 복습에 들어간다. 그 기록은 편 번호(k)로 묶이므로, 새 문제는 편 번호와 겹치지 않는
+ * 100 이상의 번호를 쓴다: 100 + 묶음 번호×10 + 묶음 안 순서 (묶음은 90개까지, 한 묶음은 10문제까지).
+ */
+export const MORE_BASE = 100;
+const MAX_SETS = 90;
+export const moreKey = (set: number, m: number): number => MORE_BASE + set * 10 + m;
+export const isMoreKey = (k: number): boolean => k >= MORE_BASE;
+const moreAt = (k: number) => ({ set: Math.floor((k - MORE_BASE) / 10), m: (k - MORE_BASE) % 10 });
 const SID = /^[a-z0-9]{1,24}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -39,7 +48,7 @@ function clean(v: unknown): Record<string, MoreSet[]> {
       const qs = s.qs.map(cleanQ).filter((q): q is MoreQ => !!q);
       return qs.length ? [{ at: Number(s.at) || 0, qs }] : [];
     });
-    if (ok.length) out[sid] = ok.slice(-30);
+    if (ok.length) out[sid] = ok.slice(0, MAX_SETS);
   }
   return out;
 }
@@ -106,7 +115,8 @@ export function openSetOf(sid: string): number {
 /** 새로 만든 묶음을 더하고 그 번호를 돌려준다 */
 export function addMoreSet(sid: string, qs: MoreQ[]): number {
   const all = { ...load() };
-  const sets = [...(all[sid] || []), { at: Date.now(), qs }];
+  if ((all[sid] || []).length >= MAX_SETS) return -1;
+  const sets = [...(all[sid] || []), { at: Date.now(), qs: qs.slice(0, 10) }];
   all[sid] = sets;
   save(all);
   return sets.length - 1;
@@ -128,3 +138,17 @@ export function moreScore(sid: string): { done: number; got: number; all: number
   const done = qs.filter((q) => q.got !== undefined);
   return { done: done.length, got: done.filter((q) => q.got).length, all: qs.length };
 }
+
+/** 오답노트·복습 번호(100 이상)로 새 문제 하나 */
+export function moreQ(sid: string, k: number): MoreQ | null {
+  if (!isMoreKey(k)) return null;
+  const { set, m } = moreAt(k);
+  return moreSet(sid, set)?.qs[m] ?? null;
+}
+export function answerMoreKey(sid: string, k: number, got: boolean): void {
+  if (!isMoreKey(k)) return;
+  const { set, m } = moreAt(k);
+  answerMore(sid, set, m, got);
+}
+/** 틀린 채로 남은 새 문제 (오답노트 번호) */
+export const moreWrongKs = (sid: string): number[] => moreSets(sid).flatMap((s, i) => s.qs.flatMap((q, m) => (q.got === false ? [moreKey(i, m)] : [])));

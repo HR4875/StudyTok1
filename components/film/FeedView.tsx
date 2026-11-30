@@ -8,7 +8,8 @@ import { HOST } from "@/lib/film/host";
 import { getPrefs, getSeries, listSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
 import { dueReviews, finishProgress, introSeen, progressOf, recordReview, saveProgress, seeIntro, spacedOn, useStudy } from "@/lib/film/study";
 import { continueRange } from "./makeDraft";
-import { answerMore, moreSet, useMore } from "@/lib/film/more";
+import { answerMoreKey, isMoreKey, moreKey, moreQ, moreSet, moreWrongKs, useMore } from "@/lib/film/more";
+import type { Quiz } from "@/lib/film";
 import { MoreButton } from "./MoreQuiz";
 import { burstFrom } from "./fx";
 import { Icon } from "./icons";
@@ -19,14 +20,16 @@ import Still from "./Still";
 
 /** 퀴즈 장의 꼬리표: review는 간격 복습으로 다시 나온 것, wrong은 틀린 문제 다시 풀기 */
 type Tag = "" | "review" | "wrong" | "more";
-type Item = { kind: "short"; k: number; key: string } | { kind: "quiz"; sid: string; k: number; key: string; tag: Tag; m?: number } | { kind: "end"; key: string };
+type Item = { kind: "short"; k: number; key: string } | { kind: "quiz"; sid: string; k: number; key: string; tag: Tag } | { kind: "end"; key: string };
 /** drill: 퀴즈만 모은 짧은 피드. wrong은 이 시리즈에서 틀린 문제, review는 오늘 복습할 문제(모든 시리즈) */
 export type Drill = "" | "wrong" | "review" | "more";
 /** 이 시리즈에서 확인 문제를 틀린 채로 남은 편 */
 export const wrongKs = (sid: string): number[] => {
   const s = getSeries(sid);
-  return s ? madeKs(s).filter((n) => seenOf(sid, n)?.quiz?.[0] === false && !!loadShort(sid, n)?.script.quiz?.length) : [];
+  return s ? [...madeKs(s).filter((n) => seenOf(sid, n)?.quiz?.[0] === false && !!loadShort(sid, n)?.script.quiz?.length), ...moreWrongKs(sid)] : [];
 };
+/** 문제 장에 낼 문제: 편의 확인 문제, 또는 같은 범위 새 문제(번호 100 이상) */
+const quizOf = (sid: string, k: number): (Quiz & { k?: number }) | null => (isMoreKey(k) ? moreQ(sid, k) : loadShort(sid, k)?.script.quiz?.[0] ?? null);
 
 const pct = (v: number) => (v * 100).toFixed(3) + "%";
 const reduced = () => {
@@ -219,7 +222,7 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded }: { sid: string; k
 }
 
 /** 넘기다 만나는 퀴즈 한 장 (기존 앱의 퀴즈 카드): 고르면 해설 시트가 올라오고, 시트의 단추로 다음 편 */
-function QuizItem({ sid, k, tag, m, set, streak, onAnswer, onNext }: { sid: string; k: number; tag: Tag; m?: number; set?: number; streak: number; onAnswer: (ok: boolean) => void; onNext: () => void }) {
+function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: number; tag: Tag; streak: number; onAnswer: (ok: boolean) => void; onNext: () => void }) {
   useStudy();
   useMore();
   // 복습 첫 안내는 처음 본 그 장에만 계속 보인다
@@ -227,9 +230,8 @@ function QuizItem({ sid, k, tag, m, set, streak, onAnswer, onNext }: { sid: stri
   useEffect(() => {
     if (intro) seeIntro();
   }, [intro]);
-  const sh = tag === "more" ? null : loadShort(sid, k);
-  // 새 문제(more)는 편의 대본이 아니라 따로 만든 묶음에서 읽는다
-  const q = tag === "more" ? moreSet(sid, set ?? -1)?.qs[m ?? -1] : sh?.script.quiz?.[0];
+  // 새 문제(번호 100 이상)는 편의 대본이 아니라 따로 만든 묶음에서 읽는다
+  const q = quizOf(sid, k);
   const [pick, setPick] = useState<number | null>(null);
   if (!q) return null;
   const done = pick != null;
@@ -239,7 +241,7 @@ function QuizItem({ sid, k, tag, m, set, streak, onAnswer, onNext }: { sid: stri
       <div className="qhead">
         <span className="label ink">QUIZ</span>
         {tag === "review" ? <span className="label sun">복습</span> : tag === "wrong" ? <span className="label red">다시 풀기</span> : tag === "more" ? <span className="label soft">새 문제</span> : null}
-        <span className="fterm">{titleOf(sid, k)}</span>
+        <span className="fterm">{titleOf(sid, q.k ?? k)}</span>
         {streak >= 2 ? <span className="combo">{`COMBO ×${streak}`}</span> : null}
       </div>
       {intro ? <p className="rintro">1·3·7일 간격 복습이에요 · 설정에서 끌 수 있어요</p> : null}
@@ -259,12 +261,12 @@ function QuizItem({ sid, k, tag, m, set, streak, onAnswer, onNext }: { sid: stri
                 const right = m === q.answer;
                 blip(right);
                 if (right) burstFrom(e.currentTarget, { x: e.clientX, y: e.clientY });
-                if (tag === "more") answerMore(sid, set ?? -1, m ?? -1, right);
+                if (isMoreKey(k)) answerMoreKey(sid, k, right);
                 else {
                   const prev = seenOf(sid, k)?.quiz || [];
                   markSeen(sid, k, { quiz: [right, ...prev.slice(1)] });
-                  recordReview(sid, k, right, tag === "review");
                 }
+                recordReview(sid, k, right, tag === "review");
                 onAnswer(right);
               }}
             >
@@ -288,7 +290,7 @@ function QuizItem({ sid, k, tag, m, set, streak, onAnswer, onNext }: { sid: stri
           <div className="xt">{ok ? "정답이에요!" : "아깝다!"}</div>
           {!ok ? <p className="xa">{`정답: ${q.choices[q.answer]}`}</p> : null}
           {q.why ? <p className="xw">{q.why}</p> : null}
-          {tag === "more" ? null : !ok ? <p className="xs">{"오답노트에 담았어요" + (spacedOn() ? " · 내일 다시 나와요" : "")}</p> : tag === "wrong" ? <p className="xs">오답노트에서 뺐어요</p> : null}
+          {!ok ? <p className="xs">{"오답노트에 담았어요" + (spacedOn() ? " · 내일 다시 나와요" : "")}</p> : tag === "wrong" ? <p className="xs">오답노트에서 뺐어요</p> : null}
           <button type="button" className={"btn " + (ok ? "primary" : "red")} onClick={onNext}>
             {ok ? "다음 →" : "알겠어요, 다음 →"}
           </button>
@@ -319,7 +321,7 @@ function EndCard({ sid, drill, set, label, more, total, have, quizN, onTop }: { 
   useFilmStore();
   useStudy();
   useMore();
-  const wrong = drill === "review" || drill === "more" ? 0 : wrongKs(sid).length;
+  const wrong = drill === "review" ? 0 : wrongKs(sid).length;
   const next = drill || more ? null : nextRangeOf(sid);
   // 완주 뒤 "다음": 같은 자료의 다음 범위가 없으면, 아직 다 보지 않은 내 시리즈 하나 (없으면 새 자료 올리기)
   const after = drill || more || next ? null : nextSeriesAfter(sid);
@@ -334,6 +336,11 @@ function EndCard({ sid, drill, set, label, more, total, have, quizN, onTop }: { 
         <p className="sub">{`${label} · ${qs.length}문제 중 ${got}개 맞힘`}</p>
         <div className="cta">
           <MoreButton sid={sid} cls="btn primary" label="새 문제 더 만들기" />
+          {wrong ? (
+            <a className="textbtn" href={"#x-" + sid}>
+              {`틀린 문제만 다시 풀기 (${wrong})`}
+            </a>
+          ) : null}
         </div>
         <div className="homelinks">
           <a className="textbtn" href={closeHref(sid)}>
@@ -424,14 +431,14 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const ks = useMemo(() => (s ? madeKs(s) : []), [s]);
   // 다시 풀 문제와 복습할 문제는 연 순간의 것으로 고정한다 (풀면서 목록이 줄어도 장이 사라지지 않게)
   const [drillList] = useState<{ sid: string; k: number }[]>(() =>
-    drill === "wrong" ? wrongKs(sid).map((n) => ({ sid, k: n })) : drill === "review" ? dueReviews().filter((r) => !!loadShort(r.sid, r.k)?.script.quiz?.length) : [],
+    drill === "wrong" ? wrongKs(sid).map((n) => ({ sid, k: n })) : drill === "review" ? dueReviews().filter((r) => !!quizOf(r.sid, r.k)) : [],
   );
-  const [reviews] = useState(() => (drill ? [] : dueReviews(sid).filter((r) => !!loadShort(sid, r.k)?.script.quiz?.length)));
+  const [reviews] = useState(() => (drill ? [] : dueReviews(sid).filter((r) => !!quizOf(sid, r.k))));
   const items = useMemo<Item[]>(() => {
     const out: Item[] = [];
     if (drill === "more") {
       const qs = moreSet(sid, k)?.qs || [];
-      for (let m = 0; m < moreN; m++) if (qs[m]) out.push({ kind: "quiz", sid, k: qs[m].k, key: `m${k}-${m}`, tag: "more", m });
+      for (let m = 0; m < moreN; m++) if (qs[m]) out.push({ kind: "quiz", sid, k: moreKey(k, m), key: `m${k}-${m}`, tag: "more" });
       out.push({ kind: "end", key: "end" });
       return out;
     }
@@ -460,7 +467,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const [streak, setStreak] = useState(0);
   const prefs = getPrefs();
   const cur = items[Math.min(index, items.length - 1)];
-  const curK = cur && cur.kind !== "end" ? cur.k : ks[ks.length - 1] || k;
+  const curK = cur && cur.kind !== "end" && !isMoreKey(cur.k) ? cur.k : ks[ks.length - 1] || k;
   const total = s ? totalOf(s) : 0;
 
   // 처음 열 때 고른 편으로 바로 간다
@@ -591,8 +598,6 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
                     sid={it.sid}
                     k={it.k}
                     tag={it.tag}
-                    m={it.m}
-                    set={k}
                     streak={streak}
                     onAnswer={(ok) => setStreak((n) => (ok ? n + 1 : 0))}
                     onNext={() => scrollTo(i + 1)}
