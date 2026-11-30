@@ -232,14 +232,11 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
   const ok = done && pick === q.answer;
   return (
     <div className="fquiz">
-      <div className="qhead">
-        <span className="label ink">QUIZ</span>
-        {tag === "review" ? <span className="label sun">복습</span> : tag === "wrong" ? <span className="label red">다시 풀기</span> : null}
-        <span className="fterm">{titleOf(sid, k)}</span>
-        {streak >= 2 ? <span className="combo">{`COMBO ×${streak}`}</span> : null}
-      </div>
+      <p className="qkick">
+        {tag === "review" ? "복습 문제" : tag === "wrong" ? "다시 풀기" : "확인 문제"}
+      </p>
       {intro ? <p className="rintro">1·3·7일 간격 복습이에요 · 설정에서 끌 수 있어요</p> : null}
-      <div className={"q" + (q.q.length > 34 ? " long" : "")}>{q.q}</div>
+      <div className={"q" + (q.q.length > 40 ? " long" : "")}>{q.q}</div>
       <div className="opts">
         {q.choices.map((c, m) => {
           const st = done ? (m === q.answer ? " right" + (m === pick ? " picked" : "") : m === pick ? " wrong" : " dim") : "";
@@ -264,90 +261,135 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
               <span className="n" aria-hidden="true">
                 {m + 1}
               </span>
-              <span className="t">
-                {c}
-                {done && m === q.answer ? (
-                  <span className="tick" aria-hidden="true">
-                    ✓
-                  </span>
-                ) : null}
-              </span>
+              <span className="t">{c}</span>
+              {done && m === q.answer ? <span className="ok">정답</span> : null}
             </button>
           );
         })}
       </div>
       {done ? (
         <div className={"xsheet fx" + (ok ? "" : " no")} role="status">
-          <div className="xt">{ok ? "정답이에요!" : "아깝다!"}</div>
-          {!ok ? <p className="xa">{`정답: ${q.choices[q.answer]}`}</p> : null}
+          <div className="xt">
+            {ok ? (
+              <span>맞았어요!</span>
+            ) : (
+              <span>
+                아까워요. 정답은 <em>{q.choices[q.answer]}</em>이에요
+              </span>
+            )}
+            {ok && streak >= 2 ? <span className="combo">{`${streak}문제 연속`}</span> : null}
+          </div>
           {q.why ? <p className="xw">{q.why}</p> : null}
           {!ok ? <p className="xs">{"오답노트에 담았어요" + (spacedOn() ? " · 내일 다시 나와요" : "")}</p> : tag === "wrong" ? <p className="xs">오답노트에서 뺐어요</p> : null}
-          <button type="button" className={"btn " + (ok ? "primary" : "red")} onClick={onNext}>
-            {ok ? "다음 →" : "알겠어요, 다음 →"}
+          <button type="button" className="btn primary" onClick={onNext}>
+            다음
           </button>
         </div>
       ) : (
-        <p className="fhint">정답을 골라 보세요 · 넘기면 건너뛰기</p>
+        <p className="fhint">정답을 골라 보세요 · 넘기면 건너뛰어요</p>
       )}
     </div>
   );
 }
 
-/** 끝 화면 (완주 화면): 틀린 문제 다시 풀기, 다음 편이나 다음 범위 이어서 만들기, 처음부터 다시 보기 */
-function EndCard({ sid, drill, label, more, total, have, quizN, onTop }: { sid: string; drill: Drill; label: string; more: boolean; total: number; have: number; quizN: number; onTop: () => void }) {
+/** 끝 화면의 체크 동그라미 */
+const DoneMark = () => (
+  <span className="fdone" aria-hidden="true">
+    <Icon name="check" />
+  </span>
+);
+
+/** 끝 화면 (완주 화면): 체크 하나, 결과 숫자, 큰 버튼 하나. 틀린 문제 다시 풀기와 처음부터 다시 보기는 글자 버튼 */
+function EndCard({ sid, drill, label, more, total, ks, quizN, onTop }: { sid: string; drill: Drill; label: string; more: boolean; total: number; ks: number[]; quizN: number; onTop: () => void }) {
   useFilmStore();
   useStudy();
   const wrong = drill === "review" ? 0 : wrongKs(sid).length;
   const next = drill || more ? null : nextRangeOf(sid);
+  const spaced = spacedOn();
   if (drill) {
     const left = drill === "wrong" ? wrong : dueReviews().length;
     return (
       <div className="fend">
-        <span className="label">{drill === "review" ? "REVIEW" : "RETRY"}</span>
-        <h2>{quizN ? "다 풀었어요!" : drill === "review" ? "오늘 복습할 문제가 없어요" : "틀린 문제가 없어요"}</h2>
+        <DoneMark />
+        <h2>{quizN ? "다 풀었어요" : drill === "review" ? "오늘 복습할 문제가 없어요" : "틀린 문제가 없어요"}</h2>
         <p className="sub">{label + (quizN ? ` · ${quizN}문제` : "")}</p>
-        {spacedOn() ? <p className="rnote">맞힌 문제는 3일·7일 뒤에 한 번 더, 틀린 문제는 내일 다시 나와요.</p> : null}
+        {spaced && quizN ? (
+          <div className="fres">
+            <div>
+              <span>맞힌 문제</span>
+              <b>3일·7일 뒤 한 번 더</b>
+            </div>
+            <div>
+              <span>틀린 문제</span>
+              <b className="r">내일 다시 나와요</b>
+            </div>
+          </div>
+        ) : null}
         <div className="cta">
-          {left && quizN ? (
-            <button type="button" className="btn red" onClick={() => window.dispatchEvent(new Event("film:again"))}>
-              {`남은 ${left}개 다시 풀기 →`}
-            </button>
-          ) : null}
           <a className="btn primary" href={drill === "review" ? "#home" : closeHref(sid)}>
             {drill === "review" ? "홈으로" : "시리즈로"}
           </a>
+          {left && quizN ? (
+            <button type="button" className="textbtn" onClick={() => window.dispatchEvent(new Event("film:again"))}>
+              {`남은 ${left}문제 다시 풀기`}
+            </button>
+          ) : null}
         </div>
       </div>
     );
   }
+  // 이 시리즈의 확인 문제 결과 (처음 푼 답 기준)
+  const answered = ks.filter((n) => !!loadShort(sid, n)?.script.quiz?.length).map((n) => seenOf(sid, n)?.quiz?.[0]).filter((v) => v != null);
+  const right = answered.filter((v) => v === true).length;
+  const have = ks.length;
   return (
     <div className="fend">
-      <span className="label">FINISH</span>
-      <h2>{more ? "여기까지 만든 편을 다 봤어요" : "완주했어요!"}</h2>
-      <p className="sub">{label + (sid !== "ex" && total ? ` · ${have}/${total}편` : "")}</p>
-      {spacedOn() && quizN ? <p className="rnote">맞힌 문제는 3일·7일 뒤에 한 번 더, 틀린 문제는 내일 다시 나와요.</p> : null}
+      <DoneMark />
+      <h2>{more ? `${have}편까지 다 봤어요` : "다 봤어요"}</h2>
+      <p className="sub">{label + (sid !== "ex" && total > 1 ? ` · ${total}편 중 ${have}편` : "")}</p>
+      {answered.length ? (
+        <div className="fres">
+          <div>
+            <span>맞힌 문제</span>
+            <b>{`${right} / ${answered.length}`}</b>
+          </div>
+          {wrong ? (
+            <div>
+              <span>틀린 문제</span>
+              <b className="r">{`${wrong}개` + (spaced ? " · 내일 다시 나와요" : " · 오답노트에 있어요")}</b>
+            </div>
+          ) : null}
+          {spaced && right ? (
+            <div>
+              <span>맞힌 문제 복습</span>
+              <b>3일 뒤</b>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="cta">
-        {wrong ? (
-          <a className="btn red" href={"#x-" + sid}>
-            {`틀린 문제만 다시 풀기 (${wrong}) →`}
-          </a>
-        ) : null}
         {more ? (
           <a className="btn primary" href={"#s-" + sid}>
-            다음 편 만들러 가기 →
+            {`${have + 1}편 만들기`}
           </a>
         ) : next ? (
           <button type="button" className="btn primary" onClick={() => continueRange(next)}>
-            {`다음 범위 이어서 만들기 · ${next.from}쪽~`}
+            {`다음 범위 이어서 만들기 · ${next.from}쪽부터`}
           </button>
         ) : (
           <a className="btn primary" href="#home">
             홈으로
           </a>
         )}
-        <button type="button" className="btn ghost" onClick={onTop}>
-          처음부터 다시 보기
-        </button>
+        {wrong ? (
+          <a className="textbtn" href={"#x-" + sid}>
+            {`틀린 ${wrong}문제만 다시 풀기`}
+          </a>
+        ) : (
+          <button type="button" className="textbtn" onClick={onTop}>
+            처음부터 다시 보기
+          </button>
+        )}
       </div>
     </div>
   );
@@ -526,7 +568,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
                     onNext={() => scrollTo(i + 1)}
                   />
                 ) : (
-                  <EndCard sid={sid} drill={drill} label={label} more={more} total={total} have={ks.length} quizN={quizN} onTop={() => scrollTo(0)} />
+                  <EndCard sid={sid} drill={drill} label={label} more={more} total={total} ks={ks} quizN={quizN} onTop={() => scrollTo(0)} />
                 )}
               </div>
             </section>
@@ -538,16 +580,20 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
             <Icon name="back" />
           </a>
           <span className="fttl">
-            {cur?.kind === "short" ? titleOf(sid, cur.k) : label}
+            {cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}
             {cur?.kind === "short" && pagesOf(sid, cur.k) ? <small className="fpg">{pagesOf(sid, cur.k)}</small> : null}
           </span>
-          {drill ? <span className="count">{`${Math.min(quizAt, quizN)} / ${quizN}`}</span> : total && s?.kind !== "ex" ? <span className="count">{`${curK} / ${total}`}</span> : null}
-          <button type="button" className="ib" aria-label={prefs.sound ? "소리 끄기" : "소리 켜기"} onClick={() => api.current?.toggleSound()}>
-            <Icon name={prefs.sound ? "sound" : "mute"} />
-          </button>
-          <button type="button" className="ib" aria-label="보기 설정" onClick={() => setSets(true)}>
-            <Icon name="gear" />
-          </button>
+          {cur?.kind === "end" ? null : drill ? <span className="count">{`${Math.min(quizAt, quizN)} / ${quizN}`}</span> : total && s?.kind !== "ex" ? <span className="count">{`${curK} / ${total}`}</span> : null}
+          {cur?.kind === "short" ? (
+            <>
+              <button type="button" className="ib" aria-label={prefs.sound ? "소리 끄기" : "소리 켜기"} onClick={() => api.current?.toggleSound()}>
+                <Icon name={prefs.sound ? "sound" : "mute"} />
+              </button>
+              <button type="button" className="ib" aria-label="보기 설정" onClick={() => setSets(true)}>
+                <Icon name="gear" />
+              </button>
+            </>
+          ) : null}
         </div>
         {index === startAt && cur?.kind === "short" ? (
           <p className="fswipe" aria-hidden="true">
