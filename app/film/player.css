@@ -207,6 +207,9 @@
 @media (prefers-reduced-motion: reduce) { .film .rewind { animation-duration: .01s; animation-delay: .6s; } }
 
 .film .fend .homelink { align-self: center; margin-top: 14px; padding: 10px 16px; font: 700 15px/1 var(--f-body); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-.film .fend .homelinks { align-self: center; display: flex; gap: 4px; margin-top: 14px; }
+.film .fend .homelinks { align-self: center; display: flex; gap: 16px; margin-top: 6px; }
 .film .fend .homelinks .homelink { margin-top: 0; }
 .film .fend button.homelink { background: none; border: 0; cursor: pointer; }
+.film button.textbtn { background: none; border: 0; padding: 0 8px; cursor: pointer; }
+.film .fend .cta .textbtn { width: 100%; margin-top: 4px; }
+.film .textbtn[disabled] { opacity: .6; cursor: default; }

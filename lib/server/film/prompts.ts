@@ -31,8 +31,8 @@ Then one ASK line: a prediction the viewer makes just before the key reveal, wit
 Write plain text in exactly this form, nothing else:
 
 SERIES 시리즈 제목
-AFTER 다 보고 나면 할 수 있게 되는 것 한 문장
-EXAMPLE 시리즈 내내 쓰는 예시: 상황과 등장하는 것 한 줄
+AFTER 다 보고 나면 할 수 있게 되는 것 두 가지, " / "로 나누고 각각 "~하기"로 끝 (예: 1·2기간 옵션 값 구하기 / 조기행사를 할지 판단하기)
+EXAMPLE 시리즈 내내 쓰는 예시: 상황과 등장하는 것 한 줄 (해요체)
 GIVEN 20=지금 주가; 22=오르면 주가; 18=내리면 주가
 SHORT 1 | 제목 | concept=교재 용어 그대로의 개념 이름 | idea=이 편이 가르치는 생각 한 문장 | route=어떤 그림 하나로 보여 주는지, 무엇을 단순하게 했는지 | needs=없음 | gives=이 편이 끝나면 확정되는 사실과 숫자 | src=3-4
 STEP 시청자의 질문 => 화면이 보여 주는 것 하나

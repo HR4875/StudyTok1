@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { blocking, initGen, makeShort, stopGen, useGen, type GenState } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { FILM_LIMITS } from "@/lib/film/types";
-import { askOf, coverOf, coversOfFile, nextRangeOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
+import { coverOf, coversOfFile, nextRangeOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
 import { secs } from "./format";
 import { continueRange } from "./makeDraft";
 import { MoreBox } from "./MoreQuiz";
 import { Icon } from "./icons";
-import { Check, SubTop, busyLine, trackLabel, useNow } from "./parts";
+import { Back, Check, busyLine, useNow } from "./parts";
 
 function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: boolean; gen: GenState; now: number }) {
   const sid = s.id;
@@ -17,21 +17,17 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
   const sn = seenOf(sid, k);
   const title = titleOf(sid, k);
   const pg = pagesOf(sid, k);
-  const ask = askOf(sid, k);
   const head = (
     <>
       <span className="t">
         {title}
-        {pg ? <span className="pg">{pg}</span> : null}
       </span>
-      {ask ? <span className="ask">{ask}</span> : null}
     </>
   );
   if (sh && sh.scenes) {
     const quiz = (sh.script.quiz || []).length;
     const got = sn?.quiz ? sn.quiz.filter(Boolean).length : 0;
-    const asks = sh.script.beats.filter((b) => b.ask).length;
-    let meta = secs(sh.dur) + (sn?.done ? (sn.quiz && sn.quiz.length ? ` · 문제 ${got}/${quiz} 맞힘` : " · 다 봤어요") : ` · 질문 ${asks} · 문제 ${quiz}`);
+    let meta = secs(sh.dur) + (sn?.done ? (sn.quiz && sn.quiz.length ? ` · 문제 ${got}/${quiz} 맞힘` : " · 다 봤어요") : quiz ? ` · 문제 ${quiz}` : "") + (pg ? ` · ${pg}` : "");
     if (sh.entry.from === "mine") meta += " · 내가 만든 편";
     return (
       <a className={"row" + (sn?.done ? " done" : "")} href={`#w-${sid}-${k}`}>
@@ -40,8 +36,8 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
           {head}
           <span className="m">{meta}</span>
         </span>
-        <span className="go">
-          <Icon name="play" />
+        <span className="go" aria-hidden="true">
+          <Icon name="chev" />
         </span>
       </a>
     );
@@ -155,6 +151,21 @@ function DeleteSeries({ id }: { id: string }) {
   );
 }
 
+/** 시리즈 제목 끝의 괄호(개념 이름)는 제목 아래 회색 줄로 내린다: "…정해질까? (이항모형)" → 제목 "…정해질까?", 꼬리 "이항모형" */
+//   "…될까? 감가상각 세 가지 방법" → 제목 "…될까?", 꼬리 "감가상각 세 가지 방법"
+//   "주가가 22 아니면 18뿐일 때, 옵션 값은 어떻게 정해질까?" → 앞의 조건은 빼고 질문만 (시안 11/29)
+function splitTitle(t: string): { title: string; tag: string } {
+  let title = t.trim();
+  let tag = "";
+  const paren = /^(.*\S)\s*\(([^()]{1,20})\)$/.exec(title);
+  if (paren) [title, tag] = [paren[1], paren[2]];
+  const rest = /^(.+\?)\s+(\S.{0,24})$/.exec(title);
+  if (rest && !tag) [title, tag] = [rest[1], rest[2]];
+  const lead = /^.+?,\s+(.+\?)$/.exec(title);
+  if (lead) title = lead[1];
+  return { title, tag };
+}
+
 function noteOf(gen: GenState, id: string): string {
   // 한 번에 하나만 만든다: 다른 곳에서 만드는 중이면 단추가 꺼져 있는 까닭을 알린다
   if (gen.busy && blocking(gen) && (gen.busy.kind === "plan" || gen.busy.sid !== id)) return "지금 다른 것을 만드는 중이에요. 한 번에 하나씩 만들어서, 끝나면 여기서도 만들 수 있어요.";
@@ -225,29 +236,44 @@ export default function SeriesView({ id }: { id: string }) {
   const done = have.filter((k) => seenOf(id, k)?.done).length;
   // 이어 보기: 아직 다 보지 않은 첫 편 (모두 봤으면 첫 편)
   const cont = have.find((k) => !seenOf(id, k)?.done) ?? have[0];
+  const head = splitTitle(s.title || "이름 없는 시리즈");
+  // 만든 편의 길이를 더해 대략 몇 분짜리인지 (만들지 않은 편은 셈하지 않는다)
+  // 다 만들지 않았으면 만든 편의 평균 길이로 어림한다
+  const made = have.reduce((a, k) => a + (loadShort(id, k)?.dur || 0), 0);
+  const mins = have.length ? Math.max(1, Math.round(((made / have.length) * n) / 60)) : 0;
   return (
     <>
-      <SubTop />
-      <div className="shead">
-        <span className="label">{trackLabel(s)}</span>
-        <h1>{s.title || "이름 없는 시리즈"}</h1>
-        <p className="sub">{s.kicker}</p>
+      <header className="top">
+        <Back href="#home">
+          <span className="sr">홈</span>
+        </Back>
+      </header>
+      <div className="shead sh2">
+        <p className="kick">{s.kicker.replace(/에서$/, "")}</p>
+        <h1>{head.title}</h1>
+        <p className="sub">{(head.tag ? head.tag + " · " : "") + `${n}편` + (mins ? ` · 약 ${mins}분` : "")}</p>
       </div>
       <div className="seen">
-        <span>본 편</span>
         <div className="bar" aria-hidden="true">
           <i style={{ width: (n ? Math.round((done / n) * 100) : 0) + "%" }} />
         </div>
-        <b>{`${done} / ${n}`}</b>
+        <b>{`${done}편 봤어요`}</b>
       </div>
       <CoverBox id={id} />
       {s.plan.after ? (
         <div className="after">
-          <b>다 보고 나면</b>
-          {s.plan.after}
+          <b>다 보면 할 수 있어요</b>
+          {s.plan.after.includes(" / ") ? (
+            <ul>
+              {s.plan.after.split(" / ").map((x) => (
+                <li key={x}>{x.trim()}</li>
+              ))}
+            </ul>
+          ) : (
+            s.plan.after
+          )}
         </div>
       ) : null}
-      {s.plan.example ? <p className="fine ex">{"시리즈 내내 쓰는 예시: " + s.plan.example}</p> : null}
       {/* 미리 만드는 편은 목록의 그 줄에서만 알린다: 누르지 않은 것 때문에 화면이 밀려 내려가지 않게 */}
       {mine && !mine.ahead ? <Making s={s} k={mine.k} message={mine.message} t0={mine.t0} have={have} /> : null}
       <div className="list">
@@ -266,7 +292,7 @@ export default function SeriesView({ id }: { id: string }) {
       {cont ? (
         <div className="dock">
           <a className="btn primary" href={`#w-${id}-${cont}`}>
-            {done && done < have.length ? "이어 보기 →" : done ? "처음부터 다시 보기 →" : `${cont}편부터 보기 →`}
+            {done && done < have.length ? "이어 보기" : done ? "처음부터 다시 보기" : `${cont}편부터 보기`}
           </a>
         </div>
       ) : null}

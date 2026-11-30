@@ -107,18 +107,19 @@ export function Check({ state, label, detail }: { state: "done" | "doing" | "tod
   );
 }
 
-/** 홈 화면 아래 탭: 홈 · 내 시리즈 (예시 둘러보기는 홈의 버튼으로 간다) */
+/** 홈 화면 아래 탭: 홈 · 내 시리즈 (예시 둘러보기는 홈의 버튼으로 간다). 고른 탭은 진한 글자, 나머지는 연한 글자 (11/29) */
 export function Tabs({ on }: { on: "home" | "mine" }) {
   const n = listSeries("mine").length;
-  const tabs: [typeof on, string, string][] = [
-    ["home", "#home", "홈"],
-    ["mine", "#mine", "내 시리즈" + (n ? ` ${n}` : "")],
+  const tabs: [typeof on, string, string, "home" | "list"][] = [
+    ["home", "#home", "홈", "home"],
+    ["mine", "#mine", "내 시리즈" + (n ? ` ${n}` : ""), "list"],
   ];
   return (
     <nav className="tabs" aria-label="화면">
-      {tabs.map(([id, href, label]) => (
+      {tabs.map(([id, href, label, icon]) => (
         <a key={id} href={href} aria-current={on === id ? "page" : undefined}>
-          {label}
+          <Icon name={icon} />
+          <span>{label}</span>
         </a>
       ))}
     </nav>

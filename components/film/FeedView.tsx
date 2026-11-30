@@ -334,13 +334,15 @@ function EndCard({ sid, drill, set, label, more, total, have, quizN, onTop }: { 
         <p className="sub">{`${label} · ${qs.length}문제 중 ${got}개 맞힘`}</p>
         <div className="cta">
           <MoreButton sid={sid} cls="btn primary" label="새 문제 더 만들기" />
-          <a className="btn ghost" href={closeHref(sid)}>
+        </div>
+        <div className="homelinks">
+          <a className="textbtn" href={closeHref(sid)}>
             시리즈로 돌아가기
           </a>
+          <a className="textbtn" href="#home">
+            홈으로
+          </a>
         </div>
-        <a className="homelink" href="#home">
-          홈으로
-        </a>
       </div>
     );
   }
@@ -371,12 +373,8 @@ function EndCard({ sid, drill, set, label, more, total, have, quizN, onTop }: { 
       <h2>{more ? "여기까지 만든 편을 다 봤어요" : "완주했어요!"}</h2>
       <p className="sub">{label + (sid !== "ex" && total ? ` · ${have}/${total}편` : "")}</p>
       {spacedOn() && quizN ? <p className="rnote">맞힌 문제는 3일·7일 뒤에 한 번 더, 틀린 문제는 내일 다시 나와요.</p> : null}
+      {/* 큰 버튼은 하나: 지금 할 다음 단계만. 나머지는 글자 버튼 (11/29 토스 원칙) */}
       <div className="cta">
-        {wrong ? (
-          <a className="btn red" href={"#x-" + sid}>
-            {`틀린 문제만 다시 풀기 (${wrong}) →`}
-          </a>
-        ) : null}
         {more ? (
           <a className="btn primary" href={"#s-" + sid}>
             다음 편 만들러 가기 →
@@ -398,21 +396,18 @@ function EndCard({ sid, drill, set, label, more, total, have, quizN, onTop }: { 
             새 자료 올리기 →
           </a>
         )}
-        {sid !== "ex" && have ? (
-          <MoreButton sid={sid} cls="btn ghost" />
-        ) : (
-          <button type="button" className="btn ghost" onClick={onTop}>
-            처음부터 다시 보기
-          </button>
-        )}
+        {wrong ? (
+          <a className="textbtn" href={"#x-" + sid}>
+            {`틀린 문제만 다시 풀기 (${wrong})`}
+          </a>
+        ) : null}
+        {sid !== "ex" && have ? <MoreButton sid={sid} cls="textbtn" /> : null}
       </div>
       <div className="homelinks">
-        {sid !== "ex" && have ? (
-          <button type="button" className="homelink" onClick={onTop}>
-            처음부터 다시 보기
-          </button>
-        ) : null}
-        <a className="homelink" href="#home">
+        <button type="button" className="textbtn" onClick={onTop}>
+          처음부터 다시 보기
+        </button>
+        <a className="textbtn" href="#home">
           홈으로
         </a>
       </div>
