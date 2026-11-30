@@ -4,7 +4,7 @@
 import { pickedDesign, recommendDesign } from "./design";
 import { useSyncExternalStore } from "react";
 import { ApiError, getHealth, postStream } from "../api";
-import { FILM_LIMITS, type FilmPlanResult, type FilmShortResult } from "./types";
+import { FILM_LIMITS, type FilmImage, type FilmPlanResult, type FilmShortResult } from "./types";
 import { addSeries, addShort, getSeries, loadShort, subscribe } from "./store";
 import { planToText } from "./plan";
 import { HOST } from "./host";
@@ -265,7 +265,7 @@ export async function makeShort(sid: string, k: number, opts: { ahead?: boolean 
  * source는 쪽마다 [p.N] 표시를 붙인 글, label은 자료 이름(없으면 주제를 쓴다).
  */
 /** from: PDF에서 만들 때 파일 이름과 쓴 마지막 쪽, 파일의 마지막 쪽 (다음 범위 이어서 만들기에 쓴다) */
-export async function makePlan(topic: string, source: string, label: string, skin = "", from?: { file: string; to: number; last: number }): Promise<string | null> {
+export async function makePlan(topic: string, source: string, label: string, skin = "", from?: { file: string; to: number; last: number }, images: FilmImage[] = []): Promise<string | null> {
   if (gen.avail !== "ok" || !makeRoom()) return null;
   const my = new AbortController();
   ctl = my;
@@ -274,7 +274,7 @@ export async function makePlan(topic: string, source: string, label: string, ski
   try {
     const { data, usage } = await postStream<FilmPlanResult>(
       "/api/film/plan",
-      { topic, source: source.slice(0, FILM_LIMITS.sourceChars), max: FILM_LIMITS.planDefault },
+      { topic, source: source.slice(0, FILM_LIMITS.sourceChars), max: FILM_LIMITS.planDefault, ...(images.length ? { images: images.slice(0, FILM_LIMITS.images) } : {}) },
       {
         signal: my.signal,
         onStatus: (message) => ctl === my && setBusy({ message }),

@@ -37,6 +37,8 @@ export async function runPlan(req: FilmPlanRequest, send: Send, signal: AbortSig
   const t0 = Date.now();
   let user = req.topic ? `주제: ${req.topic}\n` : "";
   user += req.source ? `\n학생이 올린 자료입니다.\n<자료>\n${req.source}\n</자료>\n` : "\n자료는 없습니다. 이 주제를 처음 배우는 대학생을 위해 계획하세요.\n";
+  if (req.images?.length)
+    user += `\n학생이 사진 ${req.images.length}장(교재나 필기 사진, 그림)도 올렸습니다. 위에 붙은 순서대로 사진1, 사진2…입니다. 사진 속 글과 그림, 표, 식을 자료로 읽어 계획하고, src에는 쪽 번호 대신 "사진1", "사진2-3"처럼 사진 번호를 적으세요.\n`;
   user += `\n이번에는 자료의 앞부분부터 차례로 최대 ${req.max}편까지만 계획하세요. 한 편의 밀도는 그대로 한 편에 한 가지 생각이고, ${req.max}편에 다 담지 못한 뒤쪽 내용은 계획하지 않습니다.\n`;
 
   send({ type: "status", message: "자료를 읽고 교재 순서대로 개념을 나누는 중" });
@@ -46,6 +48,7 @@ export async function runPlan(req: FilmPlanRequest, send: Send, signal: AbortSig
     effort: "medium",
     system: PLANNER_PROMPT,
     user,
+    images: req.images,
     think: true,
     maxTokens: 40000,
     deadlineMs: 270_000,

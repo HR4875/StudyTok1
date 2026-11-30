@@ -6,8 +6,9 @@ import { ICONS, ICON_KO } from "./icons";
 
 export const W = 1080, H = 1920;
 export const LEAD = 0.3, TAIL = 0.9, TWEEN = 0.55;
-/** Design F opens every film with its title as kinetic type (HOOK film seconds, one chunk per half second) and closes it with a card (CARD). */
-export const HOOK = 2.0, CARD = 2.6;
+/** Design F opens every film with its title as kinetic type and closes it with a card (CARD).
+ * The hook is drawn on a 2-second clock (one chunk per half second) and played HOOK_SLOW times slower: 4 chunks take 3.2 film seconds (11/27: the words came too fast). */
+export const HOOK_SLOW = 1.6, HOOK = 2.0 * HOOK_SLOW, CARD = 2.6;
 /** Where pictures may sit: the sentence owns the top of the stage, the app's controls the bottom. */
 export const ZONE = { x0: 36, x1: 1044, y0: 500, y1: 1800 };
 /** While a question is on screen its answer buttons own everything below this line. */
@@ -280,7 +281,7 @@ export function prep(script: Script, opt: { speed?: number; hook?: boolean } = {
   const m: Model = { script, speed, beats: [], objs: new Map(), list: [], cams: [{ t: 0, c: { x: 540, y: 960, zoom: 1 } }], says: [], cues: [], sends: [], focus: [], asks: [], DUR: 0, dur: 0, warn: [], seated: [], hook: { t0: 0, len: 0, chunks: [] }, end: { t0: 0, len: CARD } };
   // the hook comes first and everything else simply starts later, so no scene needs to know about it
   const given = (script as Props).hook, chunks = opt.hook === false ? [] : Array.isArray(given) && given.length >= 3 && given.length <= 4 && given.every((x: unknown) => typeof x === "string" && x.trim()) ? given.map((x: string) => x.trim()) : hookChunks(String(script.title || ""));
-  if (chunks.length) { m.hook = { t0: 0, len: HOOK, chunks }; chunks.forEach((_, k) => m.cues.push({ k: "pop", t: 0.5 * k, step: [0, 2, 4, 7][k % 4], v: 0.08 })); }
+  if (chunks.length) { m.hook = { t0: 0, len: HOOK, chunks }; chunks.forEach((_, k) => m.cues.push({ k: "pop", t: 0.5 * HOOK_SLOW * k, step: [0, 2, 4, 7][k % 4], v: 0.08 })); }
   let t = (m.hook.len ? 0.05 : LEAD) + m.hook.len; // after a hook scene 1 starts at once: the dot that survives the title is already on its way
   (Array.isArray(script.beats) ? script.beats : []).forEach((b, i) => {
     if (!b || typeof b !== "object") return;

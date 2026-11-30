@@ -97,6 +97,8 @@ html:has(.film), body:has(.film) { background: #F4F3EF; color-scheme: light; }
 .film .upcard .tab, .film .scard .tab { position: absolute; left: 0; top: 0; height: 28px; max-width: calc(100% - 40px); padding: 0 12px; display: flex; align-items: center; border-radius: 0 0 16px 0; background: var(--ink); color: var(--white); font: 700 13px/1 var(--f-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .film .upcard b { display: block; font: 800 26px/1.2 var(--f-title); letter-spacing: -0.02em; }
 .film .upcard > span:last-child { display: block; margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.film .upcard .fmts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 10px; }
+.film .upcard .fmts i { font-style: normal; padding: 4px 10px; border-radius: 999px; border: 1.5px solid var(--ink); font: 700 12.5px/1.2 var(--f-body); color: var(--ink); background: var(--paper); }
 .film a.upcard:active, .film a.scard:active, .film a.tcard:active, .film a.row:active { transform: scale(.99); }
 .film .tags { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .film .home-cta { margin-top: 24px; display: grid; gap: 14px; }

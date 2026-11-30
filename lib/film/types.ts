@@ -8,6 +8,14 @@ export interface FilmPlanRequest {
   source: string;
   /** 이번에 계획할 최대 편 수 */
   max: number;
+  /** 사진으로 올린 자료 (교재·필기 사진, 그림 파일). 이 기기에서 줄인 JPEG */
+  images?: FilmImage[];
+}
+
+export interface FilmImage {
+  type: "image/jpeg" | "image/png" | "image/webp";
+  /** base64 (data: 머리 없이) */
+  data: string;
 }
 
 export interface FilmPlanResult {
@@ -52,6 +60,9 @@ export const FILM_LIMITS = {
   topicChars: 200,
   /** 기획 모델에 보내는 자료 글자 수 상한 ([p.N] 표시 포함) */
   sourceChars: 36000,
+  /** 한 번에 올릴 수 있는 사진 수와 한 장의 크기(base64 글자 수) */
+  images: 6,
+  imageChars: 900_000,
   planChars: 30000,
   /** 대본은 장면 6개 이상이어야 한 편으로 친다 */
   minScenes: 6,

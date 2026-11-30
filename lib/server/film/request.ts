@@ -1,6 +1,6 @@
 // 모션 쇼츠 API의 요청 본문을 믿지 않고 다시 다듬는다 (크기·개수 제한 포함).
 import { parsePlan, usablePlan, type SeriesPlan } from "../../film/plan";
-import { FILM_LIMITS, type FilmPlanRequest } from "../../film/types";
+import { FILM_LIMITS, type FilmImage, type FilmPlanRequest } from "../../film/types";
 import { cleanStr } from "../../text";
 import { AiError } from "../claude";
 
@@ -19,9 +19,16 @@ export function parsePlanRequest(body: unknown): FilmPlanRequest {
   const topic = cleanStr(b.topic, FILM_LIMITS.topicChars);
   const source = plain(b.source, FILM_LIMITS.sourceChars).trim();
   const letters = source.replace(/\s/g, "").length;
-  if (!topic && letters < 200) throw new AiError("주제를 쓰거나, 글자가 200자 넘는 자료를 넣어 주세요", "EMPTY", 400);
+  const images: FilmImage[] = [];
+  if (Array.isArray(b.images))
+    for (const x of b.images.slice(0, FILM_LIMITS.images)) {
+      const o = obj(x);
+      const type = o.type === "image/png" || o.type === "image/webp" ? o.type : o.type === "image/jpeg" ? "image/jpeg" : null;
+      if (type && typeof o.data === "string" && o.data.length <= FILM_LIMITS.imageChars && /^[A-Za-z0-9+/]+=*$/.test(o.data.slice(0, 4000))) images.push({ type, data: o.data });
+    }
+  if (!topic && letters < 200 && !images.length) throw new AiError("주제를 쓰거나, 글자가 200자 넘는 자료나 사진을 넣어 주세요", "EMPTY", 400);
   const max = Math.min(FILM_LIMITS.planMax, Math.max(1, Math.round(Number(b.max)) || FILM_LIMITS.planDefault));
-  return { topic, source: letters >= 40 ? source : "", max };
+  return { topic, source: letters >= 40 ? source : "", max, ...(images.length ? { images } : {}) };
 }
 
 /** ahead: 사람이 누른 것이 아니라 앞 편을 보는 동안 미리 만드는 요청 */

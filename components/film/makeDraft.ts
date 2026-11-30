@@ -2,7 +2,8 @@
 // 만들기 화면에 적은 것과 읽은 파일. 화면을 떠났다 돌아와도 남도록 화면 밖에 둔다 (페이지를 닫으면 사라진다).
 import { useSyncExternalStore } from "react";
 import { pickPages, blocksOf, type SourcePage } from "@/lib/film/plan";
-import { FILM_LIMITS } from "@/lib/film/types";
+import { FILM_LIMITS, type FilmImage } from "@/lib/film/types";
+import { readDocx } from "@/lib/film/docx";
 import { isScannedDoc, openPdf, readPdfPages } from "@/lib/pdf";
 
 export interface MakeDraft {
@@ -21,11 +22,13 @@ export interface MakeDraft {
   err: string;
   /** 고른 디자인 id ("": 자동 추천) */
   skin: string;
+  /** 사진으로 올린 자료 (줄인 JPEG). 없으면 빈 배열 */
+  images: FilmImage[];
   /** 완주 화면의 "다음 범위 이어서 만들기": 이 파일을 다시 고르면 from쪽부터 읽는다 */
   resume?: { file: string; from: number } | null;
 }
 
-let draft: MakeDraft = { topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", skin: "" };
+let draft: MakeDraft = { topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", skin: "", images: [] };
 const listeners = new Set<() => void>();
 // 앞 파일을 읽는 동안 다른 파일을 고르면 앞 파일의 결과는 버린다
 let readSeq = 0;
@@ -51,11 +54,63 @@ export function useDraft(): MakeDraft {
 
 const charsOf = (text: string) => text.replace(/\s/g, "").length;
 const isPdf = (f: File) => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+const isDocx = (f: File) => /\.docx$/i.test(f.name) || f.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const isImageFile = (f: File) => /^image\/(png|jpeg|webp|gif|bmp|heic|heif)$/.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name);
+/** 파일 고르기 칸이 받는 것: PDF, 워드, 사진, 텍스트 */
+export const FILE_ACCEPT = ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.gif,.bmp,.heic,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,image/*";
+
+/** 사진을 긴 쪽 1568px 이하의 JPEG로 줄인다 (모델이 읽기에 충분하고 요청이 가볍다) */
+async function shrinkImage(f: File): Promise<FilmImage> {
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d");
+  if (!g) throw new Error("no canvas");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, w, h);
+  g.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  let q = 0.85, url = c.toDataURL("image/jpeg", q);
+  while (url.length > FILM_LIMITS.imageChars && q > 0.4) url = c.toDataURL("image/jpeg", (q -= 0.15));
+  return { type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
+}
+
+/** 여러 파일을 한 번에 골랐을 때: 사진이 있으면 사진을 모두(최대 6장) 읽고, 아니면 첫 파일을 읽는다 */
+export async function takeFiles(list: FileList | File[] | null | undefined): Promise<void> {
+  const files = Array.from(list || []);
+  const pics = files.filter(isImageFile);
+  if (pics.length) return takeImages(pics);
+  if (files[0]) return takeFile(files[0]);
+}
+
+async function takeImages(pics: File[]): Promise<void> {
+  const seq = ++readSeq;
+  const use = pics.slice(0, FILM_LIMITS.images);
+  const name = use.length === 1 ? use[0].name : `사진 ${use.length}장`;
+  setDraft({ file: name, pages: null, images: [], range: "", reading: true, note: "사진 읽는 중", err: "" });
+  const images: FilmImage[] = [];
+  let failed = 0;
+  for (const f of use) {
+    try {
+      images.push(await shrinkImage(f));
+    } catch {
+      failed++;
+    }
+    if (seq !== readSeq) return;
+  }
+  let note = images.length ? `사진 ${images.length}장을 올렸어요. 사진 속 글과 그림을 AI가 읽어요.` : "이 사진은 열지 못했어요. PNG나 JPG로 해 보세요.";
+  if (failed && images.length) note += ` (${failed}장은 열지 못했어요)`;
+  if (pics.length > use.length) note += ` 한 번에 ${FILM_LIMITS.images}장까지 올릴 수 있어서 앞의 ${use.length}장만 썼어요.`;
+  setDraft({ images, file: images.length ? name : "", note, reading: false });
+}
 
 /** 파일을 이 기기에서 읽어 쪽으로 나눈다. 파일 자체는 어디에도 보내지 않는다. */
 export async function takeFile(f: File): Promise<void> {
   const seq = ++readSeq;
-  setDraft({ file: f.name, pages: null, range: "", reading: true, note: "읽는 중", err: "" });
+  setDraft({ file: f.name, pages: null, images: [], range: "", reading: true, note: "읽는 중", err: "" });
   let pages: SourcePage[] | null = null;
   let note = "";
   try {
@@ -77,6 +132,17 @@ export async function takeFile(f: File): Promise<void> {
       } finally {
         void doc.destroy();
       }
+    } else if (isImageFile(f)) {
+      await takeImages([f]);
+      return;
+    } else if (isDocx(f)) {
+      const text = await readDocx(await f.arrayBuffer());
+      if (text.trim()) {
+        pages = blocksOf(text);
+        note = `워드 문서에서 글자 ${charsOf(text).toLocaleString("ko-KR")}자를 읽었어요.`;
+      } else note = "이 워드 문서에서 글자를 찾지 못했어요.";
+    } else if (/\.(doc|hwp|pptx?|xlsx?)$/i.test(f.name)) {
+      note = "이 형식은 아직 못 읽어요. 워드는 .docx로 저장하거나 PDF로 바꿔서 올려 주세요.";
     } else {
       const text = await f.text();
       if (text.trim()) {

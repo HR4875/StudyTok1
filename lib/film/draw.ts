@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Director 2 drawing: draws one frame of a prepared scene script into an <svg>. seek(t) is a pure function of t
 // (and of the answers given to questions), so frames can be drawn in any order, live or for a video file.
-import { W, H, ASK_Y, prep, stateOf, alive, camAt, anchorOf, boxOf, barSlot, normTerms, plotMap, lineY, tableDims, dotPos, fmtV, approxW, calcSize, noteBox, dotsDims, signAt, nodeHalf, lineEnds } from "./core";
+import { W, H, ASK_Y, HOOK_SLOW, prep, stateOf, alive, camAt, anchorOf, boxOf, barSlot, normTerms, plotMap, lineY, tableDims, dotPos, fmtV, approxW, calcSize, noteBox, dotsDims, signAt, nodeHalf, lineEnds } from "./core";
 const clamp2 = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 import { clamp, lerp, E, seg, hitPulse, spring, mixHex, rgba, lum, dict } from "./ease";
 import { ICONS } from "./icons";
@@ -564,7 +564,12 @@ export function createDirector(svg, opts = {}) {
   }
   const hookShift = (t) => { let s = ((HK.n - 1) * HK.pitch) / 2; for (let k = 1; k < HK.n; k++) s -= (HK.pitch / 2) * expoOut(prog(t, k * BEAT, 0.22)); return s; };
   const hookPop = (x, t0) => lerp(1.6, 1, expoOut(prog(x, t0, 0.22)));
+  // The hook is laid out on a 2-second clock and played HOOK_SLOW times slower; after it, time runs as it is (shifted by the extra length)
   function drawHook(t) {
+    const S = HOOK_SLOW, extra = 2.0 * (S - 1);
+    drawHook2(t < 2.0 * S ? t / S : t - extra, HOOKTO ? { ...HOOKTO, t: HOOKTO.t - extra } : null);
+  }
+  function drawHook2(t, T) {
     if (!HK) return;
     const K = HK, n = K.n, size = K.size, mk = MARK[K.mark], push = 1 + 0.02 * t, SH = hookShift(t);
     if (t < 2.0) {
@@ -594,7 +599,6 @@ export function createDirector(svg, opts = {}) {
       }
     }
     // the surviving dot waits, then travels to the first thing of scene 1 and arrives exactly when that thing appears
-    const T = HOOKTO;
     if (!T || t < K.lastT || t > T.t + 0.14) return;
     const ts = Math.max(1.82, T.t - 0.3), c = camF(T.t), tx = 540 + (T.x - c.x) * c.zoom, ty = 960 + (T.y - c.y) * c.zoom;
     const at = (x) => { const pu = 1 + 0.02 * Math.min(x, ts), sh = hookShift(Math.min(x, 2)), u = expoInOut(prog(x, ts, T.t - ts)); return [lerp(CX + (K.qx - CX) * pu, tx, u), lerp(HCY + (K.qy + sh - HCY) * pu, ty, u), u]; };

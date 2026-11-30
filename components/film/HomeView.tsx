@@ -80,7 +80,12 @@ export default function HomeView(_: { paused: boolean }) {
       <a className="upcard" href="#make">
         <span className="tab">Track #1 : 업로드</span>
         <b>PDF 올리기</b>
-        <span>전공책 PDF · 강의자료 · 주제 한 줄도 돼요</span>
+        <span className="fmts" aria-label="올릴 수 있는 파일: PDF, 워드, PNG와 JPG 사진">
+          <i>PDF</i>
+          <i>워드</i>
+          <i>PNG · JPG 사진</i>
+        </span>
+        <span>모두 올릴 수 있어요 · 주제 한 줄도 돼요</span>
       </a>
       <div className="home-cta">
         <a className="btn primary" href="#make">
