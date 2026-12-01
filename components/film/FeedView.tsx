@@ -106,7 +106,7 @@ function useStageGestures(apiRef: { current: PlayerApi | null }, boxRef: { curre
 }
 
 /** 지금 화면에 있는 편: 재생 엔진을 띄워 바로 틀고, 끝나면 onEnded */
-function LiveShort({ sid, k, script, apiRef, onView, onEnded }: { sid: string; k: number; script: Script; apiRef: { current: PlayerApi | null }; onView: (v: PlayerView) => void; onEnded: () => void }) {
+function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe }: { sid: string; k: number; script: Script; swipe: boolean; apiRef: { current: PlayerApi | null }; onView: (v: PlayerView) => void; onEnded: () => void }) {
   const [view, setView] = useState<PlayerView>(EMPTY_VIEW);
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -153,6 +153,12 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded }: { sid: string; k
     apiRef.current?.refreshFills();
   }, [view.info, apiRef]);
   const ask = view.ask;
+  // '넘기면 다음'은 처음 5초만 보이고 사라진다 (아래쪽 그림이나 보기를 가리지 않게)
+  const [hint, setHint] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setHint(false), 5000);
+    return () => clearTimeout(t);
+  }, []);
   const [rew, setRew] = useState({ n: 0, secs: 0 });
   const gestures = useStageGestures(apiRef, boxRef, (secs) => setRew((r) => ({ n: r.n + 1, secs })));
   return (
@@ -160,6 +166,11 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded }: { sid: string; k
       <div className="fbox" ref={wrapRef}>
       <div className="stagebox" ref={boxRef} {...gestures}>
         <svg className="st" aria-hidden="true" ref={svgRef} />
+        {swipe && hint && !ask ? (
+          <p className="fswipe" aria-hidden="true">
+            <span className="bob">↑</span> 넘기면 다음
+          </p>
+        ) : null}
         {rew.n ? (
           <div key={rew.n} className="rewind" aria-hidden="true">
             <span>
@@ -549,7 +560,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
               >
                 {it.kind === "short" ? (
                   i === index ? (
-                    <LiveShort sid={sid} k={it.k} script={loadShort(sid, it.k)!.script} apiRef={api} onView={setView} onEnded={() => setTimeout(() => scrollTo(i + 1), 700)} />
+                    <LiveShort sid={sid} k={it.k} script={loadShort(sid, it.k)!.script} apiRef={api} onView={setView} swipe={i === startAt} onEnded={() => setTimeout(() => scrollTo(i + 1), 700)} />
                   ) : (
                     <div className="fstage">
                       <div className="fbox">
@@ -595,11 +606,6 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
             </>
           ) : null}
         </div>
-        {index === startAt && cur?.kind === "short" ? (
-          <p className="fswipe" aria-hidden="true">
-            <span className="bob">↑</span> 넘기면 다음
-          </p>
-        ) : null}
         {cur?.kind === "short" ? <Ahead sid={sid} k={cur.k} due={due} /> : null}
         {sets && <Settings api={api} sid={sid} k={curK} onClose={() => setSets(false)} />}
       </div>

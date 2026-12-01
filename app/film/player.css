@@ -249,3 +249,5 @@
 .film .fend .cta .btn + .textbtn { margin-top: 4px; }
 .film .fend .textbtn { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .film .fend .fdone, .film .fquiz .opt.wrong { animation: none; } }
+/* 12/1 '넘기면 다음'은 영상 칸 안, 아래 StudyTok 글자 위에 */
+.film .stagebox .fswipe { bottom: 9%; z-index: 2; }

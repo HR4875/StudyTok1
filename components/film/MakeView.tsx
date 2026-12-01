@@ -339,7 +339,7 @@ export default function MakeView() {
             ) : null}
             <div className="field mt16">
               <label htmlFor="range">{`직접 적기 (모두 ${d.pages.length}쪽, 비워 두면 앞에서부터)`}</label>
-              <input type="text" id="range" placeholder="예: 12-45" value={d.range} inputMode="numeric" autoComplete="off" onChange={(e) => setDraft({ range: e.target.value, err: "" })} />
+              <input type="text" id="range" placeholder="예: 12-45" value={d.range} inputMode="text" enterKeyHint="done" pattern="[0-9,\- ~]*" autoComplete="off" onChange={(e) => setDraft({ range: e.target.value, err: "" })} />
             </div>
           </div>
         ) : null}

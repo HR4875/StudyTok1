@@ -7,6 +7,9 @@ import { clamp, lerp, E, seg, hitPulse, spring, mixHex, rgba, lum, dict } from "
 import { ICONS } from "./icons";
 import { skinOf } from "./skins";
 
+/** 영상 속 문제의 정답 색: 앱의 정답 표시와 같은 파랑(#0A5FC4)으로 통일한다. 어두운 디자인은 바탕에서 보이도록 그 디자인의 밝은 파랑 */
+const rightOf = (sk: { primary: string; dark: boolean }) => (sk.dark ? sk.primary : "#0A5FC4");
+
 const NS = "http://www.w3.org/2000/svg", F = 1 / 60;
 
 export function createDirector(svg, opts = {}) {
@@ -485,18 +488,18 @@ export function createDirector(svg, opts = {}) {
       const right = chosen < 0 || chosen === a.ask.answer, head = chosen < 0 ? `정답은 ${a.ask.answer + 1}번` : right ? "정답이에요!" : "아깝다!", why = String(a.ask.why || "").trim();
       const q = G(g, { opacity: clamp((t - tr) * 5).toFixed(3) }), sp = why ? tw(" ", 1, 800) : 0, size = Math.max(26, Math.min(44, Math.floor((W - 120) / Math.max(1e-6, tw(head, 1, 800) + sp + (why ? tw(why, 1, 700) : 0)))));
       const hw = tw(head, size, 800), tot = hw + (why ? sp * size + tw(why, size, 700) : 0), x0 = W / 2 - tot / 2, y = ASK_Y + 52 + size * 0.36;
-      text(head, x0, y, size, 800, right ? SK.primary : SK.bad, "start", q); if (why) text(why, x0 + hw + sp * size, y, size, 700, SK.ink, "start", q);
+      text(head, x0, y, size, 800, right ? rightOf(SK) : SK.bad, "start", q); if (why) text(why, x0 + hw + sp * size, y, size, 700, SK.ink, "start", q);
     }
     a.ask.choices.forEach((c, k) => {
       const r = rects[k], ap = expoOut(prog(t, a.t0 + 0.08 * k, 0.35)), isAns = k === a.ask.answer, isPick = k === chosen, rv = revealed ? clamp((t - tr) * 5) : 0, cy = r.y + r.h / 2;
       const shake = revealed && isPick && !isAns && t - tr < 0.32 ? Math.sin(((t - tr) / 0.32) * Math.PI * 2) * 16 : 0, bump = revealed && isAns ? 1 + 0.04 * hitPulse(t, tr, 0.07, 0.2) : 1; // the wrong pick shakes once
       const on = revealed && isAns, bad = revealed && isPick && !isAns;
-      const fill = on ? mixHex(SK.card, SK.soft, rv) : SK.card, stroke = on ? mixHex(SK.ink, SK.good, rv) : bad ? mixHex(SK.ink, SK.bad, rv) : SK.ink, fg = on ? mixHex(SK.ink, SK.good, rv) : bad ? mixHex(SK.ink, SK.bad, rv) : SK.ink;
+      const ok = rightOf(SK), fill = on ? mixHex(SK.card, ok, 0.14 * rv) : SK.card, stroke = on ? mixHex(SK.ink, ok, rv) : bad ? mixHex(SK.ink, SK.bad, rv) : SK.ink, fg = on ? mixHex(SK.ink, ok, rv) : bad ? mixHex(SK.ink, SK.bad, rv) : SK.ink;
       const q = G(g, { opacity: (clamp(ap * 2) * (revealed && !isAns && !isPick ? lerp(1, 0.35, rv) : 1)).toFixed(3), transform: `translate(${n1(shake)} ${n1((1 - ap) * 40)}) ${tf(r.x + r.w / 2, cy, bump)}` });
       rr(q, r.x, r.y, r.w, r.h, 44, { fill, stroke, "stroke-width": 7 });
       const bs = 64, bx = r.x + 30; rr(q, bx, cy - bs / 2, bs, bs, 16, { fill: SK.line }); label(String(k + 1), bx + bs / 2, cy, 38, 800, SK.ink, q);
       const tx = bx + bs + 28, s = label(c, tx, cy, 52, 800, fg, q, "start", r.x + r.w - 96 - tx), cw = tw(String(c), s, 800);
-      if (on && rv > 0.4) checkMark(q, r.x + r.w - 62, cy, 20, SK.good);
+      if (on && rv > 0.4) checkMark(q, r.x + r.w - 62, cy, 20, ok);
       if (bad) el("line", { x1: tx - 6, y1: cy, x2: tx - 6 + (cw + 12) * rv, y2: cy, stroke: SK.bad, "stroke-width": 6, "stroke-linecap": "round" }, q);
     });
   }
