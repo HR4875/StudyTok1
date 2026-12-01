@@ -36,7 +36,11 @@ export const wrongKs = (sid: string): number[] => {
   return s ? [...madeKs(s).filter((n) => seenOf(sid, n)?.quiz?.[0] === false && !!loadShort(sid, n)?.script.quiz?.length), ...moreWrongKs(sid)] : [];
 };
 /** 문제 장에 낼 문제: 편의 확인 문제, 또는 같은 범위 새 문제(번호 100 이상) */
-const quizOf = (sid: string, k: number): (Quiz & { k?: number }) | null => (isMoreKey(k) ? moreQ(sid, k) : loadShort(sid, k)?.script.quiz?.[0] ?? null);
+/** 넘기다 만나는 객관식 장의 문제: 보기가 둘 이상인 첫 문제 (v2 숫자·서술형 문제는 보기가 없어 이 장에 못 띄운다) */
+const quizOf = (sid: string, k: number): (Quiz & { k?: number }) | null => {
+  if (isMoreKey(k)) return moreQ(sid, k);
+  return loadShort(sid, k)?.script.quiz?.find((q) => (q.choices?.length ?? 0) >= 2) ?? null;
+};
 
 const pct = (v: number) => (v * 100).toFixed(3) + "%";
 const reduced = () => {
@@ -545,14 +549,15 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
       if (!sh || !sh.scenes) continue;
       out.push({ kind: "short", k: n, key: "s" + n });
       // 보기가 없는 첫 문제(숫자·서술형)는 객관식 장으로 못 띄운다: v2 시험 문제(EndSheet)가 있을 때만 장을 둔다
-      const q0 = sh.script.quiz?.[0];
-      if (q0 && ((q0.choices?.length ?? 0) >= 2 || hasStudy(sh.script))) out.push({ kind: "quiz", sid, k: n, key: "q" + n, tag: "" });
+      // v2가 꺼져 있으면 끝 화면이 없으므로 객관식이 있을 때만
+      const mcq = (sh.script.quiz || []).some((q) => (q.choices?.length ?? 0) >= 2);
+      if (mcq || (v2 && hasStudy(sh.script))) out.push({ kind: "quiz", sid, k: n, key: "q" + n, tag: "" });
       // 오늘 복습할 문제는 처음 연 편 바로 뒤에 '복습' 꼬리표를 달고 나온다
       if (n === k) reviews.forEach((r) => out.push({ kind: "quiz", sid, k: r.k, key: "r" + r.k, tag: "review" }));
     }
     out.push({ kind: "end", key: "end" });
     return out;
-  }, [sid, ks, k, drill, drillList, reviews, moreN]);
+  }, [sid, ks, k, drill, drillList, reviews, moreN, v2]);
   const startAt = drill ? 0 : Math.max(0, items.findIndex((it) => it.kind === "short" && it.k === k));
   const [index, setIndex] = useState(startAt);
   const scroller = useRef<HTMLDivElement>(null);

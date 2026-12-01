@@ -10,7 +10,7 @@ import { addMoreSet, moreAsked } from "./more";
 import { quizLines } from "./script";
 import { addSeries, addShort, getSeries, loadShort, madeKs, sourceInfoOf, subscribe } from "./store";
 import { checkCoverage, isCompleteShort, pageNo, pagesIn, parsePlan, planToText, usablePlan, withMarks, type SourcePage } from "./plan";
-import { checkInventory, parseLedger, seriesBlockText } from "./ledger";
+import { checkInventory, fitSeriesBlock, parseLedger } from "./ledger";
 import { docPages, ensurePage, needsImage, pageBase64, type PageMeta } from "./pages";
 import { addTerms, addUsd, doneProgress, failProgress, pauseProgress, setSeries, shortReady, startProgress, stepProgress } from "./progress";
 import { HOST } from "./host";
@@ -300,7 +300,7 @@ export async function makePlan(topic: string, source: string, label: string, ski
   try {
     const { data, usage } = await postStream<FilmPlanResult>(
       "/api/film/plan",
-      { topic, source: source.slice(0, FILM_LIMITS.sourceChars), max: FILM_LIMITS.planDefault, ...(images.length ? { images: images.slice(0, FILM_LIMITS.images) } : {}) },
+      { topic, source: source.slice(0, FILM_LIMITS.sourceChars), max: FILM_LIMITS.planDefault, ...(images.length ? { images: images.slice(0, FILM_LIMITS.v1Images) } : {}) },
       {
         signal: my.signal,
         onStatus: (message) => ctl === my && setBusy({ message }),
@@ -456,6 +456,8 @@ interface Ctx {
   /** 다 쓴 뒤 제목이 바뀌어 다시 써야 하는 편 */
   stale: Set<number>;
   waiters: Map<number, (ok: boolean) => void>;
+  /** 시리즈가 생기기 전에 먼저 시작한 편이 실패한 이유 (시리즈가 생기면 화면에 알린다) */
+  fatal?: { k: number; err: ApiError };
   paused: boolean;
   stopped: boolean;
   ctl: AbortController;
@@ -539,7 +541,7 @@ async function writeShort(c: Ctx, k: number, planText: string, job: Job): Promis
     const im = await imageOf(c, n);
     if (im) images.push(im);
   }
-  const body = { planText, ledgerText: c.ledgerText, k, ...(src ? { src } : {}), ...(images.length ? { images } : {}), spent: c.spent, ...(Number.isFinite(c.budget) ? { budget: c.budget } : {}) };
+  const body = { planText, ledgerText: c.ledgerText, k, ...(src ? { src } : {}), ...(images.length ? { images } : {}), spent: c.spent, ...(Number.isFinite(c.budget) && !c.forced.has(k) ? { budget: c.budget } : {}) };
   for (let attempt = 0; ; attempt++) {
     const t0 = Date.now();
     try {
@@ -618,12 +620,20 @@ function startJob(c: Ctx, k: number, planText: string, early?: string): void {
     .catch((e: unknown) => {
       c.started.delete(k);
       const err = e instanceof ApiError ? e : new ApiError("연결이 잠깐 끊겼어요. 다시 눌러 주세요", "NETWORK");
-      if (err.code !== "CANCELLED") {
+      if (err.code === "BUDGET") {
+        // 서버의 비용 상한 (§5.3): 실패가 아니라 멈춤. 이 편은 눌러서 만든다
+        c.paused = true;
+        if (!c.queue.includes(k)) c.queue.push(k);
+      } else if (err.code !== "CANCELLED") {
         c.failed.add(k);
         console.info("[film v2] short", k, "failed", err.code, err.message);
-        // 1편이 실패하면 화면에 알린다. 다른 편은 목록에서 눌러 다시 만든다
+        // 1편이 실패하면 화면에 알린다. 다른 편은 목록에서 눌러 다시 만든다. 시리즈가 생기기 전이면 생긴 뒤에 알린다
         if (c.sid && (k === 1 || c.forced.has(k))) set({ error: { kind: "short", sid: c.sid, k, message: err.message, code: err.code }, ...(DEAD.has(err.code) ? { avail: "none" as const } : {}) });
+        else if (!c.sid && (k === 1 || DEAD.has(err.code)) && !c.fatal) c.fatal = { k, err };
         if (DEAD.has(err.code)) c.paused = true;
+      } else if (!c.stopped && run2 === c) {
+        // 이 편만 "그만"으로 멈췄다: 만들지 않은 편으로 남긴다 (다 만들었다고 하지 않게)
+        c.failed.add(k);
       }
       c.waiters.get(k)?.(false);
       c.waiters.delete(k);
@@ -721,8 +731,11 @@ function earlyTitle(partial: string, k: number): string {
   const plan = parsePlan(partial);
   if (!plan.series || plan.shorts.length < k) return "";
   const head = plan.shorts.slice(0, k);
-  return head.every(isCompleteShort) ? head[k - 1].title : "";
+  return head.every(isCompleteShort) ? earlyKey(head[k - 1]) : "";
 }
+
+/** 먼저 시작한 편이 지도 끝에도 같은 편인지 견줄 열쇠: 제목과 covers= (지도를 고치는 부름이 covers를 바꿀 수 있다) */
+const earlyKey = (s: { title: string; covers?: string[] }): string => `${s.title}\u0001${(s.covers || []).join(",")}`;
 
 /**
  * v2로 시리즈를 만든다 (§5.2). 성공하면 시리즈 id (지도가 끝난 때). 편들은 이어서 3편씩 만든다 (기다리지 않는다).
@@ -759,15 +772,35 @@ export async function makeSeriesV2(inp: V2Source): Promise<string | null> {
     setRun({ stage: "inventory", message: `${use.length}쪽을 ${chunks.length}묶음으로 나눠 개념 목록을 만드는 중` });
     stepProgress("inventory", 0.02, "쪽마다 개념을 빠짐없이 찾는 중");
     let doneChunks = 0;
-    const texts = await Promise.all(
+    /** 다시 해도 읽지 못한 묶음의 쪽 (나머지 묶음으로 시리즈를 만들고 기록에 남긴다) */
+    const lost: number[] = [];
+    let lastErr: unknown = null;
+    const got = await Promise.all(
       chunks.map(async (req) => {
         const ct0 = Date.now();
-        const { data, usage } = await postStream<FilmInventoryResult>("/api/film/inventory", req, {
-          signal: c.ctl.signal,
-          onStatus: (message) => live() && setBusy({ message }),
-        });
-        if (!data || typeof data.ledgerText !== "string") throw new ApiError("개념 목록을 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT");
         const pages = req.pages.map((p) => p.n);
+        let res: { data: FilmInventoryResult; usage?: Usage } | null = null;
+        for (let attempt = 0; !res; attempt++) {
+          try {
+            const r = await postStream<FilmInventoryResult>("/api/film/inventory", req, {
+              signal: c.ctl.signal,
+              onStatus: (message) => live() && setBusy({ message }),
+            });
+            if (!r.data || typeof r.data.ledgerText !== "string") throw new ApiError("개념 목록을 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT");
+            res = r;
+          } catch (e) {
+            const err = e instanceof ApiError ? e : new ApiError("연결이 잠깐 끊겼어요. 다시 눌러 주세요", "NETWORK");
+            if (err.code === "CANCELLED" || DEAD.has(err.code) || c.ctl.signal.aborted) throw err;
+            // 한 묶음이 잠깐 실패한 것으로 시리즈 전체를 버리지 않는다: 한 번 다시, 그래도 안 되면 그 쪽들만 빼고 간다
+            if (attempt < 1 && RETRYABLE.has(err.code)) continue;
+            lastErr = err;
+            lost.push(...pages);
+            doneChunks++;
+            stepProgress("inventory", doneChunks / chunks.length, `개념 목록 ${doneChunks}/${chunks.length}묶음`);
+            return null;
+          }
+        }
+        const { data, usage } = res;
         c.spent += usage?.usd ?? 0;
         addUsd(usage?.usd ?? 0);
         logRun(c, { stage: "inventory", pages, t0: ct0, usd: usage?.usd ?? 0, cacheRead: usage?.cacheRead ?? 0, model: data.model });
@@ -782,7 +815,14 @@ export async function makeSeriesV2(inp: V2Source): Promise<string | null> {
       }),
     );
     if (!live()) throw new ApiError("취소했어요", "CANCELLED");
-    c.ledgerText = seriesBlockText(texts).slice(0, FILM_LIMITS.ledgerChars);
+    const texts = got.filter((t): t is string => typeof t === "string");
+    if (!texts.length) throw lastErr instanceof ApiError ? lastErr : new ApiError("개념 목록을 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT");
+    if (lost.length) console.info("[film v2] inventory lost pages", lost.sort((a, b) => a - b).join(","));
+    // 글자 수로 자르지 않는다: 줄 단위로 덜 중요한 줄부터 빼고, 뺀 쪽은 기록과 "다 담지 못함" 표시에 남긴다
+    const fit = fitSeriesBlock(texts, FILM_LIMITS.ledgerChars);
+    c.ledgerText = fit.text;
+    if (fit.trimmed) console.info("[film v2] ledger trimmed to fit", FILM_LIMITS.ledgerChars, "dropped pages", fit.dropped.join(","));
+    const missed = [...lost, ...fit.dropped];
 
     // ── 2단계 지도: 흘러나오는 SHORT 줄이 닫히면 1·2편을 바로 시작한다 ──
     setRun({ stage: "map", message: "목록을 보고 편을 나누는 중" });
@@ -807,7 +847,8 @@ export async function makeSeriesV2(inp: V2Source): Promise<string | null> {
           if (!live() || typeof text !== "string") return;
           partial += text;
           for (const k of [1, 2]) {
-            if (c.started.has(k) || c.inflight.size >= V2_CAP) continue;
+            // 한 번 실패한 편은 지도가 끝난 뒤에 한 번만 다시 쓴다 (delta마다 다시 부르지 않게). 멈췄으면 시작하지 않는다
+            if (c.paused || c.started.has(k) || c.failed.has(k) || c.ready.has(k) || c.held.has(k) || c.inflight.size >= V2_CAP) continue;
             const title = earlyTitle(partial, k);
             if (title) startJob(c, k, partial, title);
           }
@@ -828,7 +869,9 @@ export async function makeSeriesV2(inp: V2Source): Promise<string | null> {
     if (!cov.ok) console.info("[film v2] coverage", cov.issues.filter((x) => x.level === "error").map((x) => x.msg));
 
     // 먼저 시작한 편의 제목이 지도 끝에 바뀌었으면, 다 쓴 뒤 버리고 다시 쓴다 (시작한 편은 얼려 둔다)
-    for (const [k, job] of c.inflight) if (job.early && plan.shorts[k - 1]?.title !== job.early) c.stale.add(k);
+    // 먼저 시작한 편은 지도 앞부분만 보고 썼다: SYNTH(비교)는 SHORT 줄 뒤에 오므로, 이 편이 맡은 SYNTH가 있어도 다시 쓴다
+    const redo = (k: number, early: string) => !plan.shorts[k - 1] || earlyKey(plan.shorts[k - 1]) !== early || (plan.synth || []).some((y) => y.short === k);
+    for (const [k, job] of c.inflight) if (job.early && redo(k, job.early)) c.stale.add(k);
 
     const design = inp.skin ? pickedDesign(inp.skin, recommendDesign([topic, inp.label].join("\n"))) : undefined;
     const last = inp.kinds.length ? inp.kinds[inp.kinds.length - 1].n : 0;
@@ -836,7 +879,7 @@ export async function makeSeriesV2(inp: V2Source): Promise<string | null> {
       kicker: "내 자료 · " + (inp.label || topic || "주제").slice(0, 40),
       planText: map.planText,
       secs: Math.round((Date.now() - t0) / 1000),
-      cut: map.cut,
+      cut: map.cut || missed.length > 0,
       usd: c.spent,
       ...(design ? { design } : {}),
       ...(inp.file && last ? { file: inp.file, start: use[0], to: use[use.length - 1], last } : {}),
@@ -856,10 +899,15 @@ export async function makeSeriesV2(inp: V2Source): Promise<string | null> {
     setRun({ sid, stage: "write", total: plan.shorts.length, message: "편마다 대본을 쓰는 중" });
     // 먼저 끝난 편을 저장하고, 나머지 편을 줄 세운다
     for (const [k, h] of c.held) {
-      if (h.early && plan.shorts[k - 1]?.title !== h.early) c.stale.add(k);
+      if (h.early && redo(k, h.early)) c.stale.add(k);
       land(c, k, h.r);
     }
     c.held.clear();
+    if (c.fatal) {
+      const { k, err } = c.fatal;
+      c.fatal = undefined;
+      set({ error: { kind: "short", sid, k, message: err.message, code: err.code }, ...(DEAD.has(err.code) ? { avail: "none" as const } : {}) });
+    }
     c.queue = plan.shorts.map((x) => x.n).filter((k) => !c.started.has(k) && !c.ready.has(k));
     pump(c);
     return sid;

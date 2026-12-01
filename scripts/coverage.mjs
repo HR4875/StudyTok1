@@ -3,7 +3,7 @@
 //
 // Run:
 //   node scripts/coverage.mjs                       self-test: the hand-made 9강 plan passes, the broken one fails on C1/C3/C8,
-//                                                   v1 plans (the built library) parse and brief exactly as at HEAD
+//                                                   v1 plans (the built library) parse and brief exactly as at the merge-base with main
 //   node scripts/coverage.mjs run.json [expected.json] [--name x]
 //        run.json = { inventoryText | ledgerText, planText, shorts?: {k: raw} | raw[], pages?, figures?, blank?, chunks?: [{pages, bytes, images}],
 //                     usage?: { <stage>: { usd, secs, cacheRead } }, firstShortSecs? }
@@ -160,13 +160,20 @@ function write(name, md) {
   }
 }
 
-// ---------- v1 plans parse, print and brief exactly as at HEAD ----------
+// ---------- v1 plans parse, print and brief exactly as at the merge-base with main ----------
 async function v1Identity() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cov-head-"));
+  // the baseline is where this branch left main (COV_BASE overrides), never HEAD itself: HEAD would compare the new code with itself
+  let BASE = process.env.COV_BASE || "";
+  for (const ref of ["origin/main", "main"]) {
+    if (BASE) break;
+    try { BASE = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { /* next */ }
+  }
   try {
-    for (const f of execFileSync("git", ["ls-tree", "--name-only", "HEAD", "lib/film/"], { cwd: ROOT }).toString().split("\n").filter((x) => x.endsWith(".ts")).map((x) => path.basename(x, ".ts"))) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `HEAD:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
+    if (!BASE) throw new Error("no merge-base with origin/main or main (set COV_BASE)");
+    for (const f of execFileSync("git", ["ls-tree", "--name-only", BASE, "lib/film/"], { cwd: ROOT }).toString().split("\n").filter((x) => x.endsWith(".ts")).map((x) => path.basename(x, ".ts"))) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `${BASE}:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
   } catch (e) {
-    return { ok: false, msg: `could not read HEAD: ${e.message}` };
+    return { ok: false, msg: `could not read the baseline: ${e.message}` };
   }
   const H = await jiti.import(path.join(dir, "plan.ts"));
   const LIB = await jiti.import(path.join(ROOT, "lib/film/library.ts"));
@@ -184,7 +191,7 @@ async function v1Identity() {
     if (P.checkSeries(b).length || P.checkCoverage(b).issues.length) bad.push(`${s.id}: v2 checks report on a v1 plan`);
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  return { ok: !bad.length, msg: bad.length ? bad.join("; ") : `${n} library plans identical to HEAD (parse, print, usable, brief)` };
+  return { ok: !bad.length, msg: bad.length ? bad.join("; ") : `${n} library plans identical to the main baseline (parse, print, usable, brief)` };
 }
 
 // ---------- main ----------

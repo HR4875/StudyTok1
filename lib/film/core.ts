@@ -1246,14 +1246,23 @@ export function lint(script: Script, opt: { speed?: number; v2?: V2Ctx } = {}): 
     for (let s = 1; s <= steps; s++) if (!used.has(s)) warn(0, "plan", `Plan step ${s} has no scene (set "step" on the scene that shows it).`);
   }
   // v2 (FILM_V2): plot kits, formulas, the opener and the study section. A script without any of them is checked exactly as before.
-  if (isV2(script)) out.push(...lintV2(script, m, opt.v2 || {}), ...lintStudy(script, opt.v2 || {}));
+  // a v2 brief (opt.v2) runs them too: a short whose study section is missing or cut off must not slip past as a v1 script
+  if (isV2(script) || opt.v2) out.push(...lintV2(script, m, opt.v2 || {}), ...lintStudy(script, opt.v2 || {}));
   return out;
 }
 
 // ---------- v2 checks (design-final §1.3, §1.4, §1.5, §3.2) ----------
 /** What the brief and the series ledger tell the v2 checks: the short's kit (pic=) and figure page (fig=), the SYMBOL names, the FORMULA
  *  right-hand sides by their symbol, symbols defined by others (H = h*C), and the misconception ids of the MIS bank. All optional. */
-export interface V2Ctx { pic?: string; fig?: string; symbols?: string[]; formulas?: Record<string, string>; defs?: Record<string, string>; mis?: string[] }
+export interface V2Ctx {
+  pic?: string; fig?: string; symbols?: string[]; formulas?: Record<string, string>; defs?: Record<string, string>; mis?: string[];
+  /** v2 brief: this short must have its "=== STUDY" section (set for every short written from a ledger) */
+  study?: boolean;
+  /** the FORMULA lines this short covers (lhs and the symbols of the expression): each needs EXPLAIN with a legend and a derivation, and a computed question */
+  teach?: { item: string; lhs: string; syms: string[] }[];
+  /** ERRATA on the pages this short covers: a quiz may not mark the slide's wrong reading as correct */
+  errata?: { slide: string; fix: string }[];
+}
 export const PLOT_KITS = new Set(["saw", "curve", "step", "payoff"]);
 const GEN_LINES = new Set(["pfn", "psum", "psaw", "pstep"]);
 /** Does this script use anything of v2? Only then do the v2 checks run, so the built series keep their lint exactly. */
@@ -1289,7 +1298,17 @@ function lintV2(script: Script, m: Model, ctx: V2Ctx): Issue[] {
         if (!M || seenM.has(JSON.stringify(M))) return;
         seenM.add(JSON.stringify(M));
         if (M.min) mins.push({ x: Number(M.x), y: Number(M.y), str: String(M.str || ""), n });
-        saws.forEach((L: Props) => { if (M.y != null && !M.min && Math.abs(M.y - L.saw.peak) <= 0.15 * L.saw.peak && !agrees(Number(M.y), L.saw.peak, M.y) && !agrees(Number(M.y), L.saw.peak / 2, M.y)) err(n, "saw", `The mark at y=${M.y} on plot "${o.id}" must show the EPQ peak Q(1−D/P) = ${fmtV(+L.saw.peak.toPrecision(6))}.`); });
+        saws.forEach((L: Props) => {
+          if (M.y == null || M.min) return;
+          const y = Number(M.y), peak = L.saw.peak, half = peak / 2, Q = Number(L.saw.Q), label = String(M.str || "");
+          // 가장 흔한 함정: EPQ의 평균재고를 Q/2로 둔다 (참은 최고 재고의 절반 Q(1−D/P)/2)
+          const avgLabel = /평균|avg|average|Q\s*\/\s*2/i.test(label);
+          if (avgLabel || (Number.isFinite(Q) && Math.abs(y - Q / 2) <= 0.02 * Q && !agrees(y, half, M.y))) {
+            if (!agrees(y, half, M.y)) err(n, "saw", `The mark at y=${M.y}${label ? ` "${label}"` : ""} on plot "${o.id}" is not the EPQ average: with production the average inventory is half the peak, Q(1−D/P)/2 = ${fmtV(+half.toPrecision(6))}, not Q/2.`);
+            return;
+          }
+          if (Math.abs(y - peak) <= 0.15 * peak && !agrees(y, peak, M.y)) err(n, "saw", `The mark at y=${M.y} on plot "${o.id}" must show the EPQ peak Q(1−D/P) = ${fmtV(+peak.toPrecision(6))}.`);
+        });
         if ((M.x != null && !inX(Number(M.x))) || (M.min && M.y != null && !inY(Number(M.y)))) err(n, "fit", `${M.min ? "The lowest point" : "The mark"} ${M.str ? `"${M.str}" ` : ""}of plot "${o.id}" lies outside its axes (x ${fmtV(Number(M.x))}${M.min ? `, y ${fmtV(Number(M.y))}` : ""}). Widen xr/yr.`);
         else if (M.y != null && !M.min && !inY(Number(M.y))) err(n, "fit", `The mark y=${M.y} of plot "${o.id}" lies outside its y range.`);
       });
@@ -1424,6 +1443,33 @@ export function lintStudy(script: Script, ctx: V2Ctx = {}): Issue[] {
     });
   });
   const e = script.explain;
+  if (ctx.study && !e && !(script.quiz || []).length && !(script.probs || []).length) err("study", `The study section is missing: write "=== STUDY" after the scenes, with EXPLAIN, the questions and the problem.`);
+  // a covered FORMULA: explained (legend, at least two derive steps, an example) and practised with a computed question or a PROB
+  if (ctx.teach && ctx.teach.length) {
+    const what = ctx.teach.map((f) => f.lhs || f.item).join(", ");
+    if (!e) err("teach", `This short covers the formula ${what}: write EXPLAIN core=, legend=, derive= (two steps or more) and example=.`);
+    else {
+      if (e.derive.length < 2) err("teach", `EXPLAIN for ${what} needs at least two derive= steps (where the formula comes from).`);
+      const legend = new Set(e.legend.map((x) => x.sym.replace(/[{}]/g, "")));
+      const miss = [...new Set(ctx.teach.flatMap((f) => f.syms))].filter((sy) => !legend.has(sy.replace(/[{}]/g, "")) && !legend.has(sy.replace(/_.*$/, "")));
+      if (miss.length) err("teach", `EXPLAIN legend= lacks ${miss.join(", ")} (every symbol of ${what} with its meaning and unit).`);
+      if (!e.example) warn("teach", `EXPLAIN for ${what} has no example= (one worked line with the material's numbers).`);
+    }
+    if (!(script.quiz || []).some((q) => q.kind === "num") && !(script.probs || []).length) err("teach", `This short covers the formula ${what}: add a computed question (QUIZ kind=num) or a PROB.`);
+  }
+  // ERRATA: the slide's wrong reading is never the right answer
+  if (ctx.errata && ctx.errata.length) {
+    const norm = (x: string) => String(x || "").replace(/\s+/g, "").replace(/[“”"'‘’.,·]/g, "").toLowerCase();
+    (script.quiz || []).forEach((q, i) => {
+      const right = q.choices && q.choices.length && q.answer != null ? q.choices[q.answer] : "";
+      if (!right) return;
+      ctx.errata!.forEach((x) => { if (x.slide && norm(x.slide) !== norm(x.fix) && norm(right) === norm(x.slide)) err("errata", `QUIZ ${i + 1} marks "${right}" correct, but that is the slide's error; the correct reading is "${x.fix}".`); });
+    });
+    (script.probs || []).forEach((p) => p.steps.forEach((st) => {
+      if (st.kind !== "pick") return;
+      ctx.errata!.forEach((x) => { const hit = st.options.findIndex((o) => norm(o) === norm(x.slide)); if (hit >= 0 && x.slide && norm(x.slide) !== norm(x.fix) && /^\s*\d+\s*$/.test(st.answerExpr) && +st.answerExpr === hit) err("errata", `PROB ${p.id} ${st.label} picks "${st.options[hit]}", the slide's error; the correct reading is "${x.fix}".`); });
+    }));
+  }
   if (e) {
     e.traps.forEach((t) => { const id = (/^(M[-\w]+)/.exec(t.trim()) || [])[1]; if (id) checkMis(id, "EXPLAIN trap"); });
     if (ctx.symbols && ctx.symbols.length) {

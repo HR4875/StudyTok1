@@ -6,7 +6,9 @@
 // 모델은 Sonnet 5.5로 고정한다 (이 가격과 속도에 맞춰 지시문을 다듬었고, 더 작은 모델은 설명의 질이 떨어졌다).
 import {
   briefOf,
+  checkCoverage,
   checkScript,
+  checkSeries,
   cleanPatch,
   cleanPlan,
   cleanRaw,
@@ -16,6 +18,7 @@ import {
   planToText,
   rewriteUser,
   usablePlan,
+  withLedger,
   type Checked,
   type SeriesPlan,
 } from "../../film/plan";
@@ -273,7 +276,7 @@ export async function runInventory(req: FilmInventoryRequest, send: Send, signal
       if (!(e instanceof AiError) || e.code === "CANCELLED" || !text) throw e;
     }
   }
-  if (!/^ITEM\s/m.test(text) && !/^BLANK\s/m.test(text)) throw new AiError("이 쪽들의 목록을 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT", 502, usage);
+  if (!/^(ITEM|BLANK|MENTION)\s/m.test(text)) throw new AiError("이 쪽들의 목록을 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT", 502, usage);
   return { data: { ledgerText: text + "\n", pages, cut, secs: secsSince(t0), model: lastModel }, usage };
 }
 
@@ -286,40 +289,91 @@ const MAP_MAX = 20;
 export async function runMap(req: FilmMapRequest, send: Send, signal: AbortSignal): Promise<{ data: FilmMapResult; usage: Usage }> {
   const t0 = Date.now();
   const think = process.env.MAP_THINK !== "0";
+  const model = filmModel();
   send({ type: "status", message: "목록을 보고 편을 나누는 중" });
   let shown = 0;
   let sent = 0;
-  const r = await callText({
-    model: filmModel(),
-    effort: "low",
-    system: [{ text: MAP_PROMPT }],
-    user: mapUser(req),
-    think,
-    maxTokens: 24000,
-    deadlineMs: 240_000,
-    signal,
-    tag: `map think=${think ? "low" : "off"}`,
-    onText: (text) => {
-      const closed = unfence(text).split("\n").slice(0, -1);
-      if (closed.length > sent) {
-        const fresh = closed.slice(sent).map((l) => l.trim()).filter((l) => PLAN_WORDS.test(l));
-        sent = closed.length;
-        if (fresh.length) send({ type: "delta", text: fresh.join("\n") + "\n" });
+  const ask = (user: string, tag: string, stream: boolean, deadlineMs = 240_000) =>
+    callText({
+      model,
+      effort: "low",
+      system: [{ text: MAP_PROMPT }],
+      user,
+      think,
+      maxTokens: 24000,
+      deadlineMs,
+      signal,
+      tag,
+      onText: stream
+        ? (text) => {
+            const closed = unfence(text).split("\n").slice(0, -1);
+            if (closed.length > sent) {
+              const fresh = closed.slice(sent).map((l) => l.trim()).filter((l) => PLAN_WORDS.test(l));
+              sent = closed.length;
+              if (fresh.length) send({ type: "delta", text: fresh.join("\n") + "\n" });
+            }
+            const titles = titlesIn(text);
+            if (titles.length === shown) return;
+            shown = titles.length;
+            send({ type: "found", terms: titles });
+          }
+        : undefined,
+    });
+  const user = mapUser(req);
+  const r = await ask(user, `map think=${think ? "low" : "off"}`, true);
+  let usage = r.usage;
+  let best = mapCheck(r.text, req.ledgerText);
+  let truncated = r.truncated;
+  let lastModel = r.model;
+  if (!best.plan.series || !best.plan.shorts.length) throw new AiError("편 나누기를 끝까지 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT", 502, usage);
+
+  // 점검 C1(+빠진 ITEM), C3, C8, R3 (§2.4: 오류 → 한 번 고친다). 고친 지도가 더 나을 때만 받는다
+  // 라우트는 300초까지라, 고칠 시간이 남았을 때만 (남은 시간 안에서) 고친다
+  const left = 285_000 - (Date.now() - t0);
+  if (best.errs.length && left < 60_000) console.warn("[film]", JSON.stringify({ tag: "map", warn: "coverage, no time to repair", errs: best.errs }));
+  else if (best.errs.length) {
+    send({ type: "status", message: "지도에서 빠진 개념을 채우는 중" });
+    try {
+      const fix = `${user}\n지난번 지도입니다.\n<지난 지도>\n${planToText(best.plan)}</지난 지도>\n\n이 지도에서 아래가 걸렸습니다. 지도 전체를 다시 쓰되 이미 있는 편의 번호·제목·순서는 되도록 그대로 두고, 아래를 고치세요.\n${best.errs.map((e) => `- ${e}`).join("\n")}\n`;
+      const r2 = await ask(fix, "map-repair", false, left - 5_000);
+      usage = sumUsage(usage, r2.usage);
+      const c2 = mapCheck(r2.text, req.ledgerText);
+      if (c2.plan.series && c2.plan.shorts.length && c2.errs.length < best.errs.length) {
+        best = c2;
+        truncated = r2.truncated;
+        lastModel = r2.model;
       }
-      const titles = titlesIn(text);
-      if (titles.length === shown) return;
-      shown = titles.length;
-      send({ type: "found", terms: titles });
-    },
-  });
-  const all = parsePlan(cleanPlan(r.text));
-  const plan = usablePlan(all);
-  plan.shorts = plan.shorts.slice(0, MAP_MAX);
-  if (!plan.series || !plan.shorts.length) throw new AiError("편 나누기를 끝까지 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT", 502, r.usage);
+    } catch (e) {
+      if (!(e instanceof AiError) || e.code === "CANCELLED") throw e;
+    }
+    if (best.errs.length) console.warn("[film]", JSON.stringify({ tag: "map", warn: "coverage", errs: best.errs }));
+  }
+  const plan = best.plan;
   return {
-    data: { planText: planToText(plan), shorts: plan.shorts.length, cut: r.truncated || plan.shorts.length < Math.min(all.shorts.length, MAP_MAX), secs: secsSince(t0), model: r.model },
-    usage: r.usage,
+    data: { planText: planToText(plan), shorts: plan.shorts.length, cut: truncated || best.over > 0, secs: secsSince(t0), model: lastModel },
+    usage,
   };
+}
+
+/** 지도 답을 읽어 쓸 수 있는 계획으로 만들고, 고칠 것(사람이 읽는 줄)을 모은다 */
+function mapCheck(text: string, ledgerText: string): { plan: SeriesPlan; errs: string[]; over: number } {
+  const all = parsePlan(cleanPlan(text));
+  const plan = usablePlan(all);
+  const over = Math.max(0, plan.shorts.length - MAP_MAX);
+  plan.shorts = plan.shorts.slice(0, MAP_MAX);
+  if (plan.synth) plan.synth = plan.synth.map((y) => (y.short > MAP_MAX ? { ...y, short: 0 } : y));
+  const errs: string[] = [];
+  if (!plan.series || !plan.shorts.length) return { plan, errs, over };
+  if (over) errs.push(`편이 ${MAP_MAX + over}편입니다. ${MAP_MAX}편까지만 받습니다: 편을 합치지 말고, 덜 중요한 ITEM을 APPENDIX로 보내 ${MAP_MAX}편 안에 맞추세요.`);
+  const withL = withLedger(plan, ledgerText);
+  const cov = checkCoverage(withL);
+  for (const i of cov.issues) if (i.level === "error" && i.code !== "C2") errs.push(i.msg);
+  for (const i of checkSeries(withL)) if (i.level === "error") errs.push(i.msg);
+  // 핵심이 아닌 ITEM도 95% 이상 (§6.2): 넘게 빠졌으면 고칠 것에 넣는다
+  const minor = cov.uncovered.filter((x) => !x.vital);
+  if (cov.stats.items && cov.stats.items - cov.uncovered.length < 0.95 * cov.stats.items && minor.length)
+    errs.push(`핵심이 아닌 ITEM ${minor.length}개가 어느 편에도, APPENDIX에도 없습니다: ${minor.slice(0, 40).map((x) => x.id).join(", ")}. 가까운 편의 covers=에 넣거나 APPENDIX로 보내세요.`);
+  return { plan, errs, over };
 }
 
 /** 계획 표기에서 k편의 SHORT 줄 그대로 (없으면 계획에서 다시 쓴다) */
@@ -387,7 +441,10 @@ export async function runShortV2(req: Short2Parsed, send: Send, signal: AbortSig
   let calls = 1;
   let fix: FilmShortResult["fix"] = "";
   let lastModel = r1.model;
-  const canFix = r1.usage.usd <= SHORT_REPAIR_USD_CAP;
+  // 캐시를 처음 쓰는 몫(1–3편이 캐시가 데워지기 전에 함께 시작한다)은 이 편의 비용이 아니다: 그 몫을 빼고 견준다
+  const mInfo = findModel(r1.model) || findModel(model);
+  const warmUsd = mInfo ? (r1.usage.cacheWrite * mInfo.cacheWritePerM) / 1_000_000 : 0;
+  const canFix = Math.max(0, r1.usage.usd - warmUsd) <= SHORT_REPAIR_USD_CAP;
 
   try {
     if (canFix && best.scenes >= MIN && isLocal(best.errs)) {

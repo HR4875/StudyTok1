@@ -168,6 +168,9 @@ export const FILM_LIMITS = {
   /** 한 번에 올릴 수 있는 사진 수와 한 장의 크기(base64 글자 수) */
   images: 12,
   imageChars: 1_600_000,
+  /** v1 사진 만들기(/api/film/plan)는 그대로: 6장, 한 장 900k (12장이면 요청이 4.2MB를 넘는다) */
+  v1Images: 6,
+  v1ImageChars: 900_000,
   /** 30k는 16편 계획을 잘라 버려서 80k로 올렸다 */
   planChars: 80_000,
   /** v2 시리즈 블록 (ledgerText) 글자 수 상한 */

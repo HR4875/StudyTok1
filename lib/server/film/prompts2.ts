@@ -140,17 +140,18 @@ ${ROUTING}
 15. Every SHORT line under 220 characters; ids exactly as in the inventory; never "|" inside a field.`;
 
 /** Σw of the vital ITEMs and the number of shorts it asks for (§2.3: ceil(Σw/5), clamped to 4..20). */
-export function mapTarget(ledgerText: string): { weight: number; shorts: number; vital: number } {
-  let weight = 0, vital = 0;
+export function mapTarget(ledgerText: string): { weight: number; shorts: number; vital: number; items: number } {
+  let weight = 0, vital = 0, items = 0;
   for (const line of String(ledgerText || "").split("\n")) {
     if (!/^\s*ITEM\s/.test(line)) continue;
+    items++;
     const parts = line.split("|").map((x) => x.trim());
     if (!parts.includes("vital")) continue;
     const w = parts.map((p) => /^w=([\d.]+)$/.exec(p)).find(Boolean);
     weight += w ? parseFloat(w[1]) : 1;
     vital++;
   }
-  return { weight, vital, shorts: Math.min(20, Math.max(4, Math.ceil(weight / 5))) };
+  return { weight, vital, items, shorts: Math.min(20, Math.max(4, Math.ceil(weight / 5))) };
 }
 
 /** The Map's user message: the series block and the size it asks for. */
@@ -158,6 +159,7 @@ export function mapUser(req: FilmMapRequest): string {
   const t = mapTarget(req.ledgerText);
   let s = req.topic ? `과목·주제: ${req.topic}\n` : "";
   s += `자료: ${req.pages}쪽. 핵심(vital) ITEM ${t.vital}개, 무게 합 ${t.weight}. 이 무게면 ${t.shorts}편이 알맞습니다.\n`;
+  if (t.items > t.vital) s += `핵심이 아닌 ITEM ${t.items - t.vital}개(구성 요소, 사례, 표의 줄, 주의점)도 시험에 나옵니다: 그것을 다루는 편의 covers=에 함께 넣거나 APPENDIX로 보내세요.\n`;
   s += `\n<목록>\n${req.ledgerText}\n</목록>\n`;
   return s;
 }

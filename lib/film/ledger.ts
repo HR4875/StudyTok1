@@ -305,7 +305,8 @@ export function mergeLedgers(texts: string[]): Ledger {
   const all = emptyLedger();
   const ids = new Set<string>();
   for (const t of texts) {
-    const L = parseLedger(t);
+    // 다른 묶음이 이미 쓴 id를 또 쓰면 (i15a 규칙을 어겼다) 이 묶음의 것을 새 id로 바꾼다: 개념이 사라지거나 다른 ITEM의 FORMULA/EX와 섞이지 않게
+    const L = parseLedger(renameTaken(t, ids));
     for (const it of L.items) if (!ids.has(it.id)) { ids.add(it.id); all.items.push(it); }
     for (const s of L.symbols) if (!all.symbols.some((x) => x.sym === s.sym)) all.symbols.push(s);
     all.figs.push(...L.figs.filter((g) => !all.figs.some((x) => x.page === g.page)));
@@ -322,8 +323,88 @@ export function mergeLedgers(texts: string[]): Ledger {
   return all;
 }
 
+const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** 한 묶음의 글에서 이미 쓰인 ITEM id를 새 id로 바꾼다 (ITEM과 같은 id의 FORMULA/SKILL/EX/MENTION 줄 모두) */
+function renameTaken(text: string, taken: Set<string>): string {
+  const mine = parseLedger(text).items;
+  const ren = new Map<string, string>();
+  const used = new Set([...taken, ...mine.map((x) => x.id)]);
+  for (const it of mine) {
+    if (!taken.has(it.id) || ren.has(it.id)) continue;
+    let k = 2;
+    let id = `${it.id}p${it.page || k}`;
+    while (used.has(id)) id = `${it.id}p${it.page || 0}_${k++}`;
+    used.add(id);
+    ren.set(it.id, id);
+  }
+  if (!ren.size) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      const m = /^(\s*(?:ITEM|FORMULA|SKILL|EX|MENTION)\s+)([A-Za-z][\w-]*)(?=\s*(?:\||$))/i.exec(line);
+      const to = m && ren.get(m[2]);
+      return to ? m![1] + to + line.slice(m![0].length) : line;
+    })
+    .join("\n");
+}
+
 /** 시리즈 블록 글: 1단계가 끝나면 한 번 만들고, 2단계(계획)와 3단계(대본)가 같은 글을 캐시해서 쓴다. */
 export const seriesBlockText = (texts: string[]): string => ledgerToText(mergeLedgers(texts));
+
+/**
+ * 시리즈 블록을 limit 글자 안에 맞춘다. 글자 수로 자르면 뒤쪽 ITEM과 줄 반쪽이 말없이 사라지므로, 줄 단위로 덜 중요한 것부터 뺀다:
+ * MENTION → MIS → 핵심이 아닌 ITEM의 SKILL/EX → 핵심이 아닌 ITEM (뒤쪽부터) → 핵심 ITEM (뒤쪽부터). 뺀 ITEM의 쪽은 dropped로 알린다.
+ */
+export function fitSeriesBlock(texts: string[], limit: number): { text: string; dropped: number[]; trimmed: boolean } {
+  const L = mergeLedgers(texts);
+  let text = ledgerToText(L);
+  if (text.length <= limit) return { text, dropped: [], trimmed: false };
+  const dropped = new Set<number>();
+  const fits = () => (text = ledgerToText(L)).length <= limit;
+  const dropItem = (it: LedgerItem) => {
+    L.items = L.items.filter((x) => x !== it);
+    L.formulas = L.formulas.filter((x) => x.item !== it.id);
+    L.skills = L.skills.filter((x) => x.item !== it.id);
+    L.exs = L.exs.filter((x) => x.item !== it.id);
+    for (const n of it.pages) dropped.add(n);
+  };
+  const steps: (() => void)[] = [
+    () => (L.mentions = []),
+    () => (L.mis = []),
+    () => {
+      const minor = new Set(L.items.filter((x) => !x.vital).map((x) => x.id));
+      L.skills = L.skills.filter((x) => !minor.has(x.item));
+      L.exs = L.exs.filter((x) => !minor.has(x.item));
+    },
+  ];
+  for (const step of steps) {
+    step();
+    if (fits()) return { text, dropped: [], trimmed: true };
+  }
+  // 줄 길이로 어림해 한 번에 여럿을 빼고, 맞을 때까지 하나씩 더 뺀다
+  let est = text.length;
+  for (const vital of [false, true]) {
+    for (;;) {
+      const tail = L.items.filter((x) => x.vital === vital).pop();
+      if (!tail) break;
+      dropItem(tail);
+      est -= tail.raw.length + 1;
+      if (est > limit + 4000) continue;
+      if (fits()) return { text, dropped: [...dropped].sort((a, b) => a - b), trimmed: true };
+      est = text.length;
+    }
+  }
+  // 그래도 넘치면 (기호·그림 줄만으로 넘친다) 줄 단위로 자른다
+  const out: string[] = [];
+  let n = 0;
+  for (const line of ledgerToText(L).split("\n")) {
+    if (n + line.length + 1 > limit) break;
+    out.push(line);
+    n += line.length + 1;
+  }
+  return { text: out.join("\n") + "\n", dropped: [...dropped].sort((a, b) => a - b), trimmed: true };
+}
 
 // ---------- 1단계 점검 ----------
 
@@ -431,16 +512,36 @@ export function formulaMap(L: Ledger): Record<string, string> {
 }
 
 /** 대본 점검(core.ts lint의 v2 문맥)에 넘길 것: 이 편의 pic, fig와 시리즈의 기호, 공식, 오개념 id */
-export function v2Context(L: Ledger | null | undefined, short?: { pic?: string; fig?: string }): V2Ctx {
+export function v2Context(L: Ledger | null | undefined, short?: { pic?: string; fig?: string; covers?: string[] }): V2Ctx {
   const out: V2Ctx = {};
   if (short && short.pic) out.pic = short.pic;
   if (short && short.fig) out.fig = short.fig;
   if (!L) return out;
+  if (short) {
+    out.study = true;
+    const ids = new Set(short.covers || []);
+    const teach = L.formulas.filter((f) => ids.has(f.item)).map((f) => ({ item: f.item, lhs: f.lhs, syms: formulaSyms(f.rhs, L) }));
+    if (teach.length) out.teach = teach;
+    const pages = new Set(L.items.filter((x) => ids.has(x.id)).flatMap((x) => x.pages));
+    const errata = L.errata.filter((x) => pages.has(x.page) && x.slide && x.fix).map((x) => ({ slide: x.slide, fix: x.fix }));
+    if (errata.length) out.errata = errata;
+  }
   if (L.symbols.length) out.symbols = symbolNames(L);
   if (L.formulas.length) out.formulas = formulaMap(L);
   const defs = symbolDefs(L);
   if (Object.keys(defs).length) out.defs = defs;
   if (L.mis.length) out.mis = L.mis.map((m) => m.id);
+  return out;
+}
+
+/** 공식 오른쪽에 쓰인 기호 가운데 SYMBOL에 있는 것 (EXPLAIN legend가 풀어야 할 것) */
+function formulaSyms(rhs: string, L: Ledger): string[] {
+  const names = L.symbols.filter((s) => !s.family).map((s) => s.sym).sort((a, b) => b.length - a.length);
+  const out: string[] = [];
+  for (const sy of names) {
+    const re = new RegExp(`(?<![A-Za-z0-9_])${sy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`);
+    if (re.test(rhs)) out.push(sy);
+  }
   return out;
 }
 

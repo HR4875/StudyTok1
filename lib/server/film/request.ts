@@ -21,10 +21,10 @@ export function parsePlanRequest(body: unknown): FilmPlanRequest {
   const letters = source.replace(/\s/g, "").length;
   const images: FilmImage[] = [];
   if (Array.isArray(b.images))
-    for (const x of b.images.slice(0, FILM_LIMITS.images)) {
+    for (const x of b.images.slice(0, FILM_LIMITS.v1Images)) {
       const o = obj(x);
       const type = o.type === "image/png" || o.type === "image/webp" ? o.type : o.type === "image/jpeg" ? "image/jpeg" : null;
-      if (type && typeof o.data === "string" && o.data.length <= FILM_LIMITS.imageChars && /^[A-Za-z0-9+/]+=*$/.test(o.data.slice(0, 4000))) images.push({ type, data: o.data });
+      if (type && typeof o.data === "string" && o.data.length <= FILM_LIMITS.v1ImageChars && /^[A-Za-z0-9+/]+=*$/.test(o.data.slice(0, 4000))) images.push({ type, data: o.data });
     }
   if (!topic && letters < 200 && !images.length) throw new AiError("주제를 쓰거나, 글자가 200자 넘는 자료나 사진을 넣어 주세요", "EMPTY", 400);
   const max = Math.min(FILM_LIMITS.planMax, Math.max(1, Math.round(Number(b.max)) || FILM_LIMITS.planDefault));

@@ -79,7 +79,7 @@ async function shrinkImage(f: File): Promise<FilmImage> {
   g.drawImage(bmp, 0, 0, w, h);
   bmp.close();
   let q = 0.85, url = c.toDataURL("image/jpeg", q);
-  while (url.length > FILM_LIMITS.imageChars && q > 0.4) url = c.toDataURL("image/jpeg", (q -= 0.15));
+  while (url.length > FILM_LIMITS.v1ImageChars && q > 0.4) url = c.toDataURL("image/jpeg", (q -= 0.15));
   return { type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
 }
 
@@ -93,7 +93,7 @@ export async function takeFiles(list: FileList | File[] | null | undefined): Pro
 
 async function takeImages(pics: File[]): Promise<void> {
   const seq = ++readSeq;
-  const use = pics.slice(0, FILM_LIMITS.images);
+  const use = pics.slice(0, FILM_LIMITS.v1Images);
   const name = use.length === 1 ? use[0].name : `사진 ${use.length}장`;
   setDraft({ file: name, pages: null, images: [], range: "", reading: true, note: "사진 읽는 중", err: "", kinds: null, doc: "" });
   const images: FilmImage[] = [];
@@ -108,7 +108,7 @@ async function takeImages(pics: File[]): Promise<void> {
   }
   let note = images.length ? `사진 ${images.length}장을 올렸어요. 사진 속 글과 그림을 AI가 읽어요.` : "이 사진은 열지 못했어요. PNG나 JPG로 해 보세요.";
   if (failed && images.length) note += ` (${failed}장은 열지 못했어요)`;
-  if (pics.length > use.length) note += ` 한 번에 ${FILM_LIMITS.images}장까지 올릴 수 있어서 앞의 ${use.length}장만 썼어요.`;
+  if (pics.length > use.length) note += ` 한 번에 ${FILM_LIMITS.v1Images}장까지 올릴 수 있어서 앞의 ${use.length}장만 썼어요.`;
   setDraft({ images, file: images.length ? name : "", note, reading: false });
 }
 

@@ -242,8 +242,18 @@ export const isCompleteShort = (s: PlanShort): boolean => !!s.title && (s.steps.
 
 /** 덜 채워진 편을 빼고 번호를 다시 매긴 계획 (모델이 중간에 끊긴 경우 대비) */
 export function usablePlan(plan: SeriesPlan): SeriesPlan {
-  const shorts = plan.shorts.filter(isCompleteShort).map((s, i) => ({ ...s, n: i + 1 }));
-  return { ...plan, shorts };
+  const keep = plan.shorts.filter(isCompleteShort);
+  const renum = new Map(keep.map((s, i) => [s.n, i + 1]));
+  const shorts = keep.map((s, i) => ({ ...s, n: i + 1 }));
+  if (!plan.synth) return { ...plan, shorts };
+  // SYNTH의 "→ SHORT n"도 같이 옮긴다. 맡은 편이 빠졌으면 0 (C8이 잡는다)
+  const synth = plan.synth.map((y) => {
+    const to = y.short ? renum.get(y.short) ?? 0 : 0;
+    if (to === y.short) return y;
+    const raw = to ? y.raw.replace(/((?:→|->|=>)\s*SHORT\s*)\d+/i, `$1${to}`) : y.raw.replace(/\s*(?:→|->|=>)\s*SHORT\s*\d+/i, "");
+    return { ...y, short: to, raw };
+  });
+  return { ...plan, shorts, synth };
 }
 
 /** 계획을 다시 줄 표기로 쓴다 (parsePlan과 짝). 서버가 계획을 정리해서 돌려줄 때 쓴다. */

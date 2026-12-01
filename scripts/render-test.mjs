@@ -1,6 +1,6 @@
 // Engine test for the 1201B picture kits (design-final §6.3, WP1).
 // Parses, lints and renders (headless, through draw.ts with a small DOM stand-in) one sample short per kit — saw, EPQ saw, curve, step,
-// eq, flat chart, page + opener — and the built library series, and checks that the library parses exactly as it did at HEAD.
+// eq, flat chart, page + opener — and the built library series, and checks that the library parses exactly as it did where this branch left main.
 // draw.ts is @ts-nocheck, so tsc proves nothing about it: the director runs with strict:true, where a drawing error throws instead of
 // being skipped, and zero skips are required.
 // Run: node scripts/render-test.mjs          (exit 1 on any failure)
@@ -315,15 +315,25 @@ console.log("base");
 
 console.log("library");
 {
-  // the built series parse, time and lint exactly as at HEAD (design-final: v1 and the library stay byte-identical)
+  // the built series parse, time and lint exactly as at the merge-base with main (design-final: v1 and the library stay byte-identical)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rt-head-")), dir = path.join(tmp, "lib/film");
   fs.mkdirSync(dir, { recursive: true });
   let head = null;
+  // the baseline is where this branch left main (RT_BASE overrides), never HEAD itself: HEAD would compare the new code with itself
+  const BASE = (() => {
+    if (process.env.RT_BASE) return process.env.RT_BASE;
+    for (const ref of ["origin/main", "main"]) {
+      try { return execFileSync("git", ["merge-base", "HEAD", ref], { cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { /* next */ }
+    }
+    return "";
+  })();
   try {
-    for (const f of execFileSync("git", ["ls-tree", "--name-only", "HEAD", "lib/film/"], { cwd: ROOT }).toString().split("\n").filter((x) => x.endsWith(".ts")).map((x) => path.basename(x, ".ts"))) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `HEAD:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
+    if (!BASE) throw new Error("no merge-base with origin/main or main (set RT_BASE)");
+    console.log(`  baseline ${BASE.slice(0, 10)}`);
+    for (const f of execFileSync("git", ["ls-tree", "--name-only", BASE, "lib/film/"], { cwd: ROOT }).toString().split("\n").filter((x) => x.endsWith(".ts")).map((x) => path.basename(x, ".ts"))) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `${BASE}:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
     const jh = createJiti(path.join(tmp, "x.mjs"));
     head = { S: await jh.import(path.join(dir, "script.ts")), C: await jh.import(path.join(dir, "core.ts")) };
-  } catch (e) { ok(false, `could not read HEAD for the library comparison: ${e.message}`); }
+  } catch (e) { ok(false, `could not read the baseline for the library comparison: ${e.message}`); }
   const snap = (SS, CC, raw) => { const p = SS.parseScript(raw), m = CC.prep(p.script); return JSON.stringify({ s: p.script, i: p.issues, t: SS.toText(p.script), l: CC.lint(p.script), d: CC.describe(p.script), c: m.cams, D: m.DUR, o: m.list.map((o) => [o.id, o.type, o.tAdd, o.tDel, o.keys]) }); };
   let n = 0, same = 0;
   const all = [];
@@ -331,12 +341,12 @@ console.log("library");
   L.SAMPLES.forEach((s, i) => all.push([`sample:${i}`, s.raw]));
   for (const [name, raw] of all) {
     n++;
-    if (head) { const a = snap(head.S, head.C, raw), b = snap(S, C, raw); if (a === b) same++; else ok(false, `library ${name} parses differently than at HEAD`); }
+    if (head) { const a = snap(head.S, head.C, raw), b = snap(S, C, raw); if (a === b) same++; else ok(false, `library ${name} parses differently than at the baseline`); }
     const p = S.parseScript(raw);
     ok(!C.isV2(p.script), `library ${name} is not v2`);
   }
   if (head) ok(same === n, `library unchanged: ${same}/${n}`);
-  console.log(`  ${same}/${n} library shorts identical to HEAD`);
+  console.log(`  ${same}/${n} library shorts identical to the baseline`);
   // and they still draw: three of them in strict mode
   for (const [name, raw] of all.slice(0, 3)) {
     try { const r = await render(S.parseScript(raw).script, { skin: "paper" }); ok(!r.bad.length, `${name}: bad attribute values ${r.bad.join(", ")}`); console.log(`  ${name.padEnd(10)} ${r.frames} frames, ${r.els} elements`); }

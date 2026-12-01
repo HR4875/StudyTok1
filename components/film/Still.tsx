@@ -2,7 +2,9 @@
 // 한 편의 포스터: 영상 속 질문 바로 앞(질문이 없으면 60% 지점)의 한 장면을 멈춘 그림으로 그린다.
 import { useEffect, useRef } from "react";
 import { createDirector, type FilmInfo } from "@/lib/film";
-import { loadShort, skinFor } from "@/lib/film/store";
+import { getSeries, loadShort, skinFor } from "@/lib/film/store";
+import { isV2 } from "@/lib/film/core";
+import { barsFor } from "@/lib/film/skins";
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -27,7 +29,7 @@ export default function Still({ sid, k }: { sid: string; k: number }) {
     // createDirector가 svg를 비우고 시작하므로 두 번 불려도 그림은 하나만 남는다
     const dir = createDirector(svg, { fancy: false });
     dir
-      .load(script, { ...STILL_OPTS, skin })
+      .load(script, { ...STILL_OPTS, skin, bars: barsFor(skin, isV2(script) || !!getSeries(sid)?.plan?.ledger) })
       .then((info) => {
         if (live) dir.seek(posterTime(info));
       })
@@ -35,6 +37,6 @@ export default function Still({ sid, k }: { sid: string; k: number }) {
     return () => {
       live = false;
     };
-  }, [script, skin]);
+  }, [script, skin, sid]);
   return <svg ref={ref} className="st" aria-hidden="true" />;
 }

@@ -147,12 +147,17 @@ function useCoverage(s: Series): Coverage | null {
   const plan = s.plan;
   const info = sourceInfoOf(s.id);
   const key = info ? `${info.pages}|${info.figures.join(",")}|${info.blank.join(",")}` : "";
+  const made = s.shorts;
   return useMemo(() => {
     if (!plan || !plan.ledger || !key) return null;
     const i = sourceInfoOf(s.id);
     if (!i) return null;
-    return checkCoverage(plan, plan.ledger, { pages: i.pages || undefined, figures: i.figures, blank: i.blank });
-  }, [plan, key, s.id]);
+    // 만든 편이 있으면 C4–C7(이유, 예제 숫자, 기술, 기호)도 본다
+    const shorts: Record<number, string> = {};
+    for (const [k, e] of Object.entries(made)) if (e && e.raw) shorts[Number(k)] = e.raw;
+    const cov = checkCoverage(plan, plan.ledger, { pages: i.pages || undefined, figures: i.figures, blank: i.blank, ...(Object.keys(shorts).length ? { shorts } : {}) });
+    return cov;
+  }, [plan, key, s.id, made]);
 }
 
 /** ITEM 한 개: 종류·쪽·내용, 원문 조각, 원문 보기 */
@@ -179,17 +184,21 @@ function CoverageHead({ sid, cov, done }: { sid: string; cov: Coverage; done: bo
   const [src, setSrc] = useState<LedgerItem | null>(null);
   const st = cov.stats;
   const rest = [...cov.uncovered.map((it) => ({ it, tag: "빠짐" })), ...cov.appendix.map((it) => ({ it, tag: "글 카드" }))];
+  // 만든 편의 점검 C4–C7 (이유, 예제 숫자, 계산 문제, 기호): 펼치면 보인다
+  const checks = cov.issues.filter((x) => /^C[4-7]$/.test(x.code));
+  const openable = rest.length > 0 || checks.length > 0;
   // 다 만든 뒤에도 어느 편에도 없는 ITEM은 "빠진 개념" 카드로 보여 준다 (AI를 다시 부르지 않는다)
   const missing = done ? cov.uncovered : [];
   return (
     <>
       <section className="covhead" aria-label="자료를 얼마나 다뤘는지">
-        <button type="button" className="covline" aria-expanded={open} disabled={!rest.length} onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="covline" aria-expanded={open} disabled={!openable} onClick={() => setOpen((o) => !o)}>
           <span>
             자료 <b>{`${st.pages}쪽`}</b> 중 <b>{`${st.pagesUsed}쪽`}</b> 반영 · 핵심 <b>{`${st.vital}개`}</b> 중 <b>{`${st.vitalCovered}개`}</b>
+            {st.items > st.vital ? ` · 전체 ${st.items}개 중 ${st.itemsCovered}개` : ""}
             {st.blank ? ` · 빈 페이지 ${st.blank}` : ""}
           </span>
-          {rest.length ? <Icon name="down" /> : null}
+          {openable ? <Icon name="down" /> : null}
         </button>
         {open && rest.length ? (
           <ul className="covlist">
@@ -197,6 +206,13 @@ function CoverageHead({ sid, cov, done }: { sid: string; cov: Coverage; done: bo
               <ItemCard key={it.id} sid={sid} it={it} tag={tag} onSource={setSrc} />
             ))}
           </ul>
+        ) : null}
+        {open && checks.length ? (
+          <div className="covchecks">
+            {checks.slice(0, 12).map((x, i) => (
+              <p key={i} className="fine">{x.msg}</p>
+            ))}
+          </div>
         ) : null}
       </section>
       {missing.length ? (
@@ -400,7 +416,7 @@ export default function SeriesView({ id }: { id: string }) {
       {have.length < n && noteOf(gen, id) ? <p className="note">{noteOf(gen, id)}</p> : null}
       {s.kind === "mine" ? (
         <>
-          {s.cut ? <p className="fine ex">계획이 길어서 끝까지 받지 못한 편은 뺐어요.</p> : null}
+          {s.cut ? <p className="fine ex">자료나 계획이 길어서 다 담지 못한 부분은 뺐어요.</p> : null}
           <DeleteSeries key={id} id={id} />
         </>
       ) : null}

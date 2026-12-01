@@ -2,7 +2,9 @@
 // 재생기의 움직이는 부분. 매 프레임 하는 일(그리기, 진행 막대, 시각)은 React를 거치지 않고 DOM에 바로 쓰고,
 // 드물게 바뀌는 것(시작했는지, 멈췄는지, 끝났는지, 열린 메뉴)만 onView로 알린다.
 import { createDirector, W, H, type AskRect, type FilmInfo, type Script } from "@/lib/film";
-import { BRAND, getPrefs, markSeen, setPrefs, setShortSkin, skinFor, type Prefs } from "@/lib/film/store";
+import { BRAND, getPrefs, getSeries, markSeen, setPrefs, setShortSkin, skinFor, type Prefs } from "@/lib/film/store";
+import { isV2 } from "@/lib/film/core";
+import { barsFor } from "@/lib/film/skins";
 import { fmtT } from "./format";
 import type { IconName } from "./icons";
 import { blip, bufferOf, createVoice, forgetBuffer, openAudio, prepareBuffer } from "./PlayerAudio";
@@ -79,9 +81,13 @@ export const posterTime = (info: FilmInfo): number => {
   return clamp(a ? info.beats[a.beat].t0 - 0.6 : info.dur * 0.62, 0, Math.max(0, info.dur - 0.5));
 };
 
-const loadOpts = (sid: string, k: number) => {
+/** v2로 만든 편인가 (§1.6: 막대는 평평하게). 대본에 v2 표기가 있거나, 시리즈가 1단계 목록(ledger)으로 만들어졌다 */
+export const isV2Short = (sid: string, script: Script): boolean => isV2(script) || !!getSeries(sid)?.plan?.ledger;
+
+const loadOpts = (sid: string, k: number, script: Script) => {
   const p = getPrefs();
-  return { skin: skinFor(sid, k), speed: p.speed, interactive: true, fancy: true, brand: BRAND };
+  const skin = skinFor(sid, k);
+  return { skin, speed: p.speed, interactive: true, fancy: true, brand: BRAND, bars: barsFor(skin, isV2Short(sid, script)) };
 };
 
 export function createPlayer(o: { sid: string; k: number; script: Script; els: PlayerEls; onView: (v: PlayerView) => void; onClose: () => void }): PlayerApi {
@@ -477,7 +483,7 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
     emit();
     let ni: FilmInfo;
     try {
-      ni = await dir.load(script, loadOpts(sid, k));
+      ni = await dir.load(script, loadOpts(sid, k, script));
     } catch {
       if (alive && seq === loadSeq) loading = false;
       return false;
@@ -509,7 +515,7 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
   document.addEventListener("visibilitychange", onVis);
   const first = ++loadSeq;
   dir
-    .load(script, loadOpts(sid, k))
+    .load(script, loadOpts(sid, k, script))
     .then((ni) => {
       if (!alive || first !== loadSeq) return;
       loading = false;

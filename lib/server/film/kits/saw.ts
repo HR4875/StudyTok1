@@ -1,6 +1,8 @@
 // Gold exemplar, kit "saw": stock that is delivered in lots and used up at a steady rate (cycle inventory).
 // A 2D textbook sawtooth, the Q/2 average line with its reason, holding cost on the average, and a smaller lot for contrast.
 // Numbers (checked): Q=300, D=200/월 → T=1.5달, Q/2=150, 150×4=600만원; Q=100 → 50, 50×4=200만원.
+// Units: the plot runs in months, so psaw's D=200 is the rate per month (the engine's D is "per x unit"); the SYMBOL/legend D is yearly (2,400),
+// and the EOQ question and the PROB use the yearly D; the one monthly question names its rate in words ("한 달에 200자루"). The GIVEN line says so (M-monthD).
 // STUDY: EOQ √(2·2400·75/4)=√90000=300; Q/(2D)=300/400=0.75달; TC(300)=8·75+150·4=1200, TC(100)=24·75+50·4=2000, TC(600)=4·75+300·4=1500.
 import type { Kit } from "./types";
 
@@ -21,7 +23,7 @@ GOAL 재고는 한 번 주문량에서 0까지 곧게 줄어서, 창고엔 평�
 PICTURE 시간-재고 교과서 그래프에 300자루 톱니가 되풀이되고, 평균 Q/2 선과 보관비가 붙은 뒤, 100자루씩 들이는 낮은 톱니가 겹쳐진다.
 CAST p=plot q=node avg=node h=node hc=node
 GRID p / q avg / h hc
-GIVEN 300=한 번에 들이는 생두(자루); 200=한 달에 쓰는 생두(자루); 4=1자루를 1년 보관하는 돈(만원); 100=새로 따져 보는 한 번 주문량(자루)
+GIVEN 300=한 번에 들이는 생두(자루); 200=한 달에 쓰는 생두(자루, 1년 수요 D=2,400의 12분의 1); 2400=1년에 쓰는 생두 D(자루); 4=1자루를 1년 보관하는 돈(만원); 100=새로 따져 보는 한 번 주문량(자루)
 TERM 주기재고=한 번에 몰아 들여서 생기는 평균 재고, Q/2
 PART 2/8 next=주문을 줄이면 무엇이 늘어날까?
 STEP 1 300자루를 한 번에 들이면 창고는 어떻게 변해? => 300자루에서 시작해 매달 200자루씩 곧게 줄어 1.5달 뒤 0이 된다
