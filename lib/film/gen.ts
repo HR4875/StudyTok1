@@ -132,6 +132,13 @@ export function initGen(): void {
   });
 }
 
+/** 오류 칸의 "다시 시도하기": 기다리던 재시도를 앞당겨 지금 다시 묻는다 */
+export function retryGen(): void {
+  tries = 0;
+  set({ avail: "wait" });
+  initGen();
+}
+
 export function stopGen(): void {
   const b = gen.busy;
   if (b && b.kind === "short") declined.add(b.sid + ":" + b.k);

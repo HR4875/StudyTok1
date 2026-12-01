@@ -1,15 +1,23 @@
 "use client";
 // 내 자료로 만들기: 주제, 파일, 붙여 넣은 글로 시리즈를 계획하고 1편까지 만든다. 모양은 확정안의 쪽 고르기 화면.
-import { useEffect, useMemo, type DragEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
 import { recommendDesign } from "@/lib/film/design";
 import { SKINS, SKIN_LIST } from "@/lib/film/skins";
-import { blocking, initGen, makePlan, stopGen, useGen } from "@/lib/film/gen";
+import { blocking, initGen, makePlan, retryGen, stopGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
 import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
 import { getDraft, setDraft, sourceOf, takeFile, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
+
+type Way = "" | "pdf" | "topic" | "paste";
+const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
+  { id: "pdf", icon: "up", name: "PDF나 강의자료 올리기", hint: "전공책, 강의자료, 자격증 교재", ask: "자료를 올려 주세요" },
+  { id: "topic", icon: "text", name: "주제만 적기", hint: "한 줄이면 돼요", ask: "어떤 주제로 만들까요?" },
+  { id: "paste", icon: "note", name: "필기 붙여 넣기", hint: "노트 내용을 그대로 넣어요", ask: "내용을 붙여 넣어 주세요" },
+];
+const wayOf = (d: MakeDraft): Way => (d.pages || d.file || d.resume ? "pdf" : d.paste.trim() ? "paste" : d.topic.trim() ? "topic" : "");
 
 const FILE_HINT = "글자가 들어 있는 PDF를 읽어요. 파일은 이 기기에서 열고, 뽑은 글자만 보내요.";
 
@@ -142,12 +150,12 @@ function submitLabel(d: MakeDraft): string {
   if (d.reading) return "파일 읽는 중";
   if (d.pages && d.pages.length > 1) {
     const a = amountOf(d);
-    if (a && a.lo && a.hi) return (a.lo === a.hi ? `${a.lo}쪽으로` : `${a.lo}–${a.hi}쪽으로`) + " 만들기 →";
+    if (a && a.lo && a.hi) return (a.lo === a.hi ? `${a.lo}쪽으로` : `${a.lo}–${a.hi}쪽으로`) + " 만들기";
   }
-  if (d.pages) return "올린 자료로 만들기 →";
-  if (d.paste.trim()) return "붙여 넣은 글로 만들기 →";
-  if (d.topic.trim()) return "이 주제로 만들기 →";
-  return "계획 세우고 1편 만들기 →";
+  if (d.pages) return "올린 자료로 만들기";
+  if (d.paste.trim()) return "붙여 넣은 글로 만들기";
+  if (d.topic.trim()) return "이 주제로 만들기";
+  return "계획 세우고 1편 만들기";
 }
 
 /** 디자인 템플릿 고르기: 자동 추천(자료의 낱말로)과 여섯 가지. 고른 디자인은 시리즈 전체가 입고, 보면서 설정에서 바꿀 수 있다 */
@@ -167,7 +175,7 @@ function DesignPicker({ d }: { d: MakeDraft }) {
   };
   return (
     <div className="pick design">
-      <h2>디자인 템플릿</h2>
+      <h2>영상 디자인</h2>
       <p className="sub">{d.skin ? `모든 편을 ${SKINS[d.skin].name}로 만들어요.` : `자동: 편마다 그 개념에 맞는 디자인을 골라요. 이 자료는 주로 ${SKINS[auto.skin].name}이 어울려요.`}</p>
       <div className="dchips" role="group" aria-label="디자인 템플릿 고르기">
         <button type="button" className="chipbtn dchip" aria-pressed={!d.skin} onClick={() => setDraft({ skin: "" })}>
@@ -196,6 +204,20 @@ export default function MakeView() {
   useEffect(() => {
     initGen();
   }, []);
+  // 이미 고른 파일이나 적은 글이 있으면(다시 들어왔거나 "다음 범위 이어서 만들기") 바로 2단계로
+  const [how, setHow] = useState<Way>(() => wayOf(getDraft()));
+  const [step, setStep] = useState<1 | 2>(() => (wayOf(getDraft()) ? 2 : 1));
+  const go = (w: Way) => {
+    if (!w) return;
+    // 고르지 않은 방법에 남아 있던 것은 비운다: 보이지 않는 글이 같이 보내지지 않게
+    const cur = getDraft();
+    if (w !== "pdf" && (cur.pages || cur.file)) setDraft({ file: "", pages: null, range: "", note: "", resume: null });
+    if (w !== "topic" && cur.topic) setDraft({ topic: "" });
+    if (w !== "paste" && cur.paste) setDraft({ paste: "" });
+    setDraft({ err: "" });
+    setHow(w);
+    setStep(2);
+  };
 
   const pick = (f: File | undefined | null) => {
     if (f) void takeFile(f);
@@ -210,41 +232,78 @@ export default function MakeView() {
     void submit();
   };
 
-  const msg =
-    d.err ||
-    (gen.error && gen.error.kind === "plan"
-      ? gen.error.message
+  // 입력칸 바로 아래 알림: 무엇이 안 됐는지 한 줄, 할 일 한 줄
+  const alert: { err: boolean; title: string; text?: string } | null = d.err
+    ? { err: true, title: d.err }
+    : gen.error && gen.error.kind === "plan"
+      ? { err: true, title: "만들지 못했어요", text: gen.error.message }
       : gen.avail === "none"
-        ? HOST.makeNone
+        ? { err: true, title: "지금은 새로 만들 수 없어요", text: "이미 있는 시리즈는 그대로 볼 수 있어요." }
         : gen.avail === "down"
-          ? HOST.makeDown
+          ? { err: true, title: "서버에 연결하지 못했어요", text: "인터넷 연결을 확인하고 다시 시도해 주세요. 적은 내용은 그대로 남아 있어요." }
           : making
-            ? "지금 다른 편을 만드는 중이에요. 한 번에 하나씩 만들어서, 끝나면 새 계획을 세울 수 있어요."
+            ? { err: false, title: "지금 다른 편을 만드는 중이에요", text: "한 번에 하나씩 만들어서, 끝나면 새 계획을 세울 수 있어요." }
             : gen.busy?.ahead
-              ? "지금 다음 편을 미리 만드는 중이에요. 새 계획을 세우면 미리 만들던 편은 멈추고, 그 편은 나중에 다시 만들 수 있어요."
-              : "");
+              ? { err: false, title: "다음 편을 미리 만드는 중이에요", text: "새 계획을 세우면 미리 만들던 편은 멈추고, 그 편은 나중에 다시 만들 수 있어요." }
+              : null;
+  const failed = !d.err && !!gen.error && gen.error.kind === "plan";
 
   if (busy) return <Planning message={busy.message} titles={busy.titles} t0={busy.t0} file={d.file || d.topic.trim()} />;
 
   const amount = amountOf(d);
   const chips = rangeChips(d);
   const last = d.pages && d.pages.length ? d.pages[d.pages.length - 1].n : 0;
+
+  // 1단계: 무엇으로 만들지 고르기만 한다 (11/29, 한 화면에 한 가지 질문)
+  if (step === 1)
+    return (
+      <div className="mkpage">
+        <div className="xtop">
+          <a className="xbtn" href="#home" aria-label="닫기">
+            <Icon name="close" />
+          </a>
+          <span className="fname">1 / 2</span>
+        </div>
+        <div className="shead">
+          <h1>무엇으로 만들까요?</h1>
+        </div>
+        <div className="ways" role="radiogroup" aria-label="만들 자료">
+          {WAYS.map((w) => (
+            <button key={w.id} type="button" role="radio" aria-checked={how === w.id} className="way" onClick={() => setHow(w.id)}>
+              <span className="ic">
+                <Icon name={w.icon} />
+              </span>
+              <span>
+                <b>{w.name}</b>
+                <span>{w.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="dock">
+          {how === "pdf" ? <p className="fine center">{FILE_HINT.split(". ")[1]}</p> : null}
+          <button className="btn primary" type="button" disabled={!how} onClick={() => go(how)}>
+            다음
+          </button>
+        </div>
+      </div>
+    );
+
+  const way = WAYS.find((w) => w.id === how) || WAYS[0];
   return (
-    <>
+    <div className="mkpage">
       <div className="xtop">
-        <a className="xbtn" href="#home" aria-label="닫기">
-          <Icon name="close" />
-        </a>
-        <span className="fname">{d.file || "새 시리즈"}</span>
+        <button type="button" className="xbtn" aria-label="앞 단계로" onClick={() => setStep(1)}>
+          <Icon name="back" />
+        </button>
+        <span className="fname">{(d.file || way.name) + " · 2 / 2"}</span>
       </div>
       <div className="shead">
-        <span className="label">Track #1 : 업로드</span>
-        <h1>무엇으로 만들까요?</h1>
+        <h1>{way.ask}</h1>
       </div>
-      <p className="lead">전공책, 강의자료, 자격증 교재를 올리거나 주제만 적어도 돼요.</p>
       <form className="form" noValidate onSubmit={onSubmit}>
+        {how === "pdf" ? (
         <label className={"drop" + (d.pages ? " has" : "")} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-          <span className="tab">PDF 올리기</span>
           <span className="ic">
             <Icon name={d.pages ? "check" : "up"} />
           </span>
@@ -260,7 +319,8 @@ export default function MakeView() {
             }}
           />
         </label>
-        {d.pages && d.pages.length > 1 ? (
+        ) : null}
+        {how === "pdf" && d.pages && d.pages.length > 1 ? (
           <div className="pick">
             <h2>어디까지 만들까요?</h2>
             <p className="sub">{`전체 ${last}쪽` + (amount ? ` · 고른 ${amount.pages}쪽 약 ${amount.chars.toLocaleString("ko-KR")}자` : "")}</p>
@@ -283,14 +343,29 @@ export default function MakeView() {
             </div>
           </div>
         ) : null}
-        <div className="field">
-          <label htmlFor="topic">주제 (자료를 올리면 비워 둬도 돼요)</label>
-          <input type="text" id="topic" placeholder="예: 옵션 가격의 이항모형, 신용장 거래" value={d.topic} autoComplete="off" onChange={(e) => setDraft({ topic: e.target.value, err: "" })} />
-        </div>
-        <div className="field">
-          <label htmlFor="paste">또는 내용 붙여 넣기</label>
-          <textarea id="paste" placeholder="교재나 필기 내용을 그대로 붙여 넣어도 돼요" value={d.paste} onChange={(e) => setDraft({ paste: e.target.value, err: "" })} />
-        </div>
+        {how === "topic" ? (
+          <div className="field">
+            <label htmlFor="topic">주제</label>
+            <input type="text" id="topic" placeholder="예: 옵션 가격의 이항모형, 신용장 거래" value={d.topic} autoComplete="off" autoFocus onChange={(e) => setDraft({ topic: e.target.value, err: "" })} />
+          </div>
+        ) : null}
+        {how === "paste" ? (
+          <div className="field">
+            <label htmlFor="paste">붙여 넣을 내용</label>
+            <textarea id="paste" placeholder="교재나 필기 내용을 그대로 붙여 넣어요" value={d.paste} autoFocus onChange={(e) => setDraft({ paste: e.target.value, err: "" })} />
+          </div>
+        ) : null}
+        {alert ? (
+          <div className={"mkalert" + (alert.err ? " err" : "")} role={alert.err ? "alert" : "status"}>
+            <span className="dot" aria-hidden="true">
+              {alert.err ? "!" : "i"}
+            </span>
+            <div>
+              <b>{alert.title}</b>
+              {alert.text ? <span>{alert.text}</span> : null}
+            </div>
+          </div>
+        ) : null}
         <DesignPicker d={d} />
         {amount ? (
           <div className={"gauge" + (amount.pct > 100 ? " over" : "")}>
@@ -311,10 +386,15 @@ export default function MakeView() {
           </div>
         ) : null}
         <div className="dock">
-          {msg ? <p className="note mt0">{msg}</p> : null}
-          <button className={"btn primary" + (msg ? " mt12" : "")} type="submit" disabled={!ok || d.reading || making}>
-            {submitLabel(d)}
-          </button>
+          {gen.avail === "down" ? (
+            <button className="btn primary" type="button" onClick={retryGen}>
+              다시 시도하기
+            </button>
+          ) : (
+            <button className="btn primary" type="submit" disabled={!ok || d.reading || making}>
+              {failed ? "다시 시도하기" : submitLabel(d)}
+            </button>
+          )}
         </div>
       </form>
       {HOST.steps.length ? (
@@ -325,6 +405,6 @@ export default function MakeView() {
         </ol>
       ) : null}
       {HOST.privacy(FILM_LIMITS.planDefault) ? <p className="fine mt16">{HOST.privacy(FILM_LIMITS.planDefault)}</p> : null}
-    </>
+    </div>
   );
 }

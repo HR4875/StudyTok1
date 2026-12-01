@@ -133,6 +133,15 @@ export function finishProgress(sid: string): void {
   if (!p || p.done) return;
   save({ progress: { ...load().progress, [sid]: { ...p, done: true, at: Date.now() } } });
 }
+/** 한 편이라도 열어 본 적이 있는지: 홈이 "처음 화면"과 "이어보기 화면" 중 무엇을 보일지 정한다 (11/29) */
+export const hasWatched = (): boolean => Object.keys(load().progress).length > 0;
+/** 가장 최근에 본 시리즈 (끝까지 본 것도 포함). 이어볼 편이 없을 때 홈에 다시 보기로 띄운다 */
+export function lastSeries(ok: (sid: string) => boolean): { sid: string; done: boolean } | null {
+  const all = Object.entries(load().progress)
+    .filter(([sid]) => ok(sid))
+    .sort((a, b) => b[1].at - a[1].at);
+  return all.length ? { sid: all[0][0], done: !!all[0][1].done } : null;
+}
 /** 가장 최근에 보다 만 시리즈 (끝까지 본 것은 뺀다) */
 export function lastProgress(ok: (sid: string, k: number) => boolean): { sid: string; k: number } | null {
   const all = Object.entries(load().progress)

@@ -41,7 +41,7 @@ export default function MineView() {
       ) : (
         <div className="home-cta">
           <a className="btn primary" href="#make">
-            자료 올리기 →
+            자료 올리기
           </a>
         </div>
       )}

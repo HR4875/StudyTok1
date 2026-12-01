@@ -17,7 +17,7 @@ const DESIGNS: { id: string; name: string; what: string }[] = [
 ];
 
 /** 소리 없이 계속 도는 예시 영상. 화면에 보일 때만 돌고, 재생기가 열려 있으면 멈춘다 */
-function Loop({ id, paused }: { id: string; paused: boolean }) {
+export function Loop({ id, paused }: { id: string; paused: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {

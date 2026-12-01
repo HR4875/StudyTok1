@@ -14,6 +14,6 @@ export const filmViewport: Viewport = {
   userScalable: true,
   viewportFit: "cover",
   // 밝은 화면 하나만 쓴다
-  themeColor: "#F4F3EF",
+  themeColor: "#F2F4F6",
   colorScheme: "light",
 };
