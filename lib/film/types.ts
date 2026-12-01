@@ -71,6 +71,90 @@ export interface FilmQuizResult {
   model: string;
 }
 
+// ── v2 (FILM_V2): 자료 목록(inventory) → 짧은 지도(map) → 편마다 대본+공부 (design-final §2.2, §2.3, §5.2) ──
+
+/** 쪽 분류 (lib/pdf.ts 의 pageKinds) */
+export type PageKind = "blank" | "figure" | "formula" | "text";
+
+/** 자료 목록에 보내는 한 쪽 */
+export interface FilmInvPage {
+  /** 쪽 번호 (1부터) */
+  n: number;
+  kind: PageKind;
+  /** [p.N] 표시를 붙인 글. 글자가 깨진 쪽은 비우고 그림으로 보낸다 */
+  text?: string;
+}
+
+/** 쪽 번호가 붙은 사진 (그림 쪽, 글자가 깨진 수식 쪽) */
+export interface FilmPageImage extends FilmImage {
+  p: number;
+}
+
+/** POST /api/film/inventory: 약 10쪽 단위 한 묶음. 묶음들은 동시에 보낸다 */
+export interface FilmInventoryRequest {
+  topic: string;
+  /** 이 묶음의 쪽들 */
+  pages: FilmInvPage[];
+  /** 그림 쪽과 깨진 수식 쪽의 사진 (FILM_LIMITS.images 장까지) */
+  images?: FilmPageImage[];
+  /** 앞 2쪽의 글 (맥락용, 목록에는 넣지 않는다) */
+  context?: string;
+}
+
+export interface FilmInventoryResult {
+  /** ITEM / FIG / SYMBOL / FORMULA / SKILL / EX / MIS / ERRATA / MENTION / BLANK 줄들 (lib/film/ledger.ts 의 parseLedger로 읽는다) */
+  ledgerText: string;
+  /** 이 묶음에서 다룬 쪽 번호 */
+  pages: number[];
+  cut: boolean;
+  secs: number;
+  model: string;
+}
+
+/** POST /api/film/map: 모든 묶음이 끝난 뒤 한 번. 원문 대신 시리즈 블록(목록)을 보낸다 */
+export interface FilmMapRequest {
+  topic: string;
+  /** 시리즈 블록: SYMBOL + FIG + FORMULA + SKILL + MIS + ERRATA + ITEM 목록 (planText와 섞지 않는다) */
+  ledgerText: string;
+  /** 자료의 쪽 수 */
+  pages: number;
+}
+
+export interface FilmMapResult {
+  /** v2 계획 표기: LOOK / ACCENT / BASE / SHORT / SYNTH / TERM / EXAMSTYLE / APPENDIX 줄 (parsePlan v2로 읽는다) */
+  planText: string;
+  shorts: number;
+  cut: boolean;
+  secs: number;
+  model: string;
+}
+
+/** POST /api/film/short2: 한 편의 장면과, "=== STUDY" 아래 공부 줄(QUIZ / PROB / EXPLAIN)을 한 번에 쓴다 */
+export interface FilmShort2Request {
+  /** /api/film/map 이 돌려준 계획 표기 */
+  planText: string;
+  /** /api/film/map 에 보낸 시리즈 블록 그대로 (캐시되는 부분) */
+  ledgerText: string;
+  /** 몇 편인지 (1부터) */
+  k: number;
+  /** 이 편의 src 쪽 글 (깨지지 않은 쪽만, [p.N] 표시 포함) */
+  src?: string;
+  /** 이 편의 fig= 쪽 사진 */
+  images?: FilmPageImage[];
+}
+
+export interface FilmShort2Result extends FilmShortResult {
+  /** "=== STUDY" 아래 줄들. 없으면 빈 글 */
+  study: string;
+}
+
+/** GET /api/film/health: 예시 모드(mock)인지, 어떤 모델인지, v2가 켜졌는지 */
+export interface FilmHealth {
+  mock: boolean;
+  model: string;
+  v2: boolean;
+}
+
 export const FILM_LIMITS = {
   /** 같은 범위 새 문제: 한 번에 내는 수, 보내는 이미 낸 문제 수의 상한 */
   quizN: 6,
@@ -82,9 +166,12 @@ export const FILM_LIMITS = {
   /** 기획 모델에 보내는 자료 글자 수 상한 ([p.N] 표시 포함) */
   sourceChars: 36000,
   /** 한 번에 올릴 수 있는 사진 수와 한 장의 크기(base64 글자 수) */
-  images: 6,
-  imageChars: 900_000,
-  planChars: 30000,
+  images: 12,
+  imageChars: 1_600_000,
+  /** 30k는 16편 계획을 잘라 버려서 80k로 올렸다 */
+  planChars: 80_000,
+  /** v2 시리즈 블록 (ledgerText) 글자 수 상한 */
+  ledgerChars: 60_000,
   /** 대본은 장면 6개 이상이어야 한 편으로 친다 */
   minScenes: 6,
 };

@@ -22,17 +22,61 @@ export const ROWS = [640, 890, 1140, 1390, 1640];
 export type Props = Record<string, any>;
 export interface Action extends Props { op?: string; id?: string; type?: string; at?: number }
 export interface Ask { q?: string; choices: string[]; answer: number; why?: string }
-export interface Beat { dur?: number; say?: string; step?: number; hard?: boolean; cam?: { x?: number; y?: number; zoom?: number }; focus?: string[]; do?: Action[]; ask?: Ask }
+/** ref (v2): the source spot this scene shows, such as "p.16" or "p.18-19" (the caption's 원문 chip). */
+export interface Beat { dur?: number; say?: string; step?: number; hard?: boolean; cam?: { x?: number; y?: number; zoom?: number }; focus?: string[]; do?: Action[]; ask?: Ask; ref?: string }
 export interface PlanStep { q?: string; idea?: string; why?: string; show?: string; new?: { v: number | string; from?: string }[]; hard?: boolean }
 export interface Plan {
   viewer?: string; goal?: string; known?: string[]; route?: string; needs?: string; picture?: string; grid?: string;
   given?: { v: number | string; is?: string }[]; steps?: PlanStep[]; terms?: { t: string; plain?: string }[]; trap?: string;
   part?: { n: number; of: number; next?: string };
 }
-export interface Quiz { q: string; choices: string[]; answer: number; why?: string }
+/** A study question. v1 quizzes are multiple choice and use only q/choices/answer/why; every other field is v2 (FILM_V2).
+ *  kind: mcq (default) | num (typed number, graded by code against ans) | order | recall (self-graded against rubric) | sign (STRETCH).
+ *  mis: per choice, the misconception id (Mis.id) that choice stands for, or null.
+ *  ans: an expression (lib/film/expr.ts) whose value is the answer; tol is absolute; unitKind time lets the grader convert 일/주/월/년.
+ *  wrong: known slip values (recomputed by expr.ts) and the misconception each one shows.
+ *  ref: source spot ("p.17"); item: the inventory ITEM id it tests; exam: written in exam style (q ≤120, choices ≤40). */
+export interface Quiz {
+  q: string; choices: string[]; answer: number; why?: string;
+  kind?: QuizKind;
+  mis?: (string | null)[];
+  ans?: string; tol?: number; unit?: string; unitKind?: UnitKind;
+  wrong?: { v: number; mis: string }[];
+  rubric?: string[];
+  ref?: string; item?: string; exam?: boolean;
+}
+export type QuizKind = "mcq" | "num" | "order" | "recall" | "sign";
+export type UnitKind = "time" | "count" | "money" | "pct" | "fraction";
+/** A misconception: what the student thinks, why it is wrong, the right idea; counter is a concrete counterexample. */
+export interface Mis { id: string; text: string; whyWrong: string; fix: string; ref?: string; counter?: string }
+/** One step of an exam-style problem. num: the student types the value of expr (evaluated over the problem's vars and the earlier
+ *  steps' labels). pick: the student picks one of options; answerExpr evaluates to the 0-based index of the right one. */
+export type ProbStep =
+  | { kind: "num"; label: string; expr: string; unit?: string; tol?: number; why?: string; mis?: string }
+  | { kind: "pick"; label: string; options: string[]; answerExpr: string; why?: string; mis?: string };
+/** A multi-step exam problem (PROB/PSTEP/PICK/PVAR lines). k: the short it belongs to; variants: other bindings for a retry. */
+export interface Problem {
+  id: string; k: number; text: string; vars: Record<string, number>; steps: ProbStep[];
+  variants: Record<string, number>[]; ref?: string;
+}
+/** The "쉽게 풀어보기" sheet (EXPLAIN lines). whatIf is STRETCH. */
+export interface Explain {
+  core: string; legend: { sym: string; name: string; unit?: string }[]; derive: string[];
+  table?: { head: string[]; rows: string[][] }; example?: string; why: string[]; traps: string[];
+  whatIf?: { sym: string; expr: string; range: [number, number] }[];
+}
+/** The opener (v2): start the short from source page p, zooming to the crop of item, landing on object to. */
+export interface Open { p: number; item?: string; to?: string }
+/** Short aliases used by the spec's work packages. */
+export type Prob = Problem;
+export type PStep = ProbStep;
 /** hook: the 3 or 4 chunks of type that open the film; card: the end card (big title, highlighted part, rest); time: the stage labels of a picture
- *  that runs left to right over a time axis; vname: the name of its vertical axis. All four are optional. */
-export interface Script { title?: string; skin?: string; speed?: number; plan?: Plan; beats: Beat[]; quiz?: Quiz[]; takeaway?: string; hook?: string[]; card?: string[]; time?: string[]; vname?: string }
+ *  that runs left to right over a time axis; vname: the name of its vertical axis. All four are optional.
+ *  v2 (FILM_V2) adds the study section written after "=== STUDY": explain, probs, mis (the misconceptions its quizzes point at), and open. */
+export interface Script {
+  title?: string; skin?: string; speed?: number; plan?: Plan; beats: Beat[]; quiz?: Quiz[]; takeaway?: string; hook?: string[]; card?: string[]; time?: string[]; vname?: string;
+  explain?: Explain; probs?: Problem[]; mis?: Mis[]; open?: Open;
+}
 
 export interface MObj { id: string; type: string; tAdd: number; tDel: number; keys: { t: number; p: Props }[]; pulses: number[]; order: number; beat: number; auto?: boolean }
 export interface Send { from: string; to: string; icon?: string; str?: string; color?: string; t0: number; dur: number; i: number }
