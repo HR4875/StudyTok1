@@ -1,5 +1,6 @@
 "use client";
 
+import { isDemo } from "./demo";
 import type { Deck, RenderMode } from "./schema";
 
 const DECKS_KEY = "studytok.decks.v1";
@@ -167,6 +168,7 @@ export interface ReviewEntry {
 
 /** 시연용 가상 날짜: 며칠 앞으로 당겨 보기 */
 export function clockOffsetDays(): number {
+  if (!isDemo()) return 0; // 시연 모드(?demo=1)에서만 적용
   const n = read<number>(CLOCK_KEY, 0);
   return typeof n === "number" && n > 0 ? n : 0;
 }

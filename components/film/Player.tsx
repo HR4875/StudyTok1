@@ -7,6 +7,7 @@ import { H, SKINS, SKIN_LIST, W } from "@/lib/film";
 import { makeShort, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { SPEEDS, getPrefs, getSeries, loadShort, titleOf, totalOf, skinFor, useFilmStore, type LoadedShort } from "@/lib/film/store";
+import { isDemo, demoDaysLabel } from "@/lib/demo";
 import { REVIEW_COUNTS, clockDays, reviewCount, setClockDays, setReviewCount, setSpaced, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import EndSheet from "./EndSheet";
 import { secs } from "./format";
@@ -463,19 +464,21 @@ export function Settings({ api, onClose, sid, k }: { api: RefObject<PlayerApi | 
             ))}
           </div>
         </div>
-        <div className="sgroup">
-          <p className="glabel" id="set-clock">
-            {"시연용 가상 날짜" + (clockDays() ? ` · +${clockDays()}일` : " · 오늘")}
-          </p>
-          <div className="chips" role="group" aria-labelledby="set-clock">
-            <button type="button" className="chipbtn" aria-pressed={false} onClick={() => setClockDays(clockDays() + 1)}>
-              하루 뒤로 ›
-            </button>
-            <button type="button" className="chipbtn" aria-pressed={false} disabled={!clockDays()} onClick={() => setClockDays(0)}>
-              되돌리기
-            </button>
+        {isDemo() ? (
+          <div className="sgroup">
+            <p className="glabel" id="set-clock">
+              {demoDaysLabel(clockDays())}
+            </p>
+            <div className="chips" role="group" aria-labelledby="set-clock">
+              <button type="button" className="chipbtn" aria-pressed={false} onClick={() => setClockDays(clockDays() + 1)}>
+                하루 뒤로 ›
+              </button>
+              <button type="button" className="chipbtn" aria-pressed={false} disabled={!clockDays()} onClick={() => setClockDays(0)}>
+                되돌리기
+              </button>
+            </div>
           </div>
-        </div>
+        ) : null}
         <button type="button" className="btn ghost" onClick={onClose}>
           완료
         </button>

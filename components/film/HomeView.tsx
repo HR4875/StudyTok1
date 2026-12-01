@@ -4,6 +4,7 @@
 //   한 편이라도 열어 본 사람: 오늘 복습 → 이어보기 → 새 자료 올리기 중 지금 할 일 하나 → 그 주 버튼
 import type { ReactNode } from "react";
 import { getSeries, entryOf, madeKs, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
+import { isDemo, demoDaysLabel } from "@/lib/demo";
 import { clockDays, dueReviews, hasWatched, lastProgress, setClockDays, spacedOn, stepsLabel, useStudy, waitingReviews } from "@/lib/film/study";
 import { HOST } from "@/lib/film/host";
 import { Loop } from "./BrowseView";
@@ -95,6 +96,7 @@ function BackHome() {
   const wait = spacedOn() ? waitingReviews() : 0;
   const r = resumeInfo();
   const days = clockDays();
+  const demo = isDemo();
   const links: { label: string; href?: string; onClick?: () => void }[] = [];
 
   let card: ReactNode = null;
@@ -107,7 +109,8 @@ function BackHome() {
           <span className="x">
             <small>오늘 복습</small>
             <b>{`복습할 문제 ${due}개`}</b>
-            <span className="m">{`${stepsLabel()} 간격으로 다시 풀어요` + (days ? ` · 가상 날짜 +${days}일` : "")}</span>
+            <span className="m">{`${stepsLabel()} 간격으로 다시 풀어요`}</span>
+            {demo && days ? <span className="m">{demoDaysLabel(days)}</span> : null}
           </span>
           <span className="chev" aria-hidden="true">
             <Icon name="chev" />
@@ -146,7 +149,7 @@ function BackHome() {
     main = { label: "새 자료 올리기", href: "#make" };
   }
   // 복습 대기만 있으면 시연용으로 하루 뒤로 보낼 수 있다 (작은 링크)
-  if (!due && wait) links.push({ label: `복습 대기 ${wait}개 · 하루 뒤로 (시연)`, onClick: () => setClockDays(clockDays() + 1) });
+  if (demo && !due && wait) links.push({ label: `시연: 하루 뒤로 이동 (복습 대기 ${wait}개)`, onClick: () => setClockDays(clockDays() + 1) });
   if (main.href !== "#make") links.push({ label: "새 자료 올리기", href: "#make" });
   links.push({ label: "다른 예시 둘러보기", href: "#ex" });
   links.push({ label: "요금제", href: "#price" });

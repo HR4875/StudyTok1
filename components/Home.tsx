@@ -1,5 +1,6 @@
 "use client";
 
+import { isDemo, demoDaysLabel } from "@/lib/demo";
 import Link from "next/link";
 import React, { useRef, useState } from "react";
 import { isImage, isPdf } from "@/lib/extract";
@@ -133,14 +134,14 @@ export default function Home({
           <div className="mb-3 flex w-full shrink-0 items-center gap-3 rounded-[18px] border-[2.5px] border-[var(--ink)] bg-[var(--blue-soft)] px-4 py-3">
             <span className="min-w-0 flex-1">
               <span className="block text-[12px] font-extrabold text-[var(--ocean)]">
-                간격 복습 {reviewSteps ?? "1·3·7일"}{clockDays ? ` · 가상 날짜 +${clockDays}일` : ""}
+                간격 복습 {reviewSteps ?? "1·3·7일"}{clockDays ? ` · ${demoDaysLabel(clockDays)}` : ""}
               </span>
               <span className="block text-[16px] font-extrabold text-[var(--ink)]">
                 {reviewDue > 0 ? `오늘 복습 ${reviewDue}개` : `복습 대기 ${reviewPending}개 · 오늘은 없어요`}
               </span>
-              {reviewDue === 0 && onShiftDay ? (
+              {reviewDue === 0 && onShiftDay && isDemo() ? (
                 <button type="button" onClick={onShiftDay} className="mt-0.5 text-[12px] font-bold text-[var(--muted)] underline">
-                  시연용: 하루 뒤로 보내기 (가상)
+                  시연: 하루 뒤로 이동
                 </button>
               ) : null}
             </span>

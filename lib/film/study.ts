@@ -1,6 +1,7 @@
 "use client";
 // 공부 기록: 이어보기(보던 편), 간격 복습(기본 1·3·7일, 횟수는 사용자가 고른다), 시연용 가상 날짜. 기존 앱(PR 9)의 규칙을 그대로 옮겼다.
 // 이 기기의 localStorage에만 둔다. 저장이 막힌 브라우저에서도 이번에 연 동안은 그대로 동작한다.
+import { isDemo } from "@/lib/demo";
 import { useSyncExternalStore } from "react";
 
 /** 복습 간격(일): 처음 풀고 1일 뒤, 맞히면 3일 뒤, 또 맞히면 7일 뒤, 14일 뒤. 고른 횟수만큼 맞히면 졸업 */
@@ -109,7 +110,8 @@ export function useStudy(): number {
 
 // ---------- 시계 (시연용 가상 날짜) ----------
 const DAY = 86400000;
-export const clockDays = (): number => load().clock;
+/** 시연 모드(?demo=1)에서만 날짜 이동이 적용된다 */
+export const clockDays = (): number => (isDemo() ? load().clock : 0);
 export const now = (): number => Date.now() + clockDays() * DAY;
 export function setClockDays(d: number): void {
   save({ clock: Math.min(60, Math.max(0, Math.floor(d))) });

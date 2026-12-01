@@ -1,5 +1,6 @@
 "use client";
 
+import { isDemo, demoDaysLabel } from "@/lib/demo";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { conceptNameOf, expandParts, isShowable, paletteOf, problemsOf, quizOf } from "@/lib/cards";
 import type { Card, Deck } from "@/lib/schema";
@@ -984,11 +985,11 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
               ))}
             </div>
           </div>
-          {settings.spacedReview ? (
+          {settings.spacedReview && isDemo() ? (
             <div className="flex items-center justify-between gap-2 border-t-[1.5px] border-[var(--ink)]/10 py-3">
               <span className="min-w-0 text-[15px] font-bold text-[var(--ink)]">
-                시연용 가상 날짜
-                <span className="block text-[12px] font-semibold text-[var(--muted)]">{clockDays ? `지금 +${clockDays}일 (가상)` : "복습을 미리 보려면 하루씩 넘겨요"}</span>
+                {demoDaysLabel(clockDays)}
+                <span className="block text-[12px] font-semibold text-[var(--muted)]">복습을 미리 보려면 하루씩 넘겨요</span>
               </span>
               <span className="flex shrink-0 gap-2">
                 {clockDays ? (
@@ -1011,7 +1012,7 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
                     const n = clockDays + 1;
                     setClockOffsetDays(n);
                     setClockDays(n);
-                    setToast(`가상 날짜 +${n}일 · 홈에서 오늘 복습을 확인해요`);
+                    setToast(`${demoDaysLabel(n)} · 홈에서 오늘 복습을 확인해요`);
                   }}
                 >
                   하루 뒤로 ›
