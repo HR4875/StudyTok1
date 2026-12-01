@@ -32,6 +32,14 @@ export interface DirectorOptions {
   brand?: string;
   /** false면 제목 훅 없이 첫 장면부터 시작한다 */
   hook?: boolean;
+  /** v2: "flat"이면 막대를 평평한 2D 막대로 그린다 (기본 "pillar") */
+  bars?: "flat" | "pillar";
+  /** v2: 원문 페이지 이미지. url(n)은 object URL, box(n, item)은 [x0,y0,x1,y1] (0~1), aspect(n)은 가로/세로 */
+  pages?: { url(n: number): string | null; box?(n: number, item?: string): number[] | null; aspect?(n: number): number } | null;
+  /** v2: OPEN 오프너 방식 (0 확대, 1 카드). 보통 k % 2 */
+  openVariant?: number;
+  /** true면 그리기 오류를 건너뛰지 않고 던진다 (테스트용) */
+  strict?: boolean;
 }
 
 /** 재생기에 필요한 한 편의 정보. 시간은 모두 실제 재생 시간(초)이다. */

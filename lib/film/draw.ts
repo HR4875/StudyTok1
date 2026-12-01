@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Director 2 drawing: draws one frame of a prepared scene script into an <svg>. seek(t) is a pure function of t
 // (and of the answers given to questions), so frames can be drawn in any order, live or for a video file.
-import { W, H, ASK_Y, HOOK_SLOW, prep, stateOf, alive, camAt, anchorOf, boxOf, barSlot, normTerms, plotMap, lineY, tableDims, dotPos, fmtV, approxW, calcSize, noteBox, dotsDims, signAt, nodeHalf, lineEnds } from "./core";
+import { W, H, ASK_Y, HOOK_SLOW, prep, stateOf, alive, camAt, anchorOf, boxOf, barSlot, normTerms, plotMap, plotLeft, lineY, tableDims, dotPos, fmtV, approxW, calcSize, noteBox, dotsDims, signAt, nodeHalf, lineEnds, eqLaid, eqView, pageDims } from "./core";
 const clamp2 = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 import { clamp, lerp, E, seg, hitPulse, spring, mixHex, rgba, lum, dict } from "./ease";
 import { ICONS } from "./icons";
@@ -21,6 +21,11 @@ export function createDirector(svg, opts = {}) {
   svg.appendChild(sdefs); svg.appendChild(defs); svg.appendChild(layer);
   const PID = "d" + Math.random().toString(36).slice(2, 7); // several players can share a page
   let uid = 0, M = null, SK = skinOf(opts.skin), FONT = SK.font, fancy = !!opts.fancy, brand = opts.brand || "", interactive = !!opts.interactive;
+  // v2 (FILM_V2): bars "flat" draws every bar as a flat 2D bar (a bar written "flat" always is one); pages gives the source page images
+  // ({ url(n): object URL or null, box?(n, item): [x0,y0,x1,y1] normalised, aspect?(n): width/height }); strict makes a drawing error
+  // throw instead of being skipped (the render test).
+  let barsFlat = opts.bars === "flat", pages = opts.pages || null, openVariant = Number(opts.openVariant) || 0;
+  const strict = !!opts.strict;
   const answers = new Map();
 
   // ---------- svg helpers ----------
@@ -94,7 +99,7 @@ export function createDirector(svg, opts = {}) {
     let map = pilStages.get(m);
     if (!map) {
       map = new Map(); pilStages.set(m, map);
-      const bars = m.list.filter((b) => b.type === "bar"), up = new Map(bars.map((b) => [b, b])), seat = (b) => b.keys[0].p;
+      const bars = m.list.filter((b) => b.type === "bar" && !isFlat(b.keys[0].p)), up = new Map(bars.map((b) => [b, b])), seat = (b) => b.keys[0].p;
       const root = (b) => { while (up.get(b) !== b) b = up.get(b); return b; };
       for (let i = 0; i < bars.length; i++) for (let j = i + 1; j < bars.length; j++) {
         const a = bars[i], b = bars[j];
@@ -217,6 +222,182 @@ export function createDirector(svg, opts = {}) {
   function arrowHead(parent, tip, ux, uy, c, wdt, s = 26) { el("path", { d: `M ${n1(tip[0] - ux * s - uy * s * 0.6)} ${n1(tip[1] - uy * s + ux * s * 0.6)} L ${n1(tip[0])} ${n1(tip[1])} L ${n1(tip[0] - ux * s + uy * s * 0.6)} ${n1(tip[1] - uy * s - ux * s * 0.6)}`, stroke: c, "stroke-width": wdt, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, parent); }
   function checkMark(parent, x, y, s, c, cross) { el("path", { d: cross ? `M ${x - s} ${y - s} L ${x + s} ${y + s} M ${x + s} ${y - s} L ${x - s} ${y + s}` : `M ${x - s} ${y} L ${x - s * 0.3} ${y + s * 0.7} L ${x + s} ${y - s * 0.7}`, stroke: c, "stroke-width": s * 0.42, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }, parent); }
 
+  const isFlat = (p) => !!p.flat || barsFlat;
+  // ---------- v2: flat bars, textbook plots, formulas, source pages ----------
+  /** A flat 2D bar (design-final §1.6): a rounded rect that grows from its baseline over 0.55 s, its value in a chip on top. */
+  function flatBar(o, p, t, g, c, hv, slot) {
+    const w = p.w || 120, grow = E.out(prog(t, o.tAdd, 0.55)), filling = p._prev && p._prev.value == null && p.value != null ? clamp(p._u) : 1;
+    const h = Math.abs(hv) * grow * filling, neg = hv < 0, cc = neg && !p.color ? SK.bad : p.color ? c : SK.primary, sh = Math.abs(slot), q = G(g), fr = SK.id === "toss" ? SK.radius : 6; // §8.1: radius 8 under toss
+    if (sh > h + 2) rr(q, p.x - w / 2 + 2, slot < 0 ? p.y : p.y - sh, w - 4, sh, fr, { fill: "none", stroke: SK.sub, "stroke-opacity": 0.55, "stroke-width": 4, "stroke-dasharray": "16 12" });
+    rr(q, p.x - w / 2, neg ? p.y : p.y - h, w, h, fr, { fill: cc });
+    el("line", { x1: p.x - w / 2 - 18, y1: p.y, x2: p.x + w / 2 + 18, y2: p.y, stroke: SK.ink, "stroke-width": 4, "stroke-linecap": "round" }, q);
+    if (p.str) label(p.str, p.x, p.y + (neg ? -44 : 50), 42, 700, SK.sub, q, "middle", w + 120, true);
+    if (p.value != null && grow > 0.2) { const gq = G(q, { opacity: clamp((grow - 0.2) * 2).toFixed(3) }); chip(gq, String(shownValue(o, p)), p.x, neg ? p.y + h + 46 : p.y - h - 46, 40, cc); }
+  }
+  /** Does a plot use the v2 drawing (textbook style, or lines the parser computed)? */
+  const plotV2 = (p) => !!p.textbook || !!p.note || (Array.isArray(p.lines) && p.lines.some((l) => l && (l.gen || l.fill != null || l.ybreak))) || (Array.isArray(p.marks) && p.marks.some((k) => k && (k.min || k.wall)));
+  const roundAt = (v, dec) => (dec != null ? fmtV(v, dec) : Math.abs(v) >= 100 ? fmtV(Math.round(v)) : fmtV(+v.toFixed(2)));
+  /** A plot in textbook style: a cream card, thin ink axes with arrowheads, curves clipped to the axes, step dots, the ≈ axis break,
+   *  shaded areas, the lowest point with its drop lines, a capacity wall, and a "확대" mark on a zoom. */
+  function drawPlotV2(o, p, t, g) {
+    const map = plotMap(p), q = G(g), ax = SK.ink, tb = !!p.textbook, dp = seg(t, o.tAdd, 0.6, E.out), top = map.y1 - map.h, dataTop = map.hd ? map.y1 - map.hd : top;
+    const zeroY = map.yr[0] < 0 && map.yr[1] > 0 ? map.sy(0) : map.y1;
+    if (tb) rr(q, map.x0 - plotLeft(p), top - 50, map.w + 20 + plotLeft(p), map.h + 120, 22, { fill: SK.dark ? SK.card : "#FFFDF7", stroke: SK.line, "stroke-width": 3 });
+    const aw = tb ? 4 : 6;
+    const minYs = (Array.isArray(p.marks) ? p.marks : []).filter((k) => k && k.min).map((k) => map.sy(Number(k.y))); // the lowest point writes its own value there
+    (Array.isArray(p.yt) ? p.yt : []).forEach((v) => { const y = map.sy(v); if (y < dataTop - 1 || y > map.y1 + 1 || minYs.some((my) => Math.abs(my - y) < 40)) return; el("line", { x1: map.x0 - 10, y1: y, x2: map.x0 + (tb ? 10 : map.w * dp), y2: y, stroke: tb ? ax : SK.line, "stroke-width": tb ? 3 : 3 }, q); label(fmtV(v), map.x0 - 18, y, 34, 700, SK.sub, q, "end", 150); });
+    (Array.isArray(p.xt) ? p.xt : []).forEach((v) => { const x = map.sx(v); if (x < map.x0 - 1 || x > map.x0 + map.w + 1) return; el("line", { x1: x, y1: zeroY - 10, x2: x, y2: zeroY + 10, stroke: ax, "stroke-width": 3 }, q); label(fmtV(v), x, zeroY + 40, 34, 700, SK.sub, q, "middle", 160); });
+    // the vertical axis; with a flat line far above the data it breaks (≈) between the data and that line
+    if (map.hd) {
+      const bY = dataTop - 18;
+      drawOn(el("line", { x1: map.x0, y1: map.y1, x2: map.x0, y2: bY, stroke: ax, "stroke-width": aw, "stroke-linecap": "round" }, q), map.y1 - bY, dp);
+      el("path", { d: `M ${n1(map.x0 - 16)} ${n1(bY - 4)} l 10 -8 l 12 8 l 10 -8 M ${n1(map.x0 - 16)} ${n1(bY - 18)} l 10 -8 l 12 8 l 10 -8`, stroke: ax, "stroke-width": 3, fill: "none", opacity: dp }, q);
+      el("line", { x1: map.x0, y1: bY - 30, x2: map.x0, y2: top - 6, stroke: ax, "stroke-width": aw, "stroke-linecap": "round", opacity: dp }, q);
+    } else drawOn(el("line", { x1: map.x0, y1: map.y1, x2: map.x0, y2: top - (tb ? 16 : 0), stroke: ax, "stroke-width": aw, "stroke-linecap": "round" }, q), map.h, dp);
+    drawOn(el("line", { x1: map.x0, y1: zeroY, x2: map.x0 + map.w + (tb ? 16 : 0), y2: zeroY, stroke: ax, "stroke-width": aw, "stroke-linecap": "round" }, q), map.w, dp);
+    if (tb && dp > 0.95) { arrowHead(q, [map.x0, top - 18], 0, -1, ax, 4, 18); arrowHead(q, [map.x0 + map.w + 18, zeroY], 1, 0, ax, 4, 18); }
+    if (p.xl) label(p.xl, map.x0 + map.w, zeroY + (Array.isArray(p.xt) && p.xt.length ? 90 : 46), 38, 700, SK.sub, q, "end", map.w);
+    if (p.yl) label(p.yl, map.x0 + 22, top - 22, 38, 700, SK.sub, q, "start", map.w - 40);
+    const clipData = clipR(map.x0, dataTop, map.w + 4, map.y1 - dataTop + 2);
+    const born = (id) => { for (const k of o.keys) if ((Array.isArray(k.p.lines) ? k.p.lines : []).some((l) => String(l.id) === String(id))) return k.t; return o.tAdd; };
+    const riders = M.list.filter((d2) => d2.type === "dot" && alive(d2, t)).map((d2) => stateOf(d2, t)).filter((d2) => String(d2.plot) === String(o.id) && (d2.label || (d2.str != null && d2.str !== "")));
+    const lines = (Array.isArray(p.lines) ? p.lines : []).filter((l) => l && Array.isArray(l.pts) && l.pts.length >= 2), lw = (ln) => (ln.w != null ? 2 + Number(ln.w) * 2.4 : tb ? 6 : ln.width || 9);
+    const colOf = (ln) => (ln.color ? col(ln.color) : tb ? SK.ink : SK.primary);
+    // areas first, under every line
+    lines.filter((ln) => ln.fill != null).forEach((ln) => {
+      const tb0 = born(ln.id), a = seg(t, tb0, 0.6, E.out), base = map.sy(Number(ln.fill)), pts = ln.pts.map((pt) => [map.sx(pt[0]), map.sy(pt[1])]);
+      const d = `M ${n1(pts[0][0])} ${n1(base)} ` + pts.map((s2) => `L ${n1(s2[0])} ${n1(s2[1])}`).join(" ") + ` L ${n1(pts[pts.length - 1][0])} ${n1(base)} Z`;
+      el("path", { d, fill: colOf(ln), opacity: (0.22 * a).toFixed(3), "clip-path": clipData }, q);
+    });
+    const taken = []; // line names already placed: a name that would sit on another moves under it
+    const freeY = (x1, y, w) => { let yy = y; for (let k = 0; k < 6; k++) { const hit = taken.find((b) => b.x0 < x1 && x1 - w < b.x1 && Math.abs(b.y - yy) < 46); if (!hit) break; yy = hit.y + 48; } taken.push({ x0: x1 - w, x1, y: yy }); return yy; };
+    lines.filter((ln) => ln.fill == null).forEach((ln, li) => {
+      let pts = ln.pts; const prev = p._prev && Array.isArray(p._prev.lines) ? p._prev.lines.find((l) => String(l.id) === String(ln.id)) : null;
+      if (prev && Array.isArray(prev.pts) && prev.pts.length === pts.length) pts = pts.map((pt, k) => [lerp(prev.pts[k][0], pt[0], p._u), lerp(prev.pts[k][1], pt[1], p._u)]);
+      const lc = colOf(ln), tb0 = born(ln.id), lp = seg(t, tb0 + (tb0 === o.tAdd ? 0.45 + 0.3 * li : 0), 0.8, E.inOut), wdt = lw(ln);
+      if (ln.ybreak && map.yBreak != null) { // the flat line above the break: drawn at the band, its true value in its label
+        const y = map.yBreak, e = el("line", { x1: map.x0, y1: y, x2: map.x0 + map.w, y2: y, stroke: lc, "stroke-width": wdt, "stroke-dasharray": ln.dash ? "14 12" : null, "stroke-linecap": "round", opacity: lp.toFixed(3) }, q); void e;
+        if (ln.str && lp > 0.5) label(ln.str, map.x0 + map.w - 8, y - 34, 36, 800, lc, G(q, { opacity: clamp((lp - 0.5) * 2).toFixed(3) }), "end", map.w - 60, true);
+        return;
+      }
+      const scr = pts.map((pt) => [map.sx(pt[0]), map.sy(pt[1])]), isStep = ln.gen === "pstep";
+      // a step line leaves its jumps open: the dots say which side of a break belongs to which piece
+      let d = "", len = 0;
+      scr.forEach((s2, k) => { const jump = isStep && k > 0 && Math.abs(scr[k - 1][0] - s2[0]) < 0.01; d += `${k === 0 || jump ? "M" : "L"} ${n1(s2[0])} ${n1(s2[1])} `; if (k && !jump) len += Math.hypot(s2[0] - scr[k - 1][0], s2[1] - scr[k - 1][1]); });
+      const e = el("path", { d, stroke: lc, "stroke-width": wdt, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", "clip-path": ln.clip || ln.gen ? clipData : null }, q);
+      if (ln.faint) e.setAttribute("stroke-opacity", "0.38");
+      if (ln.dash) { e.setAttribute("stroke-dasharray", ln.faint ? "10 14" : "4 18"); e.setAttribute("opacity", lp.toFixed(3)); } else drawOn(e, len, lp);
+      if (isStep && Array.isArray(ln.steps) && lp > 0.6) ln.steps.forEach(([xb, yl, yr2]) => { const x = map.sx(xb), qo = G(q, { opacity: clamp((lp - 0.6) * 3).toFixed(3) }); el("circle", { cx: x, cy: map.sy(yl), r: 11, fill: SK.dark ? SK.card : "#FFFDF7", stroke: lc, "stroke-width": 5 }, qo); el("circle", { cx: x, cy: map.sy(yr2), r: 11, fill: lc }, qo); });
+      if (ln.str && lp > 0.85) {
+        const inside = scr.filter((s2) => s2[0] >= map.x0 - 1 && s2[0] <= map.x0 + map.w + 1 && s2[1] >= dataTop - 1 && s2[1] <= map.y1 + 1), last = inside[inside.length - 1];
+        const lift = riders.some((d2) => String(d2.line) === String(ln.id)) ? 92 : 0;
+        if (last) { const x1 = Math.min(last[0], map.x0 + map.w) - 8, y = freeY(x1, Math.max(dataTop + 24, last[1] - 34 - lift), tw(ln.str, 36, 800)); label(ln.str, x1, y, 36, 800, lc, G(q, { opacity: clamp((lp - 0.85) * 7).toFixed(3) }), "end", 420, true); } // a line zoomed out of view keeps its name to itself
+      }
+    });
+    (Array.isArray(p.marks) ? p.marks : []).forEach((mk2) => {
+      if (!mk2) return;
+      const mc = mk2.color ? col(mk2.color) : SK.grey;
+      if (mk2.min) { // the lowest point: a dot, dashed drops to both axes, its x in a chip and its y at the vertical axis
+        const x = map.sx(mk2.x), y = map.sy(mk2.y), ink = mk2.color ? mc : SK.ink, qq = G(q, { opacity: dp.toFixed(3) });
+        el("line", { x1: x, y1: y, x2: x, y2: zeroY, stroke: ink, "stroke-width": 4, "stroke-dasharray": "8 12", "stroke-linecap": "round", "clip-path": clipData }, qq);
+        el("line", { x1: map.x0, y1: y, x2: x, y2: y, stroke: ink, "stroke-width": 4, "stroke-dasharray": "8 12", "stroke-linecap": "round", "clip-path": clipData }, qq);
+        el("circle", { cx: x, cy: y, r: 16, fill: SK.accent, stroke: SK.ink, "stroke-width": 5 }, qq);
+        chip(qq, `${mk2.str ? mk2.str + " = " : ""}${roundAt(Number(mk2.x), mk2.dec)}`, clamp(x, map.x0 + 120, map.x0 + map.w - 120), Math.max(dataTop + 30, y - 64), 36, ink);
+        label(roundAt(Number(mk2.y), mk2.ydec), map.x0 - 18, y, 32, 800, ink, qq, "end", 170, true);
+      } else if (mk2.wall && mk2.x != null) { // a capacity wall: what lies beyond it cannot be ordered
+        const x = map.sx(mk2.x);
+        el("rect", { x, y: dataTop, width: Math.max(0, map.x0 + map.w - x), height: map.y1 - dataTop, fill: SK.grey, opacity: (0.16 * dp).toFixed(3) }, q);
+        el("line", { x1: x, y1: map.y1, x2: x, y2: dataTop, stroke: SK.ink, "stroke-width": 8, "stroke-linecap": "round", opacity: dp }, q);
+        if (mk2.str) chip(q, mk2.str, clamp(x, map.x0 + 60, map.x0 + map.w - 60), dataTop + 30, 36, SK.ink);
+      } else if (mk2.x != null) { const x = map.sx(mk2.x); el("line", { x1: x, y1: map.y1, x2: x, y2: dataTop, stroke: mc, "stroke-width": 4, "stroke-dasharray": "6 14", "stroke-linecap": "round", opacity: dp }, q); if (mk2.str) chip(q, mk2.str, clamp(x, map.x0 + 60, map.x0 + map.w - 60), dataTop - 6, 36, mc); }
+      else if (mk2.y != null) { const y = map.sy(mk2.y); el("line", { x1: map.x0, y1: y, x2: map.x0 + map.w, y2: y, stroke: mc, "stroke-width": 4, "stroke-dasharray": "6 14", "stroke-linecap": "round", opacity: dp }, q); if (mk2.str) chip(q, mk2.str, map.x0 + map.w - 90, y - 40, 34, mc); }
+    });
+    if (p.note) chip(q, p.note, map.x0 + 30 + tw(p.note, 34, 800) / 2 + 20, map.y1 - 40, 34, SK.ink, SK.accent); // a zoom says it is one, in the corner a U-shaped curve leaves free
+  }
+  /** One laid-out formula (lib/film/eqlayout.ts) drawn centred on (x, y). */
+  function drawEq(parent, L, x, y, opacity) {
+    if (opacity <= 0.003) return;
+    const x0 = x - L.w / 2, base = y + (L.asc - L.desc) / 2, q = G(parent, { opacity: opacity < 1 ? opacity.toFixed(3) : null });
+    L.prims.forEach((pr) => {
+      if (pr.k === "t") { const e = text(pr.s, x0 + pr.x, base + pr.y, pr.size, 700, pr.color || SK.ink, "start", q); if (pr.italic) e.setAttribute("font-style", "italic"); if (pr.o != null) e.setAttribute("opacity", pr.o); }
+      else if (pr.k === "l") el("line", { x1: x0 + pr.x1, y1: base + pr.y1, x2: x0 + pr.x2, y2: base + pr.y2, stroke: pr.color || SK.ink, "stroke-width": pr.w, "stroke-linecap": "round", opacity: pr.o }, q);
+      else el("path", { d: pr.d, transform: `translate(${n1(x0)} ${n1(base)})`, stroke: pr.color || SK.ink, "stroke-width": pr.w, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", opacity: pr.o }, q);
+    });
+  }
+  // a source page keeps one <image> per object across frames, so the picture is decoded once and never flickers
+  const pageNodes = new Map();
+  function pageNode(key, url) {
+    let e = pageNodes.get(key);
+    if (!e) { e = mk("image"); e.setAttribute("preserveAspectRatio", "none"); pageNodes.set(key, e); }
+    if (e.getAttribute("href") !== url) e.setAttribute("href", url);
+    return e;
+  }
+  const pageUrl = (n) => { try { return pages && typeof pages.url === "function" ? pages.url(n) || null : null; } catch (e) { return null; } };
+  const pageAspect = (n) => { try { const a = pages && typeof pages.aspect === "function" ? Number(pages.aspect(n)) : 0; return a > 0 ? a : 1.414; } catch (e) { return 1.414; } };
+  const pageBox = (n, item, own) => { if (Array.isArray(own) && own.length === 4) return own.map(Number); try { const b = pages && typeof pages.box === "function" ? pages.box(n, item) : null; return Array.isArray(b) && b.length === 4 ? b.map(Number) : null; } catch (e) { return null; } };
+  /** Put the page image so that the normalised box bx lands on the screen rect r (x, y, w, h). */
+  function placePage(e, bx, r, aspect) {
+    const fw = r.w / Math.max(1e-6, bx[2] - bx[0]), fh = (fw / aspect), x = r.x - bx[0] * fw, y = r.y - bx[1] * fh;
+    e.setAttribute("x", n1(x)); e.setAttribute("y", n1(y)); e.setAttribute("width", n1(fw)); e.setAttribute("height", n1(fh));
+  }
+  function drawPage(o, p, g, sc) {
+    const d = pageDims(Object.assign({}, p, { aspect: p.aspect || pageAspect(p.p) })), x0 = p.x - d.w / 2, y0 = p.y - d.h / 2, q = G(g, { transform: tf(p.x, p.y, sc) }), url = pageUrl(p.p);
+    if (!url) { // no image on this device: a neutral chip that still says where in the source this is
+      rr(q, x0, y0, d.w, d.h, 18, { fill: SK.card, stroke: SK.line, "stroke-width": 4, "stroke-dasharray": "14 12" });
+      chip(q, `p.${p.p ?? "?"}`, p.x, p.y, 56, SK.sub);
+      return;
+    }
+    rr(q, x0 - 8, y0 - 8, d.w + 16, d.h + 16, 16, { fill: "#FFFFFF", stroke: SK.line, "stroke-width": 3 });
+    const e = pageNode(o.id, url), bx = p.crop ? pageBox(p.p, p.item, p.box) : null;
+    placePage(e, bx || [0, 0, 1, 1], { x: x0, y: y0, w: d.w, h: d.h }, pageAspect(p.p));
+    e.setAttribute("clip-path", clipR(x0, y0, d.w, d.h));
+    q.appendChild(e);
+    chip(q, `p.${p.p}`, x0 + 70, y0 + d.h - 34, 32, SK.ink, SK.card);
+  }
+  /** The opener (design-final §1.5): zoom from the page to the crop and into the seat of the first object, or a crop card over the redraw,
+   *  or a short "이 쪽" card. Drawn in screen space over the empty stage; the scenes start when it ends. */
+  function drawOpen(t) {
+    const O = M.open;
+    if (!O || t < O.t0 || t > O.t0 + O.len + 0.4) return;
+    const url = pageUrl(O.p);
+    if (!url) return;
+    const asp = pageAspect(O.p), bx = pageBox(O.p, O.item, O.box) || [0.05, 0.1, 0.95, 0.9], u = t - O.t0, fade = 1 - seg(t, O.t0 + O.len, 0.35, E.out), g = G(null, { opacity: fade.toFixed(3) });
+    const bw = bx[2] - bx[0], bh = (bx[3] - bx[1]) / asp; // the crop's size on a page 1 wide
+    const full = pageNode("_open_full", url), crop = pageNode("_open_crop", url);
+    if (O.kind === "card") {
+      const w = 760, r = { x: 540 - w / 2, y: 1000 - w / asp / 2, w, h: w / asp };
+      rr(g, r.x - 10, r.y - 10, r.w + 20, r.h + 20, 18, { fill: "#FFFFFF", stroke: SK.line, "stroke-width": 3 });
+      placePage(full, [0, 0, 1, 1], r, asp); full.removeAttribute("clip-path"); full.setAttribute("opacity", "1"); g.appendChild(full);
+      chip(g, `p.${O.p} 이 쪽`, 540, r.y - 60, 44, SK.ink, SK.accent);
+      return;
+    }
+    const fitCrop = (wMax, hMax) => { const s = Math.min(wMax / bw, hMax / bh); return { w: bw * s, h: bh * s }; };
+    if (O.kind === "split") { // the crop card stays at the top while the redraw grows below
+      const f = fitCrop(940, 420), r = { x: 540 - f.w / 2, y: 600, w: f.w, h: f.h }, a = E.out(prog(t, O.t0, 0.35));
+      rr(g, r.x - 10, r.y - 10, r.w + 20, r.h + 20, 16, { fill: "#FFFFFF", stroke: SK.line, "stroke-width": 3, opacity: a.toFixed(3) });
+      placePage(crop, bx, r, asp); crop.setAttribute("clip-path", clipR(r.x, r.y, r.w, r.h)); crop.setAttribute("opacity", a.toFixed(3)); g.appendChild(crop);
+      chip(g, `p.${O.p}`, r.x + 60, r.y + r.h + 4, 32, SK.ink, SK.card);
+      return;
+    }
+    // zoom: 0–0.4 s the page at a 1.6× pre-zoom, 0.4–1.2 s zoom to the crop, 1.2–1.8 s the crop flies into the seat of the first object
+    const pw0 = 1000 * 1.6, cxB = bx[0] + bw / 2, cyB = (bx[1] + (bx[3] - bx[1]) / 2) / asp;
+    const fB = fitCrop(980, 900), sB = fB.w / bw; // page width at the zoomed state
+    const zA = 0, zB = E.inOut(clamp((u - 0.4) / 0.8)), pw = Math.exp(lerp(Math.log(pw0), Math.log(sB), zB)), cx = lerp(540, 540, zA), cy = 1080;
+    const px = cx - cxB * pw, py = cy - cyB * pw; // the box's centre stays at the centre of the stage
+    let r = { x: px + bx[0] * pw, y: py + (bx[1] / asp) * pw, w: bw * pw, h: bh * pw }, dim = 1;
+    if (u > 1.2) { // into the seat of the object it lands on
+      const k = E.inOut(clamp((u - 1.2) / 0.6)), to = O.to ? M.objs.get(String(O.to)) : null;
+      let target = { x: 540 - r.w * 0.3, y: 1080 - r.h * 0.3, w: r.w * 0.6, h: r.h * 0.6 };
+      if (to) { const tq = to.tAdd + 0.6, b = boxOf(M, to, stateOf(to, tq), tq), c = camF(tq, true); if (b) target = { x: 540 + (b.x0 - c.x) * c.zoom, y: 960 + (b.y0 - c.y) * c.zoom, w: (b.x1 - b.x0) * c.zoom, h: (b.y1 - b.y0) * c.zoom }; }
+      dim = lerp(1, 0.15, k);
+      r = { x: lerp(r.x, target.x, k), y: lerp(r.y, target.y, k), w: lerp(r.w, target.w, k), h: lerp(r.h, target.h, k) };
+    }
+    const fullR = { x: r.x - bx[0] * (r.w / bw), y: r.y - (bx[1] / asp) * (r.w / bw), w: r.w / bw, h: r.w / bw / asp };
+    placePage(full, [0, 0, 1, 1], fullR, asp); full.removeAttribute("clip-path"); full.setAttribute("opacity", (dim * (u > 1.2 ? 1 : 1)).toFixed(3)); g.appendChild(full);
+    placePage(crop, bx, r, asp); crop.setAttribute("clip-path", clipR(r.x, r.y, r.w, r.h)); crop.setAttribute("opacity", "1"); g.appendChild(crop);
+    if (u > 0.5) el("rect", { x: r.x - 4, y: r.y - 4, width: r.w + 8, height: r.h + 8, rx: 10, fill: "none", stroke: SK.accent, "stroke-width": 8, opacity: clamp((u - 0.5) * 3).toFixed(3) }, g);
+    chip(g, `p.${O.p}`, 120, 640, 36, SK.ink, SK.card);
+  }
   function drawObj(o, t, world, dim) {
     if (t < o.tAdd || t > o.tDel + 0.35) return;
     // Design F: nothing overshoots. ap grows with a critically damped spring; a placed thing opens out of the blue dot that brought it (expoOut)
@@ -262,6 +443,7 @@ export function createDirector(svg, opts = {}) {
       case "bar": {
         // a pillar on its row's floor (see pilBar); a bar that hangs below zero stays a flat column, as before
         const w = p.w || 120, hv = p.scale != null && p.value != null ? p.value * p.scale : p.h || 0, slot = barSlot(o, p);
+        if (isFlat(p)) { flatBar(o, p, t, g, c, hv, slot); break; }
         if (hv >= 0 && slot >= 0 && pilBar(o, p, t, world, g, op, c, hv, slot)) break;
         const filling = p._prev && p._prev.value == null && p.value != null ? clamp(p._u) : 1, grow = pilExpo(pilProg(t, o.tAdd, 0.4));
         const h = Math.abs(hv) * grow * filling, neg = hv < 0, q = G(g), cc = neg && !p.color ? SK.bad : c, sh = Math.abs(slot);
@@ -327,7 +509,17 @@ export function createDirector(svg, opts = {}) {
         break;
       }
       case "axis": drawAxis(o, p, t, world, out); break; // the floor of the picture: born as a solid dot (no fade), drawn whole, and not dimmed when a scene points elsewhere
+      case "eq": {
+        const cur = eqLaid(p, SK.ink), was = p._prev && p._u < 1 && eqView(p._prev).src !== eqView(p).src ? eqLaid(p._prev, SK.ink) : null, k = was ? clamp(p._u * 1.8) : 1; // 300 ms crossfade
+        const q = G(g, { transform: tf(p.x, p.y, sc) });
+        if (was) drawEq(q, was.L, p.x, p.y, 1 - k);
+        drawEq(q, cur.L, p.x, p.y, k);
+        if (p.why) label(p.why, p.x, p.y + (cur.L.asc + cur.L.desc) / 2 + 46, 40, 700, SK.sub, q, "middle", 940, true);
+        break;
+      }
+      case "page": drawPage(o, p, g, sc); break;
       case "plot": {
+        if (plotV2(p)) { drawPlotV2(o, p, t, g); break; }
         const map = plotMap(p), q = G(g), ax = SK.ink, grey = SK.grey, zeroY = map.yr[0] < 0 && map.yr[1] > 0 ? map.sy(0) : map.y1, dp = seg(t, o.tAdd, 0.6, E.out);
         (Array.isArray(p.yt) ? p.yt : []).forEach((v) => { const y = map.sy(v); el("line", { x1: map.x0, y1: y, x2: map.x0 + map.w * dp, y2: y, stroke: SK.line, "stroke-width": 3 }, q); label(fmtV(v), map.x0 - 16, y, 36, 700, SK.sub, q, "end", 150); });
         (Array.isArray(p.xt) ? p.xt : []).forEach((v) => { const x = map.sx(v); el("line", { x1: x, y1: zeroY - 10, x2: x, y2: zeroY + 10, stroke: ax, "stroke-width": 4 }, q); label(fmtV(v), x, zeroY + 44, 36, 700, SK.sub, q, "middle", 160); });
@@ -834,7 +1026,7 @@ export function createDirector(svg, opts = {}) {
   // One thing that cannot be drawn must not take the film with it: the rest of the frame still draws, and the player's clock
   // keeps running so the viewer still reaches the end screen and its questions.
   let warned = false;
-  const skipped = (e) => { if (!warned) { warned = true; console.warn("[film] skipped something that could not be drawn:", e); } };
+  const skipped = (e) => { if (strict) throw e; if (!warned) { warned = true; console.warn("[film] skipped something that could not be drawn:", e); } };
   const safe = (fn) => { try { fn(); } catch (e) { skipped(e); } };
   function seek(tPublic) { try { frame(tPublic); } catch (e) { skipped(e); } }
   function frame(tPublic) {
@@ -858,6 +1050,7 @@ export function createDirector(svg, opts = {}) {
       safe(() => drawBirth(t, world, (o) => dimOf(o) * edgeKeep(o, t, c, bot, kept)));
       M.sends.forEach((s) => safe(() => drawSend(s, t, world)));
     }
+    if (M.open) safe(() => drawOpen(t));
     el("rect", { x: 0, y: 0, width: W, height: 556, fill: `url(#${PID}veil)` });
     el("rect", { x: 0, y: 1796, width: W, height: H - 1796, fill: `url(#${PID}floor)` }); // a picture taller than the frame fades out at the bottom edge
     safe(() => drawHook(t));
@@ -870,8 +1063,11 @@ export function createDirector(svg, opts = {}) {
   async function load(script, o = {}) {
     if (o.skin || script.skin) SK = skinOf(o.skin || script.skin);
     if (o.fancy != null) fancy = !!o.fancy; if (o.brand != null) brand = o.brand; if (o.interactive != null) interactive = !!o.interactive;
-    FONT = SK.font; mcache.clear(); answers.clear();
-    M = prep(script, { speed: o.speed, hook: o.hook });
+    if (o.bars != null) barsFlat = o.bars === "flat"; if (o.pages !== undefined) pages = o.pages || null; if (o.openVariant != null) openVariant = Number(o.openVariant) || 0;
+    FONT = SK.font; mcache.clear(); answers.clear(); pageNodes.clear();
+    // the opener runs only when this device has the page image (design-final §1.5); without it a page object draws a "p.N" chip
+    const opener = script && script.open && pageUrl(Number(script.open.p)) ? { variant: openVariant } : false;
+    M = prep(script, { speed: o.speed, hook: o.hook, opener });
     while (sdefs.firstChild) sdefs.removeChild(sdefs.firstChild);
     gradDef("veil", [[0, SK.bg, 1], [0.84, SK.bg, 1], [1, SK.bg, 0]]);
     gradDef("floor", [[0, SK.bg, 0], [0.75, SK.bg, 1], [1, SK.bg, 1]]);

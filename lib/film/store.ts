@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { BUILT_SERIES, SAMPLES, type BuiltShort } from "./library";
 import { FILM_LIMITS } from "./types";
-import { briefOf, checkScript, parsePlan, usablePlan, type Checked, type SeriesPlan } from "./plan";
+import { briefOf, checkScript, isV2Plan, parsePlan, usablePlan, type Checked, type SeriesPlan } from "./plan";
 import { BUILT_DESIGN, designForShort, type DesignPick } from "./design";
 import { SKINS } from "./skins";
 
@@ -322,11 +322,13 @@ export function designOf(sid: string, k?: number): DesignPick {
   if (ps) {
     const key = keyOf(sid, k!);
     let d = shortDesigns.get(key);
-    if (!d) shortDesigns.set(key, (d = designForShort(ps)));
+    if (!d) shortDesigns.set(key, (d = designForShort(ps, v2Look(getSeries(sid)?.plan))));
     return d;
   }
   return series ?? { skin: "paper", why: "기본 디자인 F(페이퍼)예요.", how: "auto", hits: [] };
 }
+/** v2 plans only: a v1 plan keeps the keyword design per short (passing any series switches designForShort to LOOK) */
+const v2Look = (plan: SeriesPlan | null | undefined): SeriesPlan | null => (plan && isV2Plan(plan) ? plan : null);
 /** 지금 이 편에 입힐 디자인: 보는 사람이 바꿨으면 그것, 아니면 편의 디자인 */
 export const skinFor = (sid: string, k?: number): string => (k ? init().prefs.skins[keyOf(sid, k)] : undefined) ?? designOf(sid, k).skin;
 /** 보는 중에 이 편의 디자인을 바꾼다 */

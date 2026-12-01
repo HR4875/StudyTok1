@@ -1,0 +1,120 @@
+SYMBOL D=연간 수요[개/년]; Q=한 번 주문량[개]; S=1회 주문비[$/회]; C=단가[$/개]; h=보관비율[/년]; H=hC[$/개·년]; P=연간 생산율[개/년]; K=용량[개]; n=연간 주문 횟수[회/년]; T=평균 흐름 시간[년]; TC=연간 총비용[$/년]; C_{i}=구간 i 단가[$/개]; q_{i}=구간 i 하한[개]; V_{i}=정확히 q_i개를 살 때 드는 돈[$]; Q_{i}=구간 i의 최적 주문량[개]; TC_{i}=구간 i의 연간 총비용[$/년]
+FIG p.3 | kind=saw | axes=Time t / Inventory | lines=inventory:saw(Q→0, 3 teeth) | fill=under teeth | marks=Q on y axis
+FIG p.16 | kind=curve | axes=Lot Size / Cost | lines=holding:linear;ordering:hyperbola;material:flat;total:U | min=argmin(TC)
+FIG p.31 | kind=step | axes=Quantity Purchased / Average Cost per Unit Purchased | lines=price:step(C0>C1>C2 at q1,q2) | marks=dashed breaks
+FIG p.40 | kind=step | axes=Quantity Purchased / Marginal Cost per Unit Purchased | lines=price:step(C0>C1>C2 at q1,q2) | marks=dashed breaks
+FORMULA i2f | Q/2 | 1 재고가 Q에서 0까지 곧게 줄어든다 | 2 곧은 선의 평균은 가운데 값 Q/2
+FORMULA i4 | T=Q/(2*D) | 1 평균 재고 Q/2를 흐름 D로 나눈다 (리틀의 법칙)
+FORMULA i17e | TC=C*D+(D/Q)*S+(Q/2)*h*C | 1 자재비 CD | 2 주문비 = 횟수 D/Q × S | 3 보관비 = 평균재고 Q/2 × hC
+FORMULA i19 | Q^*=sqrt(2*D*S/(h*C)) | 1 주문비=S·D/Q | 2 보관비=hC·Q/2 | 3 한 개 더 주문하면 보관비 +hC/2, 주문비 −DS/Q²: 둘이 같아지는 Q가 최소 (이 모형에서만 두 비용이 같음) | 4 Q로 풀면 √(2DS/hC)
+FORMULA i20 | n^*=D/Q^* | 1 1년 동안 톱니 개수 (주기가 아니라 횟수)
+FORMULA i28 | Q^P=sqrt(2*D*S/((1-D/P)*h*C)) | 1 최고 재고 Q(1−D/P) | 2 평균 재고 Q(1−D/P)/2 | 3 보관비가 작아져 로트가 커진다
+FORMULA i36 | Q_i=sqrt(2*D*S/(h*C_i)) | 1 구간마다 EOQ
+FORMULA i38 | TC_i=(D/Q_i)*S+(Q_i/2)*h*C_i+D*C_i | 1 자재비 DC_i를 꼭 넣는다
+FORMULA i40 | C^*=(D*C_r+D*S/q_r+h/2*q_r*C_r-sqrt(2*h*D*S*C_r))/D | 1 q_r로 뛰어오를 때와 EOQ에 머물 때 같아지는 단가
+FORMULA i42 | V_i=sum(C_j*(q_{j+1}-q_j)) | 1 앞 구간들의 값을 차례로 더한다
+FORMULA i44 | TC=(D/Q)*S+(h/2)*(V_i+(Q-q_i)*C_i)+(D/Q)*(V_i+(Q-q_i)*C_i) | 1 보관비는 재고의 값(돈)의 절반
+FORMULA i45 | Q_i=sqrt(2*D*(S+V_i-q_i*C_i)/(h*C_i)) | 1 V_i − q_iC_i가 1회 고정비처럼 더해진다
+SKILL i4 | forward(흐름 시간) | units(일/년)
+SKILL i19 | forward | inverse(S from Q*) | statics(D×k→Q*×√k) | nonopt(TC at Q=200)
+SKILL i28 | forward(EPQ) | peak(Q(1−D/P))
+SKILL i30 | case(K vs EOQ)
+SKILL i41 | stepwise(4 steps, case pick) | cutoff(C*)
+SKILL i48 | stepwise(4 steps, case pick) | V_i
+EX i5 | p.5 | Q=1000; D=100/일 | ans: 흐름시간=5 일 | decision=평균 5일 머문다
+EX i21 | p.18-19 | D=12000; S=4000; C=500; h=0.2 | ans: Q*=980; 순환재고=490; 연간횟수=12.24; 비용=97980 | decision=980개씩 주문
+EX i22 | p.20 | S=4100; Q=980 | ans: 새 Q*=991.97; 비용 차이=0.0074% | decision=980개 그대로 주문해도 된다
+EX i24 | p.22 | Q=200 | ans: 비용=250000 | decision=EOQ보다 2.55배 비싸다 (슬라이드에 없음)
+EX i25 | p.23 | Q*=200 | ans: 필요한 S=166.7 | decision=S를 24분의 1로 줄여야 한다
+EX i28 | p.25 | D=12000; S=4000; C=500; h=0.2; P=48000 | ans: Q^P=1131.4; 최고재고=848.5 | decision=1,131개씩 생산 (슬라이드에 없음)
+EX i41 | p.36-38 | D=120000; S=100; h=0.2; C_0=3; C_1=2.96; C_2=2.92; q_1=5000; q_2=10000 | ans: Q_0=6324; Q_1=6367; Q_2=6410; TC_1=358969; TC_2=354520; C*=2.923; 순환재고=5000; 할인 전 순환재고=3162; 흐름시간=2.17 주; 할인 전 흐름시간=1.4 주 | decision=병 10,000개씩 $2.92에 주문
+EX i48 | p.45-47 | D=120000; S=100; h=0.2; C_0=3; C_1=2.96; C_2=2.92; q_1=5000; q_2=10000 | ans: V_1=15000; V_2=29800; Q_1=11028; Q_2=16961; TC_0=363900; TC_1=361780; TC_2=360365; 순환재고=8480; 흐름시간=3.7 주 | decision=16,961개씩 주문 (슬라이드에 없음)
+MIS M-half | p.4 | 주기재고는 Q다 | 재고가 Q에서 0까지 일정하게 줄어 평균은 절반 | 주기재고 = Q/2
+MIS M-HonQ | p.8 | 보관비는 H×Q다 | 1년 내내 쌓여 있는 재고는 평균 Q/2뿐 | 보관비 = H×Q/2
+MIS M-no2 | p.17 | EOQ = √(DS/H) | 보관비가 Q/2에 붙어서 2가 생긴다 | Q* = √(2DS/H)
+MIS M-monthD | p.18 | 월 수요를 그대로 D에 넣는다 | H가 1년 단위라 D도 1년 단위여야 한다 | D = 월 수요 × 12
+MIS M-hH | p.18 | h(비율)를 H 자리에 넣는다 | h는 단가에 곱하는 비율이다 | H = hC
+MIS M-linear | p.21 | 수요가 k배면 Q*도 k배 | D가 제곱근 안에 있다 | Q*는 √k배
+MIS M-Sk | p.24 | Q*를 1/k로 줄이려면 S도 1/k | Q*는 √S에 비례한다 | S를 1/k²로
+MIS M-maxK | p.27 | 용량이 있으면 EOQ와 K 중 큰 쪽 | 용량 K는 넘을 수 없는 상한이다 | Q = min(EOQ, K)
+MIS M-case3 | p.33 | 전 단위 할인에서 Q_i ≥ q_{i+1}이면 q_{i+1}로 맞춘다 | 같은 양을 더 싼 다음 구간에서 살 수 있다 | 그 구간은 버린다
+MIS M-marg3 | p.43 | 한계 할인에서도 Q_i > q_{i+1}이면 그 구간을 버린다 | 이 구간의 비용식은 q_{i+1}까지만 맞다 | Q*_i = q_{i+1}
+MIS M-noDC | p.34 | 구간별 총비용에서 자재비 DC_i를 뺀다 | 단가가 구간마다 달라 자재비가 승부를 가른다 | TC_i에 DC_i를 넣는다
+MIS M-V2 | p.46 | V_2 = 10,000×2.96 = 29,600 | 한계 할인은 앞 5,000개를 $3.00에 산다 | V_2 = 3×5000 + 2.96×5000 = 29,800
+MIS M-Ci | p.46 | Q_i가 커지는 건 C_i가 싸져서다 | 단가 차이의 효과는 아주 작다 | 실질 고정비 S+V_i−q_iC_i가 커져서
+MIS M-cross | p.16 | 두 비용이 만나는 곳이 언제나 최소다 | 이 모형에서만 그렇다 (기울기가 같아지는 곳이 최소) | 최소는 총비용의 기울기가 0인 곳
+MIS M-nPeriod | p.17 | n*는 주문 주기(기간)다 | n*는 1년 동안의 주문 횟수다 | 주기는 1/n* = Q*/D
+ERRATA p.17 | 최적 주문 "주기" n* | n*는 횟수(회/년), 주기는 Q*/D | 슬라이드 표기 주의
+ERRATA p.19 | Q*/2D = 490/12,000 | 980/(2×12,000) 또는 490/12,000 = Q*/2 ÷ D | 결과 0.041년은 맞다
+ERRATA p.20 | 첫 줄 위에 작은 수식 그림이 겹친다 | 깨끗하게 다시 쓴 식을 본다 | 렌더링 문제
+ERRATA p.27 | 슬라이드 "최소 K, Q > K" | 올바른 읽기: Q = min(EOQ, K) | quiz는 올바른 읽기 사용
+ERRATA p.46 | Q_0 = 6,325 | p.47은 6,324: 같은 값의 반올림 차이 | 6,324.6
+ERRATA p.47 | "Q_2 = Q_2 = 16,961" | Q*_2 = Q_2 = 16,961 | 결론(16,961개 주문)이 슬라이드에 없다
+ITEM i0 | p.1 | kind=def | w=0.5 | 11장 공급사슬의 규모의 경제 관리: 주기재고
+ITEM i1 | p.2 | kind=def | w=1.5 | vital | 로트(배치) 크기: 한 단계가 한 번에 생산하거나 구매하는 양 Q | box=0.08,0.18,0.92,0.42
+ITEM i2 | p.2 | kind=def | w=1.5 | vital | 주기재고: 로트가 당장 쓰는 양보다 커서 생기는 평균 재고 | why=재고가 Q에서 0까지 곧게 줄어 평균은 절반 | box=0.08,0.45,0.92,0.75
+ITEM i3 | p.3 | kind=figure | w=1.5 | vital | 재고 그래프: Q에서 0까지 곧게 내려가고 다시 Q로 뛰는 톱니 3개, 아래가 칠해짐 | box=0.08,0.15,0.92,0.92
+ITEM i2f | p.4 | kind=formula | w=2 | vital | 주기재고 = Q/2 | why=곧은 선의 평균은 가운데 값 | box=0.10,0.20,0.90,0.40
+ITEM i4 | p.4 | kind=formula | w=2 | vital | 평균 흐름 시간 = 평균 재고 / 흐름 = Q/(2D) | why=첫 개는 바로 나가고 마지막 개는 Q/D 기다려 평균은 절반 | box=0.10,0.42,0.90,0.80
+ITEM i5 | p.5 | kind=example | w=2 | vital | 예제: Q=1,000, D=하루 100개 → 흐름 시간 5일 | box=0.30,0.40,0.80,0.75
+ITEM i6a | p.6 | kind=list | w=0.5 | 주기재고가 적으면 좋은 점: 흐름 시간이 짧다
+ITEM i6b | p.6 | kind=list | w=0.5 | 주기재고가 적으면 좋은 점: 운전자본이 적다
+ITEM i6c | p.6 | kind=list | w=0.5 | 주기재고가 적으면 좋은 점: 보관비가 적다
+ITEM i7 | p.6 | kind=mechanism | w=1.5 | vital | 그래도 주기재고를 두는 이유: 규모의 경제로 공급사슬 비용을 줄인다 | why=주문마다 고정비 S가 들어 크게 적게 주문하면 S가 많은 개수에 나뉜다 | box=0.08,0.55,0.92,0.85
+ITEM i8 | p.7-8 | kind=def | w=1.5 | vital | 단위 구매비 C ($/개): 할인이 있을 때 핵심 | box=0.08,0.20,0.92,0.40
+ITEM i9 | p.7-8 | kind=def | w=1.5 | vital | 1회 주문비 S ($/회): 주문 크기와 상관없이 주문마다 드는 돈 | box=0.08,0.42,0.92,0.62
+ITEM i10 | p.7-8 | kind=def | w=1.5 | vital | 보관비 H = hC ($/개·년): 한 개를 1년 보관하는 비용 | why=평균 재고 Q/2에 붙는다 | box=0.08,0.64,0.92,0.85
+ITEM i11 | p.9 | kind=mechanism | w=1.5 | vital | 주기재고의 역할: 자재비+주문비+보관비를 줄이는 로트로 사게 한다. 이상적으로는 공급사슬 전체를 보지만 실제로는 단계마다 따로 정한다 | why=단계마다 자기 비용만 줄여 전체 최적에 못 미친다 | box=0.08,0.18,0.92,0.85
+ITEM i12a | p.10 | kind=list | w=0.5 | 규모의 경제가 필요한 경우 1: 주문·생산 준비마다 고정비가 든다 (EOQ)
+ITEM i12b | p.10 | kind=list | w=0.5 | 규모의 경제가 필요한 경우 2: 로트 크기 할인 (수량 할인)
+MENTION i12c | p.10 | 규모의 경제가 필요한 경우 3: 단기 할인·판촉 — 언급만, 방법 없음
+ITEM i13a | p.11 | kind=list | w=0.5 | 보관비 구성: 진부화 비용
+ITEM i13b | p.11 | kind=list | w=0.5 | 보관비 구성: 취급 비용
+ITEM i13c | p.11 | kind=list | w=0.5 | 보관비 구성: 공간 점유 비용
+ITEM i13d | p.11 | kind=list | w=0.5 | 보관비 구성: 도난·보안·파손·세금·보험
+ITEM i14a | p.12 | kind=list | w=0.5 | 주문비 구성: 구매 담당자 시간
+ITEM i14b | p.12 | kind=list | w=0.5 | 주문비 구성: 운송비
+ITEM i14c | p.12 | kind=list | w=0.5 | 주문비 구성: 입고 검수
+ITEM i14d | p.12 | kind=list | w=0.5 | 주문비 구성: 기타
+ITEM i15 | p.13 | kind=def | w=1.5 | vital | EOQ 설정: 한 품목, D, S, C, h. 가정: 수요 일정, 품절 없음, 리드타임 고정 | why=이 가정이 있어야 재고가 반듯한 톱니가 되고 평균이 Q/2 | box=0.08,0.18,0.92,0.85
+ITEM i16 | p.14 | kind=def | w=1.5 | vital | 목표: 연간 자재비 + 주문비 + 보관비를 최소로 | box=0.08,0.25,0.92,0.60
+ITEM i17a | p.15 | kind=formula | w=2 | vital | 연간 자재비 = CD | box=0.10,0.18,0.90,0.30
+ITEM i17b | p.15 | kind=formula | w=2 | vital | 연간 주문 횟수 = D/Q | box=0.10,0.30,0.90,0.42
+ITEM i17c | p.15 | kind=formula | w=2 | vital | 연간 주문비 = (D/Q)S | why=주문비는 횟수×1회비용 | box=0.10,0.42,0.90,0.55
+ITEM i17d | p.15 | kind=formula | w=2 | vital | 연간 보관비 = (Q/2)hC | why=보관비는 평균재고×단위보관비 | box=0.10,0.55,0.90,0.68
+ITEM i17e | p.15 | kind=formula | w=2 | vital | TC = CD + (D/Q)S + (Q/2)hC | box=0.10,0.70,0.90,0.88
+ITEM i18 | p.16 | kind=figure | w=1.5 | vital | 비용-로트 그래프: 보관비 직선↑, 주문비 쌍곡선↓, 자재비 수평, 총비용 U자 | why=최소에서 한 개 더 주문할 때 늘어나는 보관비와 줄어드는 주문비가 같다 | box=0.05,0.12,0.95,0.92
+ITEM i19 | p.17 | kind=formula | w=2 | vital | Q* = √(2DS/hC) | why=총비용의 기울기가 0인 곳: DS/Q² = hC/2 | box=0.10,0.20,0.90,0.50
+ITEM i20 | p.17 | kind=formula | w=2 | vital | 최적 주문 횟수 n* = D/Q* = √(DhC/2S) | box=0.10,0.52,0.90,0.85
+ITEM i21 | p.18-19 | kind=example | w=2 | vital | 컴퓨터 EOQ 예제: D=12,000, S=$4,000, C=$500, h=0.2 → Q*=980, 순환재고 490, 연 12.24회, 비용 $97,980 | box=0.08,0.15,0.92,0.90
+ITEM i22 | p.20 | kind=mechanism | w=1.5 | vital | 핵심: EOQ 근처면 충분하다. S가 $4,000→$4,100이어도 980 그대로면 비용 차이 0.0074% | why=총비용 곡선은 최소에서 평평하다 (기울기 0) | box=0.08,0.18,0.92,0.85
+ITEM i23 | p.21 | kind=mechanism | w=1.5 | vital | 핵심: 수요가 k배면 Q*와 주문 횟수는 √k배, 흐름 시간은 1/√k | why=D가 제곱근 안에 있다 | box=0.08,0.18,0.92,0.85
+ITEM i24 | p.22 | kind=example | w=2 | vital | Q를 200으로 줄이면 연간 비용 $250,000 | why=주문 60번 × $4,000으로 주문비가 터진다 | box=0.08,0.25,0.92,0.80
+ITEM i25 | p.23 | kind=example | w=2 | vital | Q*=200이 되려면 S = hC·Q²/(2D) = $166.7 | box=0.08,0.25,0.92,0.80
+ITEM i26 | p.24 | kind=mechanism | w=1.5 | vital | 핵심: Q*를 1/k로 줄이려면 S를 1/k²로 줄여야 한다 | why=Q*는 √S에 비례한다 | box=0.08,0.25,0.92,0.70
+ITEM i27 | p.25 | kind=def | w=1.5 | vital | 생산 로트: 한꺼번에 들어오지 않고 속도 P로 생산, 생산 중 재고는 P−D로 쌓인다 | box=0.08,0.15,0.92,0.40
+ITEM i28 | p.25 | kind=formula | w=2 | vital | Q^P = √(2DS/((1−D/P)hC)), 연 준비비 (D/Q^P)S, 연 보관비 (1−D/P)(Q^P/2)hC | why=최고 재고가 Q(1−D/P)로 낮아 보관비가 줄어 로트가 커진다 | box=0.08,0.42,0.92,0.88
+ITEM i29 | p.25 | kind=mechanism | w=1.5 | vital | 생산 재고 모양: P−D 기울기로 Q/P 동안 오르고 −D로 내려간다. 최고점은 Q(1−D/P) | box=0.08,0.42,0.92,0.88
+ITEM i30 | p.27 | kind=formula | w=2 | vital | 용량 K가 있을 때 최적 주문량 = min(EOQ, K) | why=총비용이 볼록해서 EOQ가 K를 넘으면 K가 가장 가깝다 | box=0.08,0.20,0.92,0.85
+ITEM i31 | p.28 | kind=def | w=1.5 | vital | 로트 크기 할인(한 번 주문량 기준) vs 물량 할인(기간 총량 기준) | why=로트 크기 할인만 한 번 주문량과 주기재고를 키운다 | box=0.08,0.18,0.92,0.50
+ITEM i32 | p.28 | kind=def | w=1.5 | vital | 두 가격 체계: 전 단위 수량 할인, 한계 단위 수량 할인(다블록 요금) | box=0.08,0.52,0.92,0.85
+ITEM i33a | p.29 | kind=list | w=0.5 | 질문 1: 구매자의 최적 구매와 로트·주기재고·흐름 시간에 대한 영향
+ITEM i33b | p.29 | kind=list | w=0.5 | 질문 2: 공급자는 언제 어떤 할인을 줄까 (이 자료에서는 묻기만 함)
+ITEM i34 | p.30 | kind=def | w=1.5 | vital | 전 단위 구조: q_0=0<q_1<…<q_r, q_i≤Q<q_{i+1}이면 모든 개수가 C_i, C_0≥C_1≥…≥C_r | box=0.08,0.18,0.92,0.85
+ITEM i35 | p.31 | kind=figure | w=1.5 | vital | 전 단위 계단 그림: 평균 단가가 q1, q2에서 C0>C1>C2로 내려가는 계단 | why=구간을 넘으면 모든 개수가 싸져 주문 총액이 오히려 줄 수 있다 | box=0.08,0.12,0.92,0.92
+ITEM i36 | p.32 | kind=step | w=2 | vital | 1단계: 단가마다 Q_i = √(2DS/hC_i) | box=0.08,0.20,0.92,0.60
+ITEM i37 | p.33 | kind=step | w=2 | vital | 2단계: 세 경우. 구간 안이면 그대로, q_i보다 작으면 q_i로, q_{i+1} 이상이면 그 구간을 버린다 | why=같은 양을 더 싼 다음 구간에서 살 수 있으니 버린다 | box=0.08,0.18,0.92,0.88
+ITEM i38 | p.34 | kind=step | w=2 | vital | 3단계: TC_i = (D/Q*_i)S + (Q*_i/2)hC_i + DC_i | why=단가가 구간마다 달라 자재비 DC_i가 승부를 가른다 | box=0.08,0.25,0.92,0.70
+ITEM i39 | p.35 | kind=step | w=2 | vital | 4단계: TC_i가 가장 작은 Q*_i를 고른다 | box=0.08,0.15,0.92,0.35
+ITEM i40 | p.35 | kind=formula | w=2 | vital | 분기 단가 C* = (1/D)(DC_r + DS/q_r + (h/2)q_rC_r − √(2hDSC_r)) | why=아래 구간 단가가 C*보다 비싸면 q_r로 뛰어오르는 게 낫다 | box=0.08,0.38,0.92,0.88
+ITEM i41 | p.36-38 | kind=example | w=2 | vital | 병 예제(전 단위): Q_0=6,324, Q_1=6,367, Q_2=6,410 → TC_1=$358,969, TC_2=$354,520 → 10,000개를 $2.92에 | box=0.08,0.15,0.92,0.90
+ITEM i42 | p.39 | kind=def | w=1.5 | vital | 한계 단위 할인: 구간을 넘은 개수만 싸진다. V_i = 정확히 q_i개를 살 때 드는 돈 | box=0.08,0.18,0.92,0.85
+ITEM i43 | p.40 | kind=figure | w=1.5 | vital | 한계 단위 계단 그림: p.31과 같은 모양, 세로축이 '한계' 단가 | why=다음 한 개의 값일 뿐 모든 개수의 값이 아니다 | box=0.08,0.12,0.92,0.92
+ITEM i44 | p.41 | kind=formula | w=2 | vital | 한계 할인 총비용 TC = (D/Q)S + [V_i+(Q−q_i)C_i]h/2 + (D/Q)[V_i+(Q−q_i)C_i] | why=보관비는 재고 값의 절반에 붙는다 | box=0.08,0.18,0.92,0.88
+ITEM i45 | p.42 | kind=step | w=2 | vital | 1단계: Q_i = √(2D(S+V_i−q_iC_i)/hC_i) | why=V_i−q_iC_i가 주문마다 드는 고정비처럼 더해진다 | box=0.08,0.20,0.92,0.60
+ITEM i46 | p.43 | kind=step | w=2 | vital | 2단계: 구간 안이면 그대로, q_i보다 작으면 q_i, q_{i+1}보다 크면 q_{i+1} (버리지 않는다) | why=이 구간의 비용식은 q_{i+1}까지만 맞아 오른쪽 끝이 최선 | box=0.08,0.18,0.92,0.88
+ITEM i47 | p.44 | kind=step | w=2 | vital | 3–4단계: Q*_i에서 TC_i를 계산하고 가장 작은 것을 고른다 | box=0.08,0.25,0.92,0.75
+ITEM i48 | p.45-47 | kind=example | w=2 | vital | 병 예제(한계): V_1=$15,000, V_2=$29,800, Q_1=11,028, Q_2=16,961 → TC=$363,900/$361,780/$360,365 → 16,961개 | box=0.08,0.15,0.92,0.90
+ITEM i49 | p.38, 47 | kind=mechanism | w=1.5 | vital | 비교: 전 단위 10,000개 $354,520 vs 한계 16,961개 $360,365. 둘 다 주기재고를 키운다 (할인 없을 때 3,162 → 5,000 / 8,480) | why=한계 할인은 실질 고정비가 커져 로트가 가장 커진다 | box=0.08,0.60,0.92,0.90
+ITEM i50 | p.10 | kind=caveat | w=0.5 | 자료 밖: 여러 품목·고객 묶기, 판촉 대응 방법은 이 자료에 없다
+BLANK p.26

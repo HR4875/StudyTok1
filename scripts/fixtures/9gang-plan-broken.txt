@@ -1,0 +1,30 @@
+SERIES 재고는 왜 톱니 모양일까? 주문량 하나로 1년 비용이 바뀌는 이유
+AFTER EOQ와 생산 로트, 용량 제약으로 최적 주문량 구하기 / 전 단위·한계 단위 할인에서 4단계로 주문량 고르기
+EXAMPLE 컴퓨터 판매점 (연 12,000대) 과 병 도매 (연 120,000개)
+GIVEN 12000=연간 수요 D; 4000=1회 주문비 S; 500=단가 C; 0.2=보관비율 h; 120000=병의 연간 수요; 100=병 1회 주문비
+LOOK paper | 교재 그래프 위주라 종이 느낌이 맞다
+ACCENT chalk
+BASE b1 plot xr=0..2500 yr=0..250000 xl="한 번 주문량 Q" yl="1년 비용($)" fns=oc:"48e6/x";hc:"50*x";tc:oc+hc
+BASE b2 plot xr=2000..20000 yr=350000..370000 xl="한 번 주문량 Q" yl="1년 총비용($)" fns=tc0:"12e6/x+0.3*x+360000";tc1:"12e6/x+0.296*x+355200";tc2:"12e6/x+0.292*x+350400"
+SHORT 1 | 주기재고는 왜 Q/2일까 | pic=saw | arc=picture | lay=full | fig=p.3 | open=p.3 | covers=i0,i1,i2,i3,i2f,i4,i5 | src=1-5 | idea=재고가 Q에서 0까지 곧게 줄어서 평균은 절반, 그만큼 머무는 시간도 절반이다
+SHORT 2 | 재고를 줄이면 좋은데 왜 쌓아 둘까 | pic=case | arc=compare | lay=split-table | covers=i6a,i6b,i6c,i7,i11,i12a,i12b | src=6,9-10 | idea=주문마다 드는 고정비를 많은 개수에 나누려고 일부러 크게 산다
+SHORT 3 | 이 비용은 C, S, H 중 어디일까 | pic=sort | arc=picture | lay=full | covers=i8,i9,i10,i13a,i13b,i13c,i13d,i14a,i14b,i14c,i14d | src=7-8,11-12 | idea=주문마다 드는 돈은 S, 1년 동안 쌓여 있어서 드는 돈은 H로 단위가 다르다
+SHORT 4 | 총비용은 왜 U자일까 | pic=curve | arc=picture | lay=full | base=b1 | fig=p.16 | open=p.16 | covers=i15,i16,i17a,i17b,i17c,i17d,i17e,i18 | src=13-16 | idea=주문비는 Q가 크면 줄고 보관비는 늘어서 합은 가운데가 가장 낮다
+SHORT 5 | EOQ 공식은 어디서 나올까 | pic=eq | arc=derive | lay=split-eq | base=b1 | covers=i19,i20 | src=17 | idea=한 개 더 주문할 때 늘어나는 보관비와 줄어드는 주문비가 같아지는 곳에서 멈춘다
+SHORT 6 | 컴퓨터는 한 번에 몇 대씩 주문할까 | pic=eq | arc=worked | lay=split-table | covers=i21 | src=18-19 | idea=숫자를 넣으면 980대, 1년에 12.24번, 비용 $97,980이다
+SHORT 7 | EOQ를 꼭 정확히 지켜야 할까 | pic=curve | arc=picture | lay=full | base=b1 | covers=i21 | src=20 | idea=곡선이 바닥에서 평평해서 조금 벗어나도 비용은 거의 그대로다
+SHORT 8 | 수요가 4배면 주문량도 4배일까 | pic=curve | arc=compare | lay=stack2 | base=b1 | covers=i23,i24,i25,i26 | src=21-24 | idea=D와 S가 제곱근 안에 있어서 k배는 √k배로만 번진다
+SHORT 9 | 공장에서 만들면 로트가 왜 커질까 | pic=saw | arc=derive | lay=split-eq | open=p.25 | covers=i27,i28,i29 | src=25 | idea=만드는 동안에도 팔려서 재고가 Q까지 차지 않아 보관비가 줄고 로트는 커진다
+SHORT 10 | 트럭이 800대만 실을 수 있다면 | pic=curve | arc=duel | lay=full | base=b1 | covers=i29 | src=27 | idea=총비용이 볼록해서 EOQ가 K를 넘으면 K가 가장 싸다
+SHORT 11 | 어떤 할인이 주문량을 바꿀까 | pic=table | arc=compare | lay=split-table | covers=i31,i32,i33a,i33b | src=28-29 | idea=한 번 주문량에 걸린 할인만 로트와 주기재고를 키운다
+SHORT 12 | 전 단위 할인은 4단계로 푼다 | pic=step | arc=picture | lay=full | open=p.31 | covers=i34,i35,i36,i37,i38,i39,i40 | src=30-35 | idea=구간을 넘으면 모든 개수가 싸져서 구간마다 최선을 구한 뒤 자재비까지 비교한다
+SHORT 13 | 병은 몇 개씩 주문할까 (전 단위) | pic=step | arc=worked | lay=split-table | base=b2 | covers=i41 | src=36-38 | idea=6,410개는 할인 구간에 못 미쳐 10,000개로 올리면 자재비가 줄어 가장 싸다
+SHORT 14 | 한계 단위 할인은 무엇이 다를까 | pic=chart | arc=derive | lay=split-eq | fig=p.40 | open=p.40 | covers=i42,i43,i44 | src=39-41 | idea=구간을 넘은 개수만 싸져서 앞 구간의 값 V_i가 고정비처럼 붙는다
+SHORT 15 | 한계 할인이면 몇 개씩 살까 | pic=curve | arc=worked | lay=split-table | covers=i45,i46,i47,i48 | src=42-47 | idea=실질 고정비가 커져 로트가 16,961개로 가장 커진다
+SHORT 16 | 할인은 주기재고를 어떻게 바꿀까 | pic=saw | arc=compare | lay=stack2 | covers=i49 | src=36-38,45-47 | idea=전 단위는 10,000개, 한계는 16,961개로 둘 다 평균 재고를 키운다
+SYNTH S2 | 전 단위 vs 한계 할인 | i41,i48 | lot 10000 vs 16961; cost 354520 vs 360365; 순환재고 5000 vs 8480 → SHORT 17
+SYNTH S3 | p.31 계단 vs p.40 계단 | i35,i43 | 평균 단가 vs 한계 단가: 12,000개 값 35,040 vs 35,640 → SHORT 14
+TERM 주기재고 | 한 번 주문량의 절반이 평균 재고
+TERM 한계 단가 | 다음 한 개에 붙는 값
+EXAMSTYLE num=0.5 case=0.2 order=0.1 mcq=0.2
+APPENDIX i50 | 자료 밖: 여러 품목 묶기와 판촉 대응 (글 카드)

@@ -1,9 +1,10 @@
 // The scene notation ("대본 표기"): a compact text form of a scene script.
 // The model writes this instead of JSON, which costs about half the output tokens for the same film.
 // parseScript() turns it into the Script the engine plays, toText() writes a Script back, applyPatch() merges a repair.
-import type { Script, Beat, Action, Plan, Issue, Props, Quiz } from "./core";
+import type { Script, Beat, Action, Plan, Issue, Props, Quiz, Problem, ProbStep, Explain, Mis } from "./core";
 import { COLS, ROWS, hangOf, dotsDims, approxW } from "./core";
 import { dict } from "./ease";
+import { compile, tryEval } from "./expr";
 import { ICONS } from "./icons";
 
 /** The unit an object's number carries, the number itself, and the words written on the object (a label may name another number with its own unit). */
@@ -35,10 +36,11 @@ export function barValues(text: string): Record<string, number> {
 export function reachOf(text: string): Reach {
   const out: Reach = dict(), bars: Record<string, { v: number; scale: number }> = dict();
   for (const raw of String(text || "").split("\n")) {
-    const m = /^\s*(scale|dots|plot|table|bar|set)\s+([A-Za-z_]\w*)\b(.*)$/.exec(raw);
+    const m = /^\s*(scale|dots|plot|table|bar|set|page)\s+([A-Za-z_]\w*)\b(.*)$/.exec(raw);
     if (!m) continue;
     const type = m[1], id = m[2], rest = m[3], num = (key: string) => { const q = new RegExp("\\b" + key + "\\s*=\\s*(-?\\d+(?:\\.\\d+)?)").exec(rest); return q ? parseFloat(q[1]) : NaN; };
     if (type === "scale") out[id] = { up: UP, down: 325 };
+    else if (type === "page") { const w = num("w") || 900; out[id] = { up: UP, down: Math.min(1000, w / 1.414) + 15 }; }
     else if (type === "dots") { const h = dotsDims({ n: num("n") || 100 }).h; out[id] = { up: UP, down: h + 11 }; }
     else if (type === "plot") { const h = num("h") || 560; out[id] = { up: 155, down: h + 15 }; }
     else if (type === "table") { const q = /rows\s*=\s*"([^"]*)"/.exec(rest), n = q ? q[1].split("/").length : 2, head = /cols\s*=/.test(rest) ? 1 : 0, rh = num("rowH") || 112; out[id] = { up: UP, down: rh * (n + head) - 55 }; }
@@ -83,7 +85,7 @@ export function circleReach(text: string, reach: Reach): Reach {
   });
   return out;
 }
-const PLACED_T = ["node", "box", "icon", "num", "bar", "text", "table", "plot", "scale", "dots"];
+const PLACED_T = ["node", "box", "icon", "num", "bar", "text", "table", "plot", "scale", "dots", "eq", "page"];
 /** Read every line once to learn in which scenes each placed thing is on screen (first scene, last scene), before any seat is given out. */
 export function lifeOf(text: string): Record<string, { a: number; b: number; ord: number }> {
   const out: Record<string, { a: number; b: number; ord: number }> = dict();
@@ -407,8 +409,9 @@ export function quizLines(text: string): { k: number; q: string; choices: string
   return out;
 }
 
-const TYPES = new Set(["node", "box", "text", "num", "bar", "icon", "arrow", "line", "brace", "calc", "note", "plot", "dot", "table", "sign", "scale", "dots"]);
-const OPS = new Set(["set", "del", "keep", "clear", "pulse", "send", "focus", "ask", "cam", "pline", "pmark"]);
+const PLOT_OPS = new Set(["pfn", "psum", "pflat", "pmin", "ptan", "ptrace", "parea", "psaw", "pstep"]);
+const TYPES = new Set(["node", "box", "text", "num", "bar", "icon", "arrow", "line", "brace", "calc", "note", "plot", "dot", "table", "sign", "scale", "dots", "eq", "page"]);
+const OPS = new Set(["set", "del", "keep", "clear", "pulse", "send", "focus", "ask", "cam", "pline", "pmark", ...PLOT_OPS]);
 
 /** The time axis of a TIME picture: a line under the lowest thing of the whole short, from left of the first column to right of the last,
  *  with a stage label under each column; with VALUE a line up the left end to above the highest thing. The parser adds it as the first action of scene 1. */
@@ -424,11 +427,429 @@ function axisAction(stages: string[], vname: string | undefined, rows: Map<strin
   return a;
 }
 
+// ---------- plot ops (v2, design-final §1.3) ----------
+// pfn psum pflat pmin ptan ptrace parea psaw pstep are lowered here into the objects the engine already draws: lines of a plot with
+// code-sampled points (pline), marks (pmark) and a riding dot. So lineY, dotPos, the ref lint and describe keep working, and the model
+// only names functions: every number on the curve is computed by lib/film/expr.ts.
+/** Fixed symbol colours, series-wide (the SYMBOL ledger's colours): c=Q purple, c=S ordering orange, c=H holding blue. */
+export const SYMBOL_COLORS: Record<string, string> = dict({ Q: "#7B4FD6", S: "#F08A24", H: "#2F6FDB", total: "ink", material: "grey" });
+const symCol = (c: string) => SYMBOL_COLORS[c] || (c === "gray" ? "grey" : c);
+interface PlotFn { fx: string; f: (x: number) => number; range: [number, number] | null }
+interface PlotSt { lines: Props[]; marks: Props[]; xr: [number, number]; yr: [number, number]; fns: Record<string, PlotFn>; breaks: number[] }
+const SAMPLES = 120;
+/** "0..4999", "10000..", "..5": a range of x; an open end is null */
+function rangeOf(s: unknown): [number | null, number | null] | null {
+  const m = /^\s*(-?[\d.,]+(?:e[+-]?\d+)?)?\s*\.\.\s*(-?[\d.,]+(?:e[+-]?\d+)?)?\s*$/i.exec(String(s ?? ""));
+  return m ? [m[1] != null ? num(m[1]) : null, m[2] != null ? num(m[2]) : null] : null;
+}
+const pair = (v: unknown, d: [number, number]): [number, number] => (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && isFinite(x)) ? [v[0], v[1]] : d);
+/** Where a function line is drawn: its range= cut to the x range of the plot. */
+function domainOf(st: PlotSt, r: [number, number] | null): [number, number] {
+  const a = Math.max(st.xr[0], r ? r[0] : -Infinity), b = Math.min(st.xr[1], r ? r[1] : Infinity);
+  return b > a ? [a, b] : [st.xr[0], st.xr[1]];
+}
+/** 120 samples of f over [a, b]. Values outside the y range are drawn clipped: the curve leaves the frame where it really crosses the edge
+ *  (found by bisection) and runs on just outside it. inside: the share of samples that are finite and inside the y range (lint "fit"). */
+export function sampleFn(f: (x: number) => number, a: number, b: number, yr: [number, number], n = SAMPLES): { pts: number[][]; inside: number } {
+  const span = Math.abs(yr[1] - yr[0]) || 1, lo = Math.min(yr[0], yr[1]), hi = Math.max(yr[0], yr[1]);
+  const val = (x: number) => { try { const y = f(x); return Number.isFinite(y) ? y : NaN; } catch { return NaN; } };
+  const out = (y: number) => y < lo || y > hi;
+  const clampY = (y: number) => (y > hi ? hi + span * 0.04 : y < lo ? lo - span * 0.04 : y);
+  const raw: number[][] = [];
+  let inside = 0;
+  for (let k = 0; k < n; k++) { const x = a + ((b - a) * k) / (n - 1), y = val(x); if (!Number.isNaN(y)) { raw.push([x, y]); if (!out(y)) inside++; } }
+  const pts: number[][] = [];
+  raw.forEach(([x, y], k) => {
+    if (k > 0) {
+      const [px, py] = raw[k - 1];
+      if (out(py) !== out(y)) { // the curve crosses an edge between two samples: put the crossing in, exactly
+        const edge = out(py) ? (py > hi ? hi : lo) : y > hi ? hi : lo;
+        let u = px, v = x;
+        for (let j = 0; j < 40; j++) { const mid = (u + v) / 2, my = val(mid); if (Number.isNaN(my)) break; if (out(my) === out(py)) u = mid; else v = mid; }
+        const xm = (u + v) / 2;
+        pts.push([+xm.toPrecision(10), edge]);
+      }
+    }
+    pts.push([+x.toPrecision(10), +clampY(y).toPrecision(10)]);
+  });
+  return { pts, inside: n ? inside / n : 0 };
+}
+/** The exact lowest point of one or more function lines (design-final §1.3 pmin): every range end and every step break (closed side) is a
+ *  candidate, and inside each smooth piece a coarse scan is refined by 40 golden-section steps. */
+export function argminOf(fns: PlotFn[], xr: [number, number], breaks: number[]): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null;
+  const take = (f: (x: number) => number, x: number) => { let y = NaN; try { y = f(x); } catch { y = NaN; } if (Number.isFinite(y) && (!best || y < best.y - 1e-12)) best = { x, y }; };
+  const G = (Math.sqrt(5) - 1) / 2;
+  for (const fn of fns) {
+    const a = Math.max(xr[0], fn.range ? fn.range[0] : -Infinity), b = Math.min(xr[1], fn.range ? fn.range[1] : Infinity);
+    if (!(b >= a)) continue;
+    const cuts = [a, ...breaks.filter((x) => x > a && x < b), b].sort((p, q) => p - q);
+    for (let k = 0; k < cuts.length; k++) take(fn.f, cuts[k]);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      // inside a piece the closed side of the next break is not reached: stop just short of it
+      const u0 = cuts[k], v0 = k + 2 < cuts.length || breaks.includes(cuts[k + 1]) ? cuts[k + 1] - (cuts[k + 1] - cuts[k]) * 1e-9 : cuts[k + 1];
+      const N = 64, xs = Array.from({ length: N + 1 }, (_, j) => u0 + ((v0 - u0) * j) / N), ys = xs.map((x) => { try { const y = fn.f(x); return Number.isFinite(y) ? y : Infinity; } catch { return Infinity; } });
+      let j = 0;
+      ys.forEach((y, i) => { if (y < ys[j]) j = i; });
+      let u = xs[Math.max(0, j - 1)], v = xs[Math.min(N, j + 1)];
+      let c = v - G * (v - u), d = u + G * (v - u);
+      const fv = (x: number) => { try { const y = fn.f(x); return Number.isFinite(y) ? y : Infinity; } catch { return Infinity; } };
+      let fc = fv(c), fd = fv(d);
+      for (let it = 0; it < 40; it++) { if (fc < fd) { v = d; d = c; fd = fc; c = v - G * (v - u); fc = fv(c); } else { u = c; c = d; fc = fd; d = u + G * (v - u); fd = fv(d); } }
+      take(fn.f, (u + v) / 2);
+    }
+  }
+  return best;
+}
+const lineFn = (pts: number[][]) => (x: number) => lineY(pts, x);
+function lineY(pts: number[][], x: number): number {
+  if (!pts.length) return NaN;
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); }
+  return pts[pts.length - 1][1];
+}
+/** The pieces of a step line: "0..4999:3.00 5000..9999:2.96 10000..:2.92". */
+function stepPieces(s: string): { a: number | null; b: number | null; y: number }[] {
+  const out: { a: number | null; b: number | null; y: number }[] = [];
+  const re = /(-?[\d.,]+)?\s*\.\.\s*(-?[\d.,]+)?\s*:\s*(-?[\d.,]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) out.push({ a: m[1] != null ? num(m[1]) : null, b: m[2] != null ? num(m[2]) : null, y: num(m[3]) });
+  return out;
+}
+/** Settings every plot op shares: c= (Q, S, H resolve through the symbol colours), w=, and the flags dash faint ybreak ghost. */
+function lineOpts(toks: Tok[], L: Props, skipKeys: string[] = []): string[] {
+  const quoted: string[] = [];
+  for (const t of toks) {
+    if (t.k) { const k = ALIAS[t.k] || t.k; if (skipKeys.includes(k)) continue; L[k] = k === "color" ? symCol(t.s) : kvValue(k, t); continue; }
+    if (t.q) { quoted.push(t.s); continue; }
+    if (["dash", "faint", "ybreak", "ghost"].includes(t.s)) { L[t.s] = true; continue; }
+    if (COLORS.has(t.s) || SYMBOL_COLORS[t.s]) L.color = symCol(t.s);
+  }
+  return quoted;
+}
+/** Lower one plot op. Returns the line or mark it makes (and for ptrace a dot), or an error for the writer. */
+function lowerPlotOp(op: string, toks: Tok[], st: PlotSt, plot: string, src: string): { line?: Props; extra?: Props[]; mark?: Props; dot?: Action; err?: string } {
+  const bare = (t?: Tok) => !!t && !t.q && !t.k;
+  const id = bare(toks[1]) ? toks[1].s : "";
+  if (!id || !(op === "pmin" ? /^[A-Za-z_]\w*(,[A-Za-z_]\w*)*$/ : /^[A-Za-z_]\w*$/).test(id)) return { err: `${op} needs a line id after the plot id ("${op} ${plot} tc …").` };
+  const rest = toks.slice(2), kv = (k: string) => rest.find((t) => t.k === k);
+  const fnOf = (fx: string, r: [number, number] | null): PlotFn | string => {
+    try { const c = compile(fx, ["x"]); return { fx, f: (x: number) => c.run({ x }), range: r }; } catch (e) { return e instanceof Error ? e.message : String(e); }
+  };
+  const fromRange = (t?: Tok): [number, number] | null => { const r = t ? rangeOf(t.s) : null; return r ? [r[0] ?? -Infinity, r[1] ?? Infinity] : null; };
+  const sampled = (fn: PlotFn, L: Props) => { const [a, b] = domainOf(st, fn.range), s = sampleFn(fn.f, a, b, st.yr); L.pts = s.pts; L.inside = +s.inside.toFixed(3); L.clip = true; L.fx = fn.fx; if (fn.range) L.range = [fn.range[0], fn.range[1]]; st.fns[id] = fn; };
+  if (op === "pfn" || op === "psum") {
+    const L: Props = { id, pts: [], gen: op, src };
+    const q = lineOpts(rest, L, ["range"]);
+    let fx = "", r = fromRange(kv("range"));
+    if (op === "pfn") { fx = q.shift() || (rest.find((t) => bare(t) && !COLORS.has(t.s) && !SYMBOL_COLORS[t.s] && !["dash", "faint", "ybreak", "ghost"].includes(t.s)) || { s: "" }).s; }
+    else {
+      const sum = rest.find((t) => bare(t) && /[A-Za-z_]/.test(t.s) && !COLORS.has(t.s) && !SYMBOL_COLORS[t.s] && !["dash", "faint", "ybreak", "ghost"].includes(t.s));
+      const body = sum ? sum.s : q.length > 1 ? q.shift() || "" : "";
+      const used: PlotFn[] = [];
+      fx = body.replace(/[A-Za-z_]\w*/g, (w) => { const f = st.fns[w]; if (!f) return w; used.push(f); return "(" + f.fx + ")"; });
+      if (!used.length) return { err: `psum "${id}" names no line of plot "${plot}": write the ids of earlier pfn lines joined by + ("psum ${plot} ${id} oc+hc").` };
+      used.forEach((f) => { if (f.range) r = r ? [Math.max(r[0], f.range[0]), Math.min(r[1], f.range[1])] : [f.range[0], f.range[1]]; });
+    }
+    if (q.length) L.str = q[0];
+    if (!fx) return { err: `${op} "${id}" needs its function in quotes ("pfn ${plot} ${id} \\"12000*4000/x\\"").` };
+    const fn = fnOf(fx, r);
+    if (typeof fn === "string") return { err: `${op} "${id}": ${fn}. Write the function of x with + - * / ^ sqrt ln exp min max if().` };
+    sampled(fn, L);
+    return { line: L };
+  }
+  if (op === "pflat") {
+    const L: Props = { id, gen: op, src, color: "grey", dash: true };
+    const v = rest.find((t) => bare(t) && /^-?[\d,.]+(e[+-]?\d+)?$/i.test(t.s)), q = lineOpts(rest.filter((t) => t !== v), L);
+    if (!v) return { err: `pflat "${id}" needs its value ("pflat ${plot} ${id} 6000000 \\"자재비\\"").` };
+    const y = num(v.s);
+    L.flat = y; L.fx = String(y); L.pts = [[st.xr[0], y], [st.xr[1], y]];
+    if (q.length) L.str = q[0];
+    st.fns[id] = { fx: String(y), f: () => y, range: null };
+    return { line: L };
+  }
+  if (op === "pstep") {
+    const L: Props = { id, gen: op, src };
+    const q = lineOpts(rest, L), spec = q.shift() || "", ps = stepPieces(spec);
+    if (q.length) L.str = q[0];
+    if (!ps.length) return { err: `pstep "${id}" needs its pieces in quotes ("pstep ${plot} ${id} \\"0..4999:3.00 5000..:2.96\\"").` };
+    const pts: number[][] = [], steps: number[][] = [];
+    ps.forEach((p, k) => {
+      const a = p.a ?? st.xr[0], nx = ps[k + 1] ? ps[k + 1].a ?? (p.b != null ? p.b : st.xr[1]) : p.b ?? st.xr[1];
+      pts.push([a, p.y], [nx, p.y]);
+      if (ps[k + 1]) steps.push([nx, p.y, ps[k + 1].y]);
+    });
+    L.pts = pts; L.steps = steps;
+    const breaks = ps.slice(1).map((p) => p.a).filter((x): x is number => x != null);
+    breaks.forEach((b) => { if (!st.breaks.includes(b)) st.breaks.push(b); });
+    // as a function: the closed side of every break is the piece that starts there
+    let fx = String(ps[ps.length - 1].y);
+    for (let k = ps.length - 2; k >= 0; k--) fx = `if(x<${ps[k + 1].a ?? Infinity},${ps[k].y},${fx})`;
+    L.fx = fx;
+    st.fns[id] = { fx, f: (x: number) => { for (let k = ps.length - 1; k >= 0; k--) if (ps[k].a == null || x >= (ps[k].a as number)) return ps[k].y; return ps[0].y; }, range: null };
+    return { line: L };
+  }
+  if (op === "psaw") {
+    const L: Props = { id, gen: op, src };
+    const q = lineOpts(rest, L, ["Q", "D", "P", "n"]), g = (k: string) => { const t = kv(k); return t ? num(t.s) : NaN; };
+    const Q = g("Q"), D = g("D"), P = g("P"), n = Math.max(1, Math.min(12, Math.round(g("n") || 3)));
+    if (!(Q > 0) || !(D > 0)) return { err: `psaw "${id}" needs Q= and D= (the order size and the demand rate): "psaw ${plot} ${id} Q=1000 D=100 n=3".` };
+    if (P === P && !(P > D)) return { err: `psaw "${id}": the production rate P (${P}) must be larger than the demand rate D (${D}).` };
+    const T = Q / D, epq = P === P, peak = epq ? Q * (1 - D / P) : Q, tp = epq ? Q / P : 0, pts: number[][] = [];
+    for (let k = 0; k < n; k++) {
+      const t0 = k * T;
+      if (epq) { if (!k) pts.push([0, 0]); pts.push([t0 + tp, peak], [t0 + T, 0]); }
+      else pts.push([t0, Q], [t0 + T, 0]); // the refill is the vertical from the end of the last tooth
+    }
+    L.pts = pts.map(([x, y]) => [+x.toPrecision(10), +y.toPrecision(10)]);
+    L.saw = { Q, D, P: epq ? P : undefined, peak: +peak.toPrecision(10), T: +T.toPrecision(10), tp: epq ? +tp.toPrecision(10) : undefined };
+    if (q.length) L.str = q[0];
+    st.fns[id] = { fx: "", f: lineFn(L.pts), range: [0, n * T] };
+    const extra: Props[] = [];
+    if (L.ghost) { // the EOQ tooth behind an EPQ one: the same cycle, filled at once
+      const gp: number[][] = [];
+      for (let k = 0; k < n; k++) { const t0 = k * T; gp.push([t0, Q], [t0 + T, 0]); }
+      extra.push({ id: id + "_ghost", gen: "ghost", pts: gp, color: "grey", dash: true, faint: true });
+      delete L.ghost;
+    }
+    return { line: L, extra };
+  }
+  const base = bare(toks[1]) ? st.lines.find((l) => String(l.id) === toks[1].s) : undefined;
+  if (op === "pmin") {
+    const ids = id.split(","), quoted = rest.filter((t) => t.q && !t.k).map((t) => t.s);
+    const more = rest.filter((t) => bare(t) && st.fns[t.s]).map((t) => t.s);
+    const fns = ids.concat(more).map((k) => st.fns[k]).filter(Boolean);
+    if (!fns.length) return { err: `pmin names "${id}", which is no function line of plot "${plot}". Add it with pfn, psum or pstep first.` };
+    const r = argminOf(fns, st.xr, st.breaks);
+    if (!r) return { err: `pmin "${id}": the line has no finite value inside the plot.` };
+    const M: Props = { min: true, line: ids[0], x: +r.x.toPrecision(10), y: +r.y.toPrecision(10), src };
+    if (quoted.length) M.str = quoted[0];
+    for (const t of rest) if (t.k) M[ALIAS[t.k] || t.k] = t.k === "c" || t.k === "color" ? symCol(t.s) : kvValue(t.k, t);
+    return { mark: M };
+  }
+  if (op === "ptan") {
+    const fn = st.fns[id];
+    if (!fn) return { err: `ptan names "${id}", which is no function line of plot "${plot}".` };
+    const xt = kv("x"), x = xt ? num(xt.s) : NaN;
+    if (!isFinite(x)) return { err: `ptan "${id}" needs the point: x=980.` };
+    const span = st.xr[1] - st.xr[0], h = span * 1e-4, y = fn.f(x), k = (fn.f(x + h) - fn.f(x - h)) / (2 * h);
+    if (!isFinite(y) || !isFinite(k)) return { err: `ptan "${id}": the line has no slope at x=${x}.` };
+    const half = span * 0.16, a = Math.max(st.xr[0], x - half), b = Math.min(st.xr[1], x + half);
+    const L: Props = { id: id + "_tan", gen: op, src, pts: [[+a.toPrecision(10), +(y + k * (a - x)).toPrecision(10)], [+b.toPrecision(10), +(y + k * (b - x)).toPrecision(10)]], color: "ink", w: 1, slope: +k.toPrecision(6), tx: x };
+    lineOpts(rest.filter((t) => t.k !== "x"), L);
+    return { line: L };
+  }
+  if (op === "ptrace") {
+    if (!base) return { err: `ptrace names "${id}", which is no line of plot "${plot}".` };
+    const fn = st.fns[id], r = fromRange(kv("x")), [a, b] = r ? [Math.max(st.xr[0], r[0]), Math.min(st.xr[1], r[1])] : fn ? domainOf(st, fn.range) : [st.xr[0], st.xr[1]];
+    const dt = kv("dur"), dur = dt ? Math.max(0.4, Math.min(6, num(dt.s))) : 2.4;
+    const did = (kv("id") && kv("id")!.s) || id + "_tr";
+    const D: Action = { id: did, type: "dot", plot, line: id, px: +a.toPrecision(10), px2: +b.toPrecision(10), trace: dur, guide: false, src };
+    const c = kv("c") || kv("color");
+    if (c) D.color = symCol(c.s);
+    return { dot: D };
+  }
+  if (op === "parea") {
+    if (!base) return { err: `parea names "${id}", which is no line of plot "${plot}".` };
+    const to = kv("to"), r = fromRange(kv("x")), [a, b] = r ? [Math.max(st.xr[0], r[0]), Math.min(st.xr[1], r[1])] : [st.xr[0], st.xr[1]];
+    const src0: number[][] = base.pts || [], pts: number[][] = [[a, lineY(src0, a)]];
+    src0.forEach((p) => { if (p[0] > a && p[0] < b) pts.push([p[0], p[1]]); });
+    pts.push([b, lineY(src0, b)]);
+    const L: Props = { id: id + "_area", gen: op, src, pts, fill: to ? num(to.s) : Math.max(st.yr[0], 0), color: base.color || "pale" };
+    lineOpts(rest.filter((t) => t.k !== "to" && t.k !== "x"), L);
+    return { line: L };
+  }
+  return { err: `unknown plot op ${op}` };
+}
+
+// ---------- the study section (v2, design-final §3.2): QUIZ / PROB / PSTEP / PICK / PVAR / EXPLAIN / MIS after "=== STUDY" ----------
+const QKEY = /^(kind|ans|tol|unit|unitKind|wrong|ref|item|why|rubric|exam)\s*=\s*([\s\S]*)$/;
+const unq = (s: string) => s.trim().replace(/^["“]|["”]$/g, "");
+const KINDS = new Set(["mcq", "num", "order", "recall", "sign"]);
+const UNIT_KINDS = new Set(["time", "count", "money", "pct", "fraction"]);
+/** One study QUIZ line (without the word QUIZ): "| kind=num | 질문 | ans=… | tol=1 | unit=개 | wrong=876:M-no2 | ref=p.17 | why=…".
+ *  A leading short number ("3 |") is allowed and dropped. mcq: the first choice is right; "@M-id" after a choice names its misconception. */
+export function studyQuiz(rest0: string): Quiz | null {
+  const parts = String(rest0).replace(/([^|\s])\s+(why\s*=)/i, "$1 | $2").split("|").map((x) => x.trim()).filter((x) => x !== "");
+  if (parts.length && /^\d+\s*(?:편)?$/.test(parts[0])) parts.shift();
+  const kv: Record<string, string> = dict(), body: string[] = [];
+  for (const p of parts) { const m = QKEY.exec(p); if (m) kv[m[1]] = unq(m[2]); else body.push(unq(p)); }
+  const kind = (KINDS.has(kv.kind) ? kv.kind : "mcq") as NonNullable<Quiz["kind"]>, q = body.shift() || "";
+  if (!q) return null;
+  const quiz: Quiz = { q, choices: [], answer: 0, kind };
+  if (kv.why) quiz.why = kv.why;
+  if (kv.ref) quiz.ref = kv.ref;
+  if (kv.item) quiz.item = kv.item;
+  if (kv.exam && /^(1|true|yes)$/i.test(kv.exam)) quiz.exam = true;
+  if (kind === "mcq" || kind === "sign") {
+    const ch = body.map((c) => { const m = /^(.*?)\s*@(M[-\w]*)\s*$/.exec(c); return m ? { s: unq(m[1]), mis: m[2] } : { s: c, mis: null as string | null }; });
+    if (ch.length < 2 || ch.length > 5) return null;
+    const right = ch[0], others = ch.slice(1), slot = Math.min(answerSlot(q, ch.length), others.length), ordered = others.slice();
+    ordered.splice(slot, 0, right);
+    quiz.choices = ordered.map((c) => c.s); quiz.answer = slot;
+    if (ordered.some((c) => c.mis)) quiz.mis = ordered.map((c) => c.mis);
+  } else if (kind === "order") {
+    if (body.length < 2) return null;
+    quiz.choices = body; quiz.answer = 0;
+  } else if (kind === "num") {
+    if (!kv.ans) return null;
+    quiz.ans = kv.ans;
+    if (kv.tol != null && isFinite(num(kv.tol))) quiz.tol = Math.abs(num(kv.tol));
+    if (kv.unit) quiz.unit = kv.unit;
+    if (kv.unitKind && UNIT_KINDS.has(kv.unitKind)) quiz.unitKind = kv.unitKind as Quiz["unitKind"];
+    if (kv.wrong) quiz.wrong = kv.wrong.split(/[,;]\s*(?=[^:]+:)/).map((w) => { const k = w.lastIndexOf(":"); const v = tryEval(w.slice(0, k).replace(/,/g, "")); return k > 0 && v != null ? { v, mis: w.slice(k + 1).trim() } : null; }).filter((w): w is { v: number; mis: string } => !!w);
+  } else if (kind === "recall") {
+    const rb = (kv.rubric || "").split(/\s*[;；]\s*/).filter(Boolean);
+    if (!rb.length) return null;
+    quiz.rubric = rb;
+  }
+  return quiz;
+}
+/** Quizzes of a study section ("QUIZ | …" lines). */
+export function studyQuizLines(text: string): Quiz[] {
+  const out: Quiz[] = [];
+  for (const line of String(text || "").split("\n")) { const m = /^\s*QUIZ\b\s*(.*)$/.exec(line); if (!m) continue; const q = studyQuiz(m[1]); if (q) out.push(q); }
+  return out;
+}
+const VARS_PART = /^\s*[A-Za-z_]\w*\s*=\s*-?[\d.,]+(?:e[+-]?\d+)?\s*(?:;\s*[A-Za-z_]\w*\s*=\s*-?[\d.,]+(?:e[+-]?\d+)?\s*)*;?\s*$/i;
+const bindings = (s: string): Record<string, number> => { const out: Record<string, number> = dict(); s.split(";").forEach((b) => { const k = b.indexOf("="); if (k > 0) { const v = num(b.slice(k + 1)); if (isFinite(v)) out[b.slice(0, k).trim()] = v; } }); return out; };
+/** Exam problems of a study section: PROB, PSTEP, PICK and PVAR lines, for short k. */
+export function probLines(text: string, k = 0): Problem[] {
+  const out: Problem[] = [], byId = new Map<string, Problem>();
+  const kvs = (parts: string[]) => { const kv: Record<string, string> = dict(), rest: string[] = []; parts.forEach((p) => { const m = /^(why|mis|unit|tol|ref)\s*=\s*([\s\S]*)$/.exec(p.trim()); if (m) kv[m[1]] = unq(m[2]); else if (p.trim()) rest.push(unq(p)); }); return { kv, rest }; };
+  for (const raw of String(text || "").split("\n")) {
+    const line = raw.trim();
+    let m: RegExpExecArray | null;
+    if ((m = /^PROB\s+([A-Za-z]\w*)\s*\|(.*)$/.exec(line))) {
+      const parts = m[2].split("|"), { kv, rest } = kvs(parts), vp = rest.findIndex((p) => VARS_PART.test(p));
+      const vars = vp >= 0 ? bindings(rest.splice(vp, 1)[0]) : dict<number>();
+      const p: Problem = { id: m[1], k, text: rest[0] || "", vars, steps: [], variants: [] };
+      if (kv.ref) p.ref = kv.ref;
+      out.push(p); byId.set(p.id, p);
+    } else if ((m = /^PSTEP\s+([A-Za-z]\w*)\s+([A-Za-z_]\w*)\s*=\s*([^|]*)(?:\|(.*))?$/.exec(line))) {
+      const p = byId.get(m[1]);
+      if (!p) continue;
+      const { kv } = kvs((m[4] || "").split("|")), s: ProbStep = { kind: "num", label: m[2], expr: m[3].trim() };
+      if (kv.unit) s.unit = kv.unit;
+      if (kv.tol != null && isFinite(num(kv.tol))) s.tol = Math.abs(num(kv.tol));
+      if (kv.why) s.why = kv.why;
+      if (kv.mis) s.mis = kv.mis;
+      p.steps.push(s);
+    } else if ((m = /^PICK\s+([A-Za-z]\w*)\s+([A-Za-z_]\w*)\s*=\s*([^|]*)\|(.*)$/.exec(line))) {
+      const p = byId.get(m[1]);
+      if (!p) continue;
+      const { kv, rest } = kvs(m[4].split("|")), s: ProbStep = { kind: "pick", label: m[2], options: rest, answerExpr: m[3].trim() };
+      if (kv.why) s.why = kv.why;
+      if (kv.mis) s.mis = kv.mis;
+      p.steps.push(s);
+    } else if ((m = /^PVAR\s+([A-Za-z]\w*)\s+(.*)$/.exec(line))) {
+      const p = byId.get(m[1]);
+      if (p) { const b = bindings(m[2]); if (Object.keys(b).length) p.variants.push(b); }
+    }
+  }
+  return out;
+}
+/** The "쉽게 풀어보기" sheet of a study section (EXPLAIN key=value lines); undefined when there is none. */
+export function explainLines(text: string): Explain | undefined {
+  let ex: Explain | undefined;
+  const get = () => ex || (ex = { core: "", legend: [], derive: [], why: [], traps: [] });
+  for (const raw of String(text || "").split("\n")) {
+    const m = /^\s*EXPLAIN\s+([a-zA-Z]+)\s*=\s*(.*)$/.exec(raw);
+    if (!m) continue;
+    const key = m[1].toLowerCase(), v = unq(m[2]), e = get();
+    if (key === "core") e.core = v;
+    else if (key === "legend") e.legend = e.legend.concat(v.split(/\s*;\s*/).filter(Boolean).map((g) => { const k = g.indexOf(":"), name = k < 0 ? "" : g.slice(k + 1).trim(), u = /^(.*?)\s*\[([^\]]*)\]\s*$/.exec(name); return { sym: (k < 0 ? g : g.slice(0, k)).trim(), name: u ? u[1] : name, ...(u ? { unit: u[2] } : {}) }; }));
+    else if (key === "derive") e.derive.push(v);
+    else if (key === "table") { const rows = v.split(/\s*;;\s*/).map((r) => r.split("|").map((c) => c.trim())).filter((r) => r.length > 1); if (rows.length) e.table = { head: rows[0], rows: rows.slice(1) }; }
+    else if (key === "example") e.example = v;
+    else if (key === "why") e.why.push(v);
+    else if (key === "trap") e.traps.push(v);
+    else if (key === "whatif") e.whatIf = v.split(/\s*;\s*/).map((g) => { const a = g.indexOf(":"), b = g.lastIndexOf(":"), r = rangeOf(g.slice(b + 1)); return a > 0 && b > a && r && r[0] != null && r[1] != null ? { sym: g.slice(0, a).trim(), expr: g.slice(a + 1, b).trim(), range: [r[0], r[1]] as [number, number] } : null; }).filter((x): x is { sym: string; expr: string; range: [number, number] } => !!x);
+  }
+  return ex;
+}
+/** Misconceptions: "MIS M-half | p.4 | 주기재고는 Q다 | 왜 틀렸나 | 바른 생각 | counter=…". */
+export function misLines(text: string): Mis[] {
+  const out: Mis[] = [];
+  for (const raw of String(text || "").split("\n")) {
+    const m = /^\s*MIS\s+(M[-\w]*)\s*\|(.*)$/.exec(raw);
+    if (!m) continue;
+    const parts = m[2].split("|").map((x) => unq(x)).filter(Boolean), kv: Record<string, string> = dict(), body: string[] = [];
+    parts.forEach((p) => { const q = /^(counter|ref)\s*=\s*(.*)$/.exec(p); if (q) kv[q[1]] = q[2]; else body.push(p); });
+    if (body.length && /^p\.\s*\d/.test(body[0])) kv.ref = kv.ref || body.shift()!;
+    if (body.length < 3) continue;
+    const x: Mis = { id: m[1], text: body[0], whyWrong: body[1], fix: body[2] };
+    if (kv.ref) x.ref = kv.ref;
+    if (kv.counter) x.counter = kv.counter;
+    out.push(x);
+  }
+  return out;
+}
+/** Split a writer's answer at "=== STUDY": the scenes, then the study section. */
+export function splitStudy(text: string): { scenes: string; study: string } {
+  const s = String(text || ""), m = /^[ \t]*===\s*STUDY\b.*$/m.exec(s);
+  return m ? { scenes: s.slice(0, m.index), study: s.slice(m.index + m[0].length).replace(/^\n/, "") } : { scenes: s, study: "" };
+}
+/** Everything of a study section, for short k. */
+export function parseStudy(text: string, k = 0): { quiz: Quiz[]; probs: Problem[]; explain?: Explain; mis: Mis[] } {
+  return { quiz: studyQuizLines(text), probs: probLines(text, k), explain: explainLines(text), mis: misLines(text) };
+}
+
+// ---------- BASE: one figure the shorts of a series share (design-final §1.3a) ----------
+export interface BaseFig { id: string; xr: [number, number]; yr: [number, number]; xl?: string; yl?: string; fns: { id: string; fx: string; sum?: boolean }[] }
+/** "BASE b1 plot xr=0..2500 yr=0..250000 xl="…" yl="…" fns=oc:"48e6/x";hc:"50*x";tc:oc+hc" */
+export function parseBase(line: string): BaseFig | null {
+  const m = /^\s*BASE\s+([A-Za-z_]\w*)\s+plot\b(.*)$/.exec(String(line || ""));
+  if (!m) return null;
+  const rest = m[2], r = (k: string) => { const q = new RegExp("\\b" + k + "\\s*=\\s*(-?[\\d.,e+]+)\\s*\\.\\.\\s*(-?[\\d.,e+]+)").exec(rest); return q ? ([num(q[1]), num(q[2])] as [number, number]) : null; };
+  const txt = (k: string) => { const q = new RegExp("\\b" + k + "\\s*=\\s*(?:\"([^\"]*)\"|“([^”]*)”|(\\S+))").exec(rest); return q ? q[1] ?? q[2] ?? q[3] : undefined; };
+  const xr = r("xr"), yr = r("yr"), f = /\bfns\s*=\s*(.*)$/.exec(rest);
+  if (!xr || !yr) return null;
+  const fns = (f ? f[1] : "").split(";").map((g) => { const k = g.indexOf(":"); if (k <= 0) return null; const id = g.slice(0, k).trim(), body = g.slice(k + 1).trim(); const q = /^["“](.*)["”]$/.exec(body); return /^[A-Za-z_]\w*$/.test(id) && body ? { id, fx: q ? q[1] : body, sum: !q } : null; }).filter((x): x is { id: string; fx: string; sum: boolean } => !!x);
+  return { id: m[1], xr, yr, xl: txt("xl"), yl: txt("yl"), fns };
+}
+/** The colour a BASE line takes from its id: ordering orange, holding blue, total ink, material grey (the series' fixed symbol colours). */
+const baseColor = (id: string) => (/^(o|s)/i.test(id) ? "S" : /^h/i.test(id) ? "H" : /^t/i.test(id) ? "ink" : /^m/i.test(id) ? "grey" : "Q");
+/** The script lines a BASE stands for: the plot and its lines, ready to be prepended to a writer's brief. */
+export function lowerBase(line: string): string[] {
+  const b = parseBase(line);
+  if (!b) return [];
+  const out = [`plot ${b.id} xr=${b.xr[0]}..${b.xr[1]} yr=${b.yr[0]}..${b.yr[1]}${b.xl ? ` xl="${b.xl}"` : ""}${b.yl ? ` yl="${b.yl}"` : ""} textbook`];
+  b.fns.forEach((f) => out.push(f.sum ? `psum ${b.id} ${f.id} ${f.fx} c=${baseColor(f.id)}${/^t/i.test(f.id) ? " w=3" : ""}` : `pfn ${b.id} ${f.id} "${f.fx}" c=${baseColor(f.id)}`));
+  return out;
+}
+/** Lint "base": a short with base= keeps the BASE ids, xr, yr and colours; a zoom must say so (set … note="확대"). */
+export function lintBase(script: Script, line: string): Issue[] {
+  const b = parseBase(line), out: Issue[] = [];
+  if (!b) return out;
+  const want = parseScript(lowerBase(line).map((l, k) => (k === 0 ? "#1 | base\n" : "") + l).join("\n")).script, wantLines = new Map<string, Props>();
+  (want.beats[0].do || []).forEach((a) => (Array.isArray(a.lines) ? a.lines : []).forEach((L: Props) => wantLines.set(String(L.id), L)));
+  let added = false;
+  const have = new Map<string, Props>();
+  (script.beats || []).forEach((bt, i) => (bt.do || []).forEach((a) => {
+    if (!a || String(a.id) !== b.id) return;
+    const n = i + 1;
+    if (a.type === "plot") {
+      added = true;
+      if (JSON.stringify(a.xr) !== JSON.stringify(b.xr) || JSON.stringify(a.yr) !== JSON.stringify(b.yr)) out.push({ level: "error", beat: n, code: "base", msg: `plot "${b.id}" is the series' BASE figure: keep xr=${b.xr.join("..")} yr=${b.yr.join("..")} (zoom later with set ${b.id} xr=… yr=… note="확대").` });
+    } else if (a.op === "set" && (a.xr != null || a.yr != null) && a.note !== "확대") out.push({ level: "error", beat: n, code: "base", msg: `set ${b.id} changes the axes of the BASE figure without the zoom mark: add note="확대".` });
+    (Array.isArray(a.lines) ? a.lines : []).forEach((L: Props) => have.set(String(L.id), L));
+  }));
+  if (!added) { out.push({ level: "error", beat: 0, code: "base", msg: `This short continues the BASE figure "${b.id}" but never adds "plot ${b.id}". Start from the BASE lines given in the brief.` }); return out; }
+  wantLines.forEach((L, id) => {
+    const h = have.get(id);
+    if (!h) return; // a scene may show part of the figure
+    if (L.fx != null && h.fx != null && String(L.fx).replace(/\s/g, "") !== String(h.fx).replace(/\s/g, "")) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure must keep its function "${L.fx}".` });
+    if ((L.color || "") !== (h.color || "")) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure keeps its colour c=${L.color}.` });
+  });
+  return out;
+}
+
 export function parseScript(text: string, ctx: Ctx = {}): Parsed {
   const issues: Issue[] = [], script: Script = { beats: [] }, plan: Plan = {}, labels: string[] = [], dels: string[] = [], has: Record<string, boolean> = dict();
   const err = (beat: number, msg: string) => issues.push({ level: "error", beat, code: "syntax", msg });
   const steps: Record<number, Props> = {}, quiz: Quiz[] = [];
-  const plots: Record<string, { lines: Props[]; marks: Props[] }> = dict();
+  const plots: Record<string, PlotSt> = dict(), eqIds = new Set<string>();
   const units: Record<string, UnitOf> = dict(ctx.units); // the unit each object's number carries, so a term that flies out of it keeps it
   const grid: Record<string, [number, number]> = dict(ctx.grid);
   const unseated: string[] = [], seenIds = new Set<string>(), live = new Map<string, number>(); // live: the row of each placed thing now on screen
@@ -439,7 +860,7 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
   let reachT: Reach | null = null; // circleReach, made when a thing under TIME needs a seat
   const reach = reachOf(String(text || "")), life = lifeOf(String(text || "")), barV = barValues(String(text || "")), barPx = barUnit(Object.keys(barV).map((k) => barV[k]));
   let beat: Beat | null = null, n = 0;
-  const raw = String(text || "").replace(/\r/g, "").split("\n");
+  const parts = splitStudy(String(text || "").replace(/\r/g, "")), raw = parts.scenes.split("\n");
   const warnH = (msg: string, code = "syntax") => issues.push({ level: "warn", beat: 0, code, msg });
   const errT = (msg: string) => issues.push({ level: "error", beat: 0, code: "time", msg });
   const cut = (rest: string) => rest.split("|").map((x) => x.trim().replace(/^["“]|["”]$/g, "")).filter(Boolean);
@@ -467,6 +888,7 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
         if ((m = /^s(?:tep)?=?(\d+)$/i.exec(w))) beat.step = +m[1];
         else if (/^hard!?$/i.test(w)) beat.hard = true;
         else if ((m = /^dur=(\d+(?:\.\d+)?)$/i.exec(w))) beat.dur = +m[1];
+        else if ((m = /^ref=(\S+)$/i.exec(w))) beat.ref = m[1];
       }
       if (say) beat.say = say.replace(/^["“]|["”]$/g, "");
       script.beats.push(beat);
@@ -479,7 +901,7 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
     if (beat && sp > 0 && !TYPES.has(word) && !OPS.has(word) && (ICONS[word] || ICON_ALIAS[word]) && /^[A-Za-z_]\w*(\s|$)/.test(rest)) { const k = rest.search(/\s/); rest = (k < 0 ? rest : rest.slice(0, k)) + " " + word + (k < 0 ? "" : rest.slice(k)); word = "icon"; }
     const W = word.toUpperCase().replace(/:$/, "");
     // ----- header and footer lines
-    if (!beat || ["END", "QUIZ", "TITLE", "GOAL", "ROUTE", "PICTURE", "GRID", "NEEDS", "GIVEN", "STEP", "TERM", "TRAP", "PART", "VIEWER", "HOOK", "CARD", "TIME", "VALUE"].includes(W) && word === word.toUpperCase()) {
+    if (!beat || ["END", "QUIZ", "TITLE", "GOAL", "ROUTE", "PICTURE", "GRID", "NEEDS", "GIVEN", "STEP", "TERM", "TRAP", "PART", "VIEWER", "HOOK", "CARD", "TIME", "VALUE", "OPEN"].includes(W) && word === word.toUpperCase()) {
       if (W === "TITLE") { script.title = rest; has.title = true; continue; }
       if (W === "VIEWER") { plan.viewer = rest; continue; }
       if (W === "GOAL") { plan.goal = rest; has.goal = true; continue; }
@@ -516,6 +938,15 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
         continue;
       }
       if (W === "TRAP") { plan.trap = rest; has.trap = true; continue; }
+      if (W === "OPEN") { // v2: the short opens from source page p, zooming to the crop of item and landing on object to
+        const o: Props = dict();
+        tokens(rest).forEach((t) => { if (t.k) o[t.k] = t.s; else if (!t.q && /^p?\.?\d+$/.test(t.s) && o.p == null) o.p = t.s; });
+        const p = parseInt(String(o.p ?? "").replace(/^p\.?/, ""), 10);
+        if (p > 0) { script.open = { p }; if (o.item) script.open.item = String(o.item); if (o.to) script.open.to = String(o.to); const bx = String(o.box || "").split(",").map(Number); if (bx.length === 4 && bx.every((v) => isFinite(v))) script.open.box = bx; }
+        else warnH(`OPEN needs the page: "OPEN p=16 to=c1".`, "open");
+        has.open = true;
+        continue;
+      }
       if (W === "PART") {
         const m = /^(\d+)\s*\/\s*(\d+)\s*(.*)$/.exec(rest);
         if (m) plan.part = { n: +m[1], of: +m[2], next: m[3].replace(/^[|\s]*(next\s*[=:])?\s*/i, "").replace(/^["“]|["”]$/g, "") };
@@ -549,6 +980,21 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
       acts.push(a);
       continue;
     }
+    if (PLOT_OPS.has(op)) {
+      const plot = toks[0] && bare(toks[0]) ? toks[0].s : "", st = plots[plot];
+      if (!st) { err(n, `Line ${ln + 1}: ${op} names plot "${plot}" which was not added.`); continue; }
+      const at = toks.find((t) => t.k === "at"), r = lowerPlotOp(op, toks.filter((t) => t.k !== "at"), st, plot, line);
+      if (r.err) { err(n, `Line ${ln + 1}: ${r.err}`); continue; }
+      const when = at ? { at: parseFloat(at.s) } : {};
+      if (r.line) {
+        [r.line].concat(r.extra || []).forEach((L) => { const k = st.lines.findIndex((x) => x.id === L.id); if (k >= 0) st.lines[k] = L; else st.lines.push(L); });
+        acts.push(Object.assign({ op: "set", id: plot, lines: st.lines.map((x) => Object.assign({}, x)), src: line }, when));
+      } else if (r.mark) {
+        st.marks.push(r.mark);
+        acts.push(Object.assign({ op: "set", id: plot, marks: st.marks.map((x) => Object.assign({}, x)), src: line }, when));
+      } else if (r.dot) acts.push(Object.assign(r.dot, when));
+      continue;
+    }
     if (op === "pline" || op === "pmark") {
       const plot = toks[0] && bare(toks[0]) ? toks[0].s : "", st = plots[plot];
       if (!st) { err(n, `Line ${ln + 1}: ${op} names plot "${plot}" which was not added.`); continue; }
@@ -558,12 +1004,12 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
         for (const t of toks.slice(2)) { const m = POS.exec(t.s); if (t.k) L[ALIAS[t.k] || t.k] = kvValue(ALIAS[t.k] || t.k, t); else if (t.q) L.str = t.s; else if (m) L.pts.push([+m[1], +m[2]]); else if (COLORS.has(t.s)) L.color = t.s; else if (t.s === "dash") L.dash = true; }
         const k = st.lines.findIndex((x) => x.id === L.id);
         if (k >= 0) st.lines[k] = L; else st.lines.push(L);
-        acts.push(Object.assign({ op: "set", id: plot, lines: st.lines.map((x) => Object.assign({}, x)) }, at ? { at: parseFloat(at.s) } : {}));
+        acts.push(Object.assign({ op: "set", id: plot, lines: st.lines.map((x) => Object.assign({}, x)), src: line }, at ? { at: parseFloat(at.s) } : {}));
       } else {
         const M: Props = {};
-        for (const t of toks.slice(1)) { if (t.k) M[t.k] = kvValue(t.k, t); else if (t.q) M.str = t.s; else if (NUM.test(t.s) && M.x == null) M.x = parseFloat(t.s); else M.str = M.str ? M.str + " " + t.s : t.s; }
+        for (const t of toks.slice(1)) { if (t.k) M[t.k] = t.k === "c" || t.k === "color" ? symCol(t.s) : kvValue(t.k, t); else if (t.q) M.str = t.s; else if (NUM.test(t.s) && M.x == null) M.x = parseFloat(t.s); else if (t.s === "dash" || t.s === "wall") M[t.s] = true; else M.str = M.str ? M.str + " " + t.s : t.s; }
         st.marks.push(M);
-        acts.push(Object.assign({ op: "set", id: plot, marks: st.marks.map((x) => Object.assign({}, x)) }, at ? { at: parseFloat(at.s) } : {}));
+        acts.push(Object.assign({ op: "set", id: plot, marks: st.marks.map((x) => Object.assign({}, x)), src: line }, at ? { at: parseFloat(at.s) } : {}));
       }
       continue;
     }
@@ -616,8 +1062,9 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
     const digits = type === "bar" || (isSet && barV[id] != null) ? toks.filter((t) => !t.k && !t.q && /\d/.test(t.s) && !slotXY(t.s)) : [];
     const amount = digits.length === 1 && /^\d{1,3},\d{3}$/.test(digits[0].s) ? digits[0] : null;
     for (const t of toks) {
-      if (t.k) { const k = ALIAS[t.k] || t.k; a[k] = kvValue(k, t); continue; }
+      if (t.k) { const k = ALIAS[t.k] || t.k; a[k] = k === "hi" && (type === "eq" || eqIds.has(id)) ? t.s : k === "color" && (type === "eq" || eqIds.has(id)) ? symCol(t.s) : kvValue(k, t); continue; }
       if (t.q) { strs.push(t.s); continue; }
+      if (type === "page" && a.p == null && /^p?\.?\d+$/.test(t.s)) { a.p = parseInt(t.s.replace(/^p\.?/, ""), 10); continue; }
       const s = t.s, m = groupedNum(s) || t === amount ? null : POS.exec(s);
       if (m && !gotPos) { a.x = +m[1]; a.y = +m[2]; gotPos = true; continue; }
       const sl = gotPos ? null : slotXY(s);
@@ -631,6 +1078,7 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
       if (SIDES.has(s) && (type === "note" || type === "brace" || isSet)) { a.side = s; continue; }
       if (TONES.has(s)) { a.tone = s; continue; }
       if (s === "dash" || s === "both" || s === "hard") { a[s] = true; continue; }
+      if ((s === "textbook" && (type === "plot" || isSet)) || (s === "flat" && (type === "bar" || isSet)) || (s === "crop" && (type === "page" || isSet))) { a[s] = true; continue; }
       if (type === "icon" && a.name == null && ASCII.test(s)) { const nm = s.toLowerCase(); a.name = ICON_ALIAS[nm] || nm; continue; }
       if ((isSet || ["node", "box", "num", "bar", "text"].includes(type)) && a.value == null && setValue(a, s)) continue;
       loose.push(s);
@@ -643,7 +1091,9 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
       else if (type === "icon" || type === "num") a.cap = a.cap ?? strs[0];
       else { a.str = strs[0]; if (strs[1] != null) a[type === "box" ? "sub" : "cap"] = strs[1]; }
     }
-    if (type === "plot") plots[id] = { lines: [], marks: [] };
+    if (type === "plot") plots[id] = { lines: [], marks: [], xr: pair(a.xr, [0, 1]), yr: pair(a.yr, [0, 1]), fns: dict(), breaks: [] };
+    else if (isSet && plots[id]) { if (a.xr) plots[id].xr = pair(a.xr, plots[id].xr); if (a.yr) plots[id].yr = pair(a.yr, plots[id].yr); }
+    if (type === "eq") eqIds.add(id);
     if ((timeOn || ctx.time) && (type === "arrow" || type === "line") && a.from != null) a.across = true; // see lineEnds
     // four stages leave 250 px between columns: a big circle (r=96, copied from the examples) leaves no room for the label of the arrow between two
     if ((timeOn || ctx.time) && (stages || []).length >= 4 && Number(a.r) > 80 && (type === "node" || (isSet && units[id] && !barV[id]))) a.r = 80;
@@ -744,7 +1194,7 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
     // a seat from the GRID line, when the line itself gives no place
     if (!isSet && !gotPos && grid[id] && !["arrow", "line", "brace", "note", "sign", "dot"].includes(type)) { a.x = grid[id][0]; a.y = grid[id][1]; gotPos = true; a._seat = true; }
     // tall things hang down from their row instead of straddling it
-    if (!isSet && gotPos && typeof a.y === "number" && ["node", "box", "icon", "num", "bar", "text", "table", "plot", "scale", "dots"].includes(type)) { seenIds.add(id); live.set(id, a.y as number); }
+    if (!isSet && gotPos && typeof a.y === "number" && PLACED_T.includes(type)) { seenIds.add(id); live.set(id, a.y as number); }
     const hung = !isSet && gotPos && (a._seat || ROWS.includes(a.y as number)) ? hangOf(type, a) : null;
     if (hung != null) a.y = (a.y as number) - 80 + hung;
     // the row line it stands on; a tall thing given as a position (a script written back by toText) was hung from its row, so the line is found again
@@ -757,6 +1207,17 @@ export function parseScript(text: string, ctx: Ctx = {}): Parsed {
   const ks = Object.keys(steps).map(Number).sort((x, y) => x - y);
   if (ks.length) plan.steps = ks.map((k) => steps[k]);
   if (Object.keys(plan).length) script.plan = plan;
+  if (parts.study) { // v2: the study section after "=== STUDY"
+    const st = parseStudy(parts.study);
+    quiz.push(...st.quiz);
+    if (st.probs.length) script.probs = st.probs;
+    if (st.explain) script.explain = st.explain;
+    if (st.mis.length) script.mis = st.mis;
+    has.study = true;
+    parts.study.split("\n").forEach((l, k) => { const w = (/^\s*([A-Z]+)\b/.exec(l) || [])[1]; if (l.trim() && !["QUIZ", "PROB", "PSTEP", "PICK", "PVAR", "EXPLAIN", "MIS"].includes(w || "")) issues.push({ level: "warn", beat: 0, code: "study", msg: `Study line ${k + 1} was not read ("${l.trim().slice(0, 40)}"): the study section holds QUIZ, PROB, PSTEP, PICK, PVAR, EXPLAIN and MIS lines.` }); });
+    const qn = (parts.study.match(/^\s*QUIZ\b/gm) || []).length;
+    if (qn > st.quiz.length) issues.push({ level: "error", beat: 0, code: "study", msg: `${qn - st.quiz.length} QUIZ line(s) of the study section could not be read: mcq needs a question and 2–5 choices, num needs ans=, recall needs rubric=.` });
+  }
   if (quiz.length) script.quiz = quiz;
   if (script.beats.length && !script.takeaway && !has.end) { const last = script.beats[script.beats.length - 1]; if (last.say) script.takeaway = last.say.replace(/\*/g, ""); }
   return { script, issues, labels, dels, has, grid, units };
@@ -768,6 +1229,7 @@ const KEYORDER = ["w", "h", "r", "size", "scale", "frac", "dec", "tone", "side",
 function valTok(p: Props): string | null { return p.value == null ? null : (p.pre || "") + String(p.value) + (p.suf || ""); }
 function actLine(a: Action): string[] {
   const op = a.op || (a.type ? "add" : "set");
+  if (typeof a.src === "string" && a.src) return [a.src]; // a plot op is written back as it was written: the parser lowers it again
   if (op === "del" || op === "pulse") return [`${op} ${a.id}${a.at != null ? " at=" + a.at : ""}`];
   if (op === "clear") { const k = Array.isArray(a.keep) ? a.keep.filter((x: unknown) => x !== "_axis") : []; return [k.length ? `keep ${k.join(" ")}` : "clear"]; } // the TIME line brings the axis back
   if (op === "send") return [`send ${a.from}>${a.to}${a.icon ? " " + a.icon : ""}${a.str != null ? " " + qt(a.str) : ""}${a.color ? " c=" + a.color : ""}${a.at != null ? " at=" + a.at : ""}`];
@@ -809,9 +1271,9 @@ function actLine(a: Action): string[] {
     else if (k === "xt" || k === "yt" || k === "keep") out.push(`${k}=${v.join(",")}`);
     else if (k === "cols") out.push(`cols=${qt(v.join("|"))}`);
     else if (k === "rows") out.push(`rows=${qt(v.map((r: unknown[]) => r.join("|")).join(" / "))}`);
-    else if (k === "hi") out.push(`hi=${qt(v.map((r: number[]) => r.join(",")).join(" "))}`);
+    else if (k === "hi") out.push(Array.isArray(v) ? `hi=${qt(v.map((r: number[]) => r.join(",")).join(" "))}` : `hi=${qt(v)}`);
     else if (typeof v === "number" || typeof v === "boolean") out.push(`${k}=${v}`);
-    else if (typeof v === "string") out.push(/^[\x21-\x7e]+$/.test(v) && !/[="]/.test(v) ? `${k}=${v}` : `${k}=${qt(v)}`);
+    else if (typeof v === "string") out.push(/^[\x21-\x7e]+$/.test(v) && !/[="]/.test(v) && k !== "step" ? `${k}=${v}` : `${k}=${qt(v)}`); // an eq step stays text: "979.8" is what is shown
   }
   return [out.join(" "), ...lines];
 }
@@ -825,6 +1287,7 @@ export function toText(script: Script, opt: { plan?: boolean } = {}): string {
   if (opt.plan === false && script.time && p.grid) L.push("GRID " + p.grid); // a TIME picture is read from its GRID
   if (script.time && script.time.length) L.push("TIME " + script.time.join(" | "));
   if (script.time && script.vname) L.push("VALUE " + script.vname);
+  if (script.open) L.push(`OPEN p=${script.open.p}${script.open.item ? " item=" + script.open.item : ""}${script.open.to ? " to=" + script.open.to : ""}${Array.isArray(script.open.box) ? " box=" + script.open.box.join(",") : ""}`);
   if (opt.plan !== false) {
     if (p.goal) L.push("GOAL " + p.goal);
     if (p.route) L.push("ROUTE " + p.route);
@@ -838,15 +1301,53 @@ export function toText(script: Script, opt: { plan?: boolean } = {}): string {
     if (p.part && (p.part.of || 1) > 1) L.push(`PART ${p.part.n}/${p.part.of}${p.part.next ? " next=" + p.part.next : ""}`);
   }
   (script.beats || []).forEach((b, i) => {
-    L.push(`#${i + 1}${b.step != null ? " s" + b.step : ""}${b.hard ? " hard" : ""}${b.say ? " | " + b.say : ""}`);
+    L.push(`#${i + 1}${b.step != null ? " s" + b.step : ""}${b.hard ? " hard" : ""}${b.ref ? " ref=" + b.ref : ""}${b.say ? " | " + b.say : ""}`);
     (b.do || []).forEach((a) => { if (!(a && a.type === "axis" && a.auto)) L.push(...actLine(a)); }); // the parser adds the axis again from TIME
     if (b.cam) L.push(`cam ${b.cam.x ?? 540},${b.cam.y ?? 960}${b.cam.zoom != null ? " zoom=" + b.cam.zoom : ""}`);
     if (b.focus && b.focus.length) L.push("focus " + b.focus.join(" "));
     if (b.ask) L.push("ask " + choiceText(b.ask));
   });
   if (script.takeaway) L.push("END " + script.takeaway);
-  (script.quiz || []).forEach((q) => L.push("QUIZ " + choiceText(q)));
+  const v2q = (q: Quiz) => q.kind != null || q.ref != null || q.mis != null || q.item != null;
+  (script.quiz || []).forEach((q) => { if (!v2q(q)) L.push("QUIZ " + choiceText(q)); });
+  const study = studyText(script);
+  if (study.length) L.push("=== STUDY", ...study);
   return L.join("\n");
+}
+/** The study section of a script written back as notation (v2 quizzes, problems, the explain sheet, misconceptions). */
+export function studyText(script: Script): string[] {
+  const L: string[] = [], tail = (q: Quiz) => [q.ref ? "ref=" + q.ref : "", q.item ? "item=" + q.item : "", q.exam ? "exam=1" : "", q.why ? "why=" + q.why : ""].filter(Boolean);
+  (script.quiz || []).forEach((q) => {
+    if (!(q.kind != null || q.ref != null || q.mis != null || q.item != null)) return;
+    const kind = q.kind || "mcq", head = ["QUIZ", `kind=${kind}`, q.q];
+    if (kind === "mcq" || kind === "sign") { const ord = [q.answer, ...q.choices.map((_, k) => k).filter((k) => k !== q.answer)]; head.push(...ord.map((k) => q.choices[k] + (q.mis && q.mis[k] ? " @" + q.mis[k] : ""))); }
+    else if (kind === "order") head.push(...q.choices);
+    else if (kind === "num") head.push(...[q.ans ? "ans=" + q.ans : "", q.tol != null ? "tol=" + q.tol : "", q.unit ? "unit=" + q.unit : "", q.unitKind ? "unitKind=" + q.unitKind : "", q.wrong && q.wrong.length ? "wrong=" + q.wrong.map((w) => `${w.v}:${w.mis}`).join(",") : ""].filter(Boolean));
+    else if (kind === "recall") head.push("rubric=" + (q.rubric || []).join(";"));
+    L.push(head.concat(tail(q)).join(" | ").replace(/^QUIZ \| /, "QUIZ | "));
+  });
+  (script.probs || []).forEach((p) => {
+    L.push(`PROB ${p.id} | ${p.text} | ${Object.keys(p.vars).map((k) => `${k}=${p.vars[k]}`).join(";")}${p.ref ? " | ref=" + p.ref : ""}`);
+    p.steps.forEach((s) => {
+      const extra = [s.kind === "num" && s.unit ? "unit=" + s.unit : "", s.kind === "num" && s.tol != null ? "tol=" + s.tol : "", s.why ? "why=" + s.why : "", s.mis ? "mis=" + s.mis : ""].filter(Boolean);
+      if (s.kind === "num") L.push(`PSTEP ${p.id} ${s.label} = ${s.expr}${extra.length ? " | " + extra.join(" | ") : ""}`);
+      else L.push(`PICK ${p.id} ${s.label} = ${s.answerExpr} | ${s.options.join(" | ")}${extra.length ? " | " + extra.join(" | ") : ""}`);
+    });
+    p.variants.forEach((v) => L.push(`PVAR ${p.id} ${Object.keys(v).map((k) => `${k}=${v[k]}`).join(";")}`));
+  });
+  const e = script.explain;
+  if (e) {
+    if (e.core) L.push("EXPLAIN core=" + e.core);
+    if (e.legend.length) L.push("EXPLAIN legend=" + e.legend.map((g) => `${g.sym}:${g.name}${g.unit ? `[${g.unit}]` : ""}`).join(";"));
+    e.derive.forEach((d) => L.push("EXPLAIN derive=" + d));
+    if (e.table) L.push("EXPLAIN table=" + [e.table.head, ...e.table.rows].map((r) => r.join("|")).join(" ;; "));
+    if (e.example) L.push("EXPLAIN example=" + e.example);
+    e.why.forEach((w) => L.push("EXPLAIN why=" + w));
+    e.traps.forEach((t) => L.push("EXPLAIN trap=" + t));
+    if (e.whatIf && e.whatIf.length) L.push("EXPLAIN whatif=" + e.whatIf.map((w) => `${w.sym}:${w.expr}:${w.range[0]}..${w.range[1]}`).join(" ; "));
+  }
+  (script.mis || []).forEach((m) => L.push(`MIS ${m.id} |${m.ref ? " " + m.ref + " |" : ""} ${m.text} | ${m.whyWrong} | ${m.fix}${m.counter ? " | counter=" + m.counter : ""}`));
+  return L;
 }
 
 /** Merge a repair: scenes with the same number replace the old ones, "#5a" goes in after scene 5, "#7 DEL" removes scene 7. */
@@ -883,6 +1384,14 @@ export function applyPatch(base: Script, patchText: string): { script: Script; i
   if (p.has.trap) plan.trap = pp.trap;
   if (p.has.end && p.script.takeaway) out.takeaway = p.script.takeaway;
   if (p.has.quiz && p.script.quiz) out.quiz = p.script.quiz;
+  if (p.has.open) { if (p.script.open) out.open = p.script.open; else delete out.open; }
+  if (p.has.study) { // a patch that brings a study section replaces the whole section
+    const v1 = (out.quiz || []).filter((q) => !(q.kind != null || q.ref != null || q.mis != null || q.item != null)), v2 = (p.script.quiz || []).filter((q) => q.kind != null || q.ref != null || q.mis != null || q.item != null);
+    if (v1.length || v2.length) out.quiz = v1.concat(v2); else delete out.quiz;
+    if (p.script.probs) out.probs = p.script.probs; else delete out.probs;
+    if (p.script.explain) out.explain = p.script.explain; else delete out.explain;
+    if (p.script.mis) out.mis = p.script.mis; else delete out.mis;
+  }
   // the time axis lies under the whole picture and opens scene 1: measure it again on the merged scenes and put it back in its place
   const isAxis = (a: Action) => !!a && a.type === "axis" && !!a.auto;
   out.beats = out.beats.map((b) => ((b.do || []).some(isAxis) ? Object.assign({}, b, { do: (b.do || []).filter((a) => !isAxis(a)) }) : b));
