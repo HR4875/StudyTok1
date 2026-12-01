@@ -493,3 +493,12 @@ html:has(.film), body:has(.film) { background: #F2F4F6; }
 .film .morebox .fine { margin: 4px 0 10px; }
 .film .morebox .fine.err { color: var(--red); }
 .film .pcover .btn.small, .film .morebox .btn.small { background: var(--blue-soft); color: var(--ocean); }
+/* 12/1 홈 "지금 할 일 하나만 크게": 큰 카드 하나, 나머지는 아래 작은 링크 줄 */
+.film .hcard.big { margin-top: 10px; padding: 18px; gap: 16px; }
+.film .hcard.big .th { width: 64px; }
+.film .hcard.big .x b { font-size: 18px; }
+.film .hcard.big.rev { background: var(--blue-soft); }
+.film .hcard.big.rev .x b { font-size: 20px; }
+.film .home .hlinks { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 14px; margin-top: 4px; }
+.film .home .hlinks .textbtn { width: auto; padding: 0 4px; font-size: 13.5px; }
+.film .home .hlinks button.textbtn { background: none; border: 0; cursor: pointer; }
