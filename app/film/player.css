@@ -271,3 +271,7 @@
 .film .xsheet.fx .xt .xx { margin-top: 2px; }
 .film .xsheet.fx .xw { color: var(--ink); }
 .film .xsheet.fx .xs { color: var(--muted); }
+.film button.textbtn { background: none; border: 0; padding: 0 8px; cursor: pointer; }
+.film .textbtn[disabled] { opacity: .6; cursor: default; }
+.film .fend .homelinks { display: flex; justify-content: center; gap: 16px; }
+.film .fend .homelinks .textbtn { width: auto; }

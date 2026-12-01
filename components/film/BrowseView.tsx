@@ -17,7 +17,7 @@ const DESIGNS: { id: string; name: string; what: string }[] = [
 ];
 
 /** 소리 없이 계속 도는 예시 영상. 화면에 보일 때만 돌고, 재생기가 열려 있으면 멈춘다 */
-export function Loop({ id, paused }: { id: string; paused: boolean }) {
+export function Loop({ id, src, paused }: { id?: string; src?: string; paused: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -33,7 +33,7 @@ export function Loop({ id, paused }: { id: string; paused: boolean }) {
     if (paused || !seen) v.pause();
     else void v.play().catch(() => {});
   }, [paused, seen]);
-  return <video ref={ref} className="st" src={HOST.designVideos + id + ".mp4"} muted loop playsInline preload="metadata" aria-hidden="true" />;
+  return <video ref={ref} className="st" src={src || HOST.designVideos + id + ".mp4"} muted loop playsInline preload="metadata" aria-hidden="true" />;
 }
 
 export default function BrowseView({ paused }: { paused: boolean }) {

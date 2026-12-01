@@ -395,6 +395,18 @@ function choiceLine(rest0: string): { q: string; choices: string[]; answer: numb
   return { q, choices: correct == null ? [] : ordered, answer: Math.min(slot, others.length), why };
 }
 
+/** 같은 범위 새 문제의 답: "QUIZ 편번호 | 질문 | 정답 | 오답 | … | why=이유" 줄들 → 편 번호가 붙은 문제 (모양이 틀린 줄은 뺀다) */
+export function quizLines(text: string): { k: number; q: string; choices: string[]; answer: number; why?: string }[] {
+  const out: { k: number; q: string; choices: string[]; answer: number; why?: string }[] = [];
+  for (const line of String(text).split("\n")) {
+    const m = /^\s*QUIZ\s+(\d+)\s*(?:편)?\s*\|(.*)$/.exec(line);
+    if (!m) continue;
+    const c = choiceLine(m[2]);
+    if (c.q && c.choices.length >= 2 && c.choices.length <= 5) out.push({ k: Number(m[1]), ...c });
+  }
+  return out;
+}
+
 const TYPES = new Set(["node", "box", "text", "num", "bar", "icon", "arrow", "line", "brace", "calc", "note", "plot", "dot", "table", "sign", "scale", "dots"]);
 const OPS = new Set(["set", "del", "keep", "clear", "pulse", "send", "focus", "ask", "cam", "pline", "pmark"]);
 

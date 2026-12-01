@@ -20,10 +20,11 @@ import {
   type SeriesPlan,
 } from "../../film/plan";
 import { applyPatch, toText } from "../../film/script";
-import { FILM_LIMITS, type FilmPlanRequest, type FilmPlanResult, type FilmShortResult } from "../../film/types";
+import { FILM_LIMITS, type FilmPlanRequest, type FilmPlanResult, type FilmQuizResult, type FilmShortResult } from "../../film/types";
 import type { StreamEvent, Usage } from "../../schema";
 import { AiError, callText, sumUsage } from "../claude";
-import { PLANNER_PROMPT, WRITER_PROMPT } from "./prompts";
+import { PLANNER_PROMPT, QUIZ_PROMPT, WRITER_PROMPT } from "./prompts";
+import { quizLines } from "../../film/script";
 
 export const FILM_MODEL = "claude-sonnet-5-5";
 
@@ -37,6 +38,8 @@ export async function runPlan(req: FilmPlanRequest, send: Send, signal: AbortSig
   const t0 = Date.now();
   let user = req.topic ? `주제: ${req.topic}\n` : "";
   user += req.source ? `\n학생이 올린 자료입니다.\n<자료>\n${req.source}\n</자료>\n` : "\n자료는 없습니다. 이 주제를 처음 배우는 대학생을 위해 계획하세요.\n";
+  if (req.images?.length)
+    user += `\n학생이 사진 ${req.images.length}장(교재나 필기 사진, 그림)도 올렸습니다. 위에 붙은 순서대로 사진1, 사진2…입니다. 사진 속 글과 그림, 표, 식을 자료로 읽어 계획하고, src에는 쪽 번호 대신 "사진1", "사진2-3"처럼 사진 번호를 적으세요.\n`;
   user += `\n이번에는 자료의 앞부분부터 차례로 최대 ${req.max}편까지만 계획하세요. 한 편의 밀도는 그대로 한 편에 한 가지 생각이고, ${req.max}편에 다 담지 못한 뒤쪽 내용은 계획하지 않습니다.\n`;
 
   send({ type: "status", message: "자료를 읽고 교재 순서대로 개념을 나누는 중" });
@@ -46,6 +49,7 @@ export async function runPlan(req: FilmPlanRequest, send: Send, signal: AbortSig
     effort: "medium",
     system: PLANNER_PROMPT,
     user,
+    images: req.images,
     think: true,
     maxTokens: 40000,
     deadlineMs: 270_000,
@@ -132,4 +136,35 @@ export async function runShort(plan: SeriesPlan, k: number, send: Send, signal: 
     data: { raw: best.raw, scenes: best.scenes, dur: Math.round(best.dur * 10) / 10, errs: errors(best), calls, fix, secs: secsSince(t0), model },
     usage,
   };
+}
+
+/** 같은 범위 새 문제: 계획의 고른 편으로 확인 문제를 더 낸다 (영상 없이, 생각 없이 한 번). 이미 낸 문제는 겹치지 않게 함께 보낸다. */
+export async function runQuiz(plan: SeriesPlan, have: string[], ks: number[], n: number, send: Send, signal: AbortSignal): Promise<{ data: FilmQuizResult; usage: Usage }> {
+  const t0 = Date.now();
+  const user =
+    `# The series plan\n${planToText(plan)}\n\n` +
+    `# The questions the student has already seen\n${have.length ? have.map((q) => "- " + q).join("\n") : "(없음)"}\n\n` +
+    `# The questions to write\n${n}개. 문제를 낼 편: ${ks.join(", ")}편 (계획의 SHORT 번호). 이 편들만 다루세요.\n`;
+  send({ type: "status", message: "같은 범위에서 새 문제를 고르는 중" });
+  let shown = 0;
+  const r = await callText({
+    model: FILM_MODEL,
+    effort: "medium",
+    system: QUIZ_PROMPT,
+    user,
+    think: false,
+    maxTokens: 3000,
+    deadlineMs: 90_000,
+    signal,
+    onText: (text) => {
+      const c = (text.match(/^QUIZ\b/gm) || []).length;
+      if (c === shown) return;
+      shown = c;
+      send({ type: "status", message: `새 문제 ${c}개째 쓰는 중` });
+    },
+  });
+  const got = quizLines(r.text).filter((q) => ks.includes(q.k));
+  if (!got.length) throw new AiError("새 문제를 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT", 502, r.usage);
+  const lines = r.text.split("\n").filter((l) => /^QUIZ\b/.test(l.trim())).map((l) => l.trim()).join("\n");
+  return { data: { lines, n: got.length, secs: secsSince(t0), model: r.model }, usage: r.usage };
 }
