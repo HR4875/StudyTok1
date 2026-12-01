@@ -1099,6 +1099,16 @@ export function lint(script: Script, opt: { speed?: number; v2?: V2Ctx } = {}): 
   m.list.forEach((o) => { if (o.type === "axis") [o.keys[0].p.vname].concat(o.keys[0].p.labels || []).forEach((s) => numsIn(s).forEach((v) => given.add(v))); }); // the stage labels are on screen from the start ("3년 뒤")
   const ok = (v: number) => TRIVIAL.has(v) || near(given, v) || near(seen, v);
   const seenIds = new Set<string>(), computed = new Set<number>();
+  // v2: a number typed in a set-up scene (a table cell, a label) that a later scene computes was shown before its origin
+  const v2 = isV2(script) || !!opt.v2, explicit = new Set<number>(), early: { v: number; n: number; s: string }[] = [], flagged = new Set<number>();
+  (plan.given || []).forEach((g) => numsIn(g && g.v).forEach((v) => explicit.add(v)));
+  const earlyHit = (v: number, n: number) => {
+    if (!v2 || !isFinite(v) || near(computed, v) || near(computed, Math.round(v))) return; // computed before: only the first computation counts
+    const e = early.find((x) => x.n < n && !flagged.has(x.v) && Math.abs(x.v - v) <= Math.max(0.6 * Math.pow(10, -decOf(x.v)), Math.abs(v) * 1e-9));
+    if (!e) return;
+    flagged.add(e.v);
+    err(e.n, "early", `${fmtV(e.v)} (in "${e.s}") appears in scene ${e.n}, but scene ${n} computes it. Show a computed number only when it is computed: leave the cell or label empty ("?") and fill it with set in scene ${n}.`);
+  };
   const everIds = new Set<string>(); m.beats.forEach(({ b }) => (b.do || []).forEach((a) => { if (a.id != null && (a.type || (a.op || "add") === "add")) everIds.add(String(a.id)); }));
   let calcSeen = false;
   m.beats.forEach(({ b, i, t0, dur }) => {
@@ -1157,7 +1167,7 @@ export function lint(script: Script, opt: { speed?: number; v2?: V2Ctx } = {}): 
       });
       const c = checkCalc(terms);
       if (c && !c.ok) err(n, "math", `calc "${a.id}" is wrong: the left side is ${fmtV(c.lhs)}, but the result shown is ${fmtV(c.rhs)}.`);
-      if (eq >= 0) terms.slice(eq + 1).forEach((x) => { if (x.kind === "num") { seen.add(Math.abs(x.v as number)); computed.add(Math.abs(x.v as number)); if (/%\s*$/.test(x.text)) seen.add(Math.abs(x.v as number) / 100); } });
+      if (eq >= 0) terms.slice(eq + 1).forEach((x) => { if (x.kind === "num") { seen.add(Math.abs(x.v as number)); computed.add(Math.abs(x.v as number)); earlyHit(Math.abs(x.v as number), n); if (/%\s*$/.test(x.text)) seen.add(Math.abs(x.v as number) / 100); } });
       const operands = terms.filter((x, k) => x.kind === "num" && (eq < 0 || k < eq)).length;
       if (operands > 3 || calcSize(a) < 44) err(n, "fit", `calc "${a.id}" is too long to read on a phone (${operands} numbers before "="; 3 at most). Split it into two calculations in two scenes.`);
       terms.forEach((x) => { if (x.from) { const src = m.objs.get(x.from); if (src && !(src.tAdd <= t0 + dur && src.tDel > t0 + 0.2)) warn(n, "from", `calc "${a.id}": term ${x.text} comes from "${x.from}", which is no longer on screen. Keep that result in a node or box.`); } });
@@ -1171,7 +1181,7 @@ export function lint(script: Script, opt: { speed?: number; v2?: V2Ctx } = {}): 
     });
     m.sends.filter((x) => x.i === i).forEach((x) => texts.push(x.str));
     // v2: values the engine computes on screen are origins too: a pmin's lowest point, a dot riding a plot line, an eq step and its res
-    const shown = (v: number) => { if (!isFinite(v)) return; for (const w of [v, +v.toPrecision(6), Math.round(v), Math.round(v * 100) / 100]) { seen.add(Math.abs(w)); computed.add(Math.abs(w)); } };
+    const shown = (v: number) => { if (!isFinite(v)) return; earlyHit(Math.abs(v), n); for (const w of [v, +v.toPrecision(6), Math.round(v), Math.round(v * 100) / 100]) { seen.add(Math.abs(w)); computed.add(Math.abs(w)); } };
     m.list.forEach((o) => o.keys.forEach((k, j) => {
       if (!(k.t >= t0 - 1e-6 && k.t < t0 + dur) && !(j === 0 && o.beat === i)) return;
       const p = k.p;
@@ -1183,7 +1193,7 @@ export function lint(script: Script, opt: { speed?: number; v2?: V2Ctx } = {}): 
       } else if (o.type === "eq") for (const key of ["res", "step"]) if (p[key] != null) numsIn(String(p[key])).forEach(shown);
     }));
     const bad = new Map<number, string>();
-    if (!calcSeen) texts.forEach((s) => numsIn(s).forEach((v) => given.add(v))); // the set-up scenes introduce what is given
+    if (!calcSeen) texts.forEach((s, ti) => numsIn(s).forEach((v) => { given.add(v); if (v2 && ti >= 2 && !TRIVIAL.has(v) && v >= 10 && !explicit.has(v) && !near(computed, v) && !early.some((x) => x.v === v)) early.push({ v, n, s: String(s).replace(/\*/g, "").slice(0, 24) }); })); // the set-up scenes introduce what is given
     // a run of whole numbers counted out in one scene (1, 2, 3, 4 on four things) numbers the things; it is not a quantity either
     const here = new Set<number>();
     texts.forEach((s) => quantitiesIn(s).forEach((v) => here.add(v)));
@@ -1343,6 +1353,12 @@ function lintV2(script: Script, m: Model, ctx: V2Ctx): Issue[] {
   mins.forEach((mn) => shown.forEach((s) => {
     for (const exact of [mn.x, mn.y]) if (Math.abs(s.v - exact) <= Math.abs(exact) * 0.02 && !agrees(s.v, exact, s.text)) err(s.n, "num", `${s.what} shows ${s.text}, but the lowest point ${mn.str ? `"${mn.str}" ` : ""}of the plot is ${fmtV(+exact.toPrecision(7))}. Use the value the plot computes (rounded as the source rounds it).`);
   }));
+  // a step kit draws each price's total only where that price is paid (range=): over the whole axis, pmin lands on a quantity the price does not allow
+  if (ctx.pic === "step") m.list.filter((o) => o.type === "plot").forEach((o) => {
+    const free = new Set<string>();
+    o.keys.forEach((k) => (Array.isArray(k.p.lines) ? k.p.lines : []).forEach((L: Props) => { if (L && L.gen === "pfn" && !L.range) free.add(String(L.id)); }));
+    if (free.size >= 2) err(o.beat + 1, "step", `Plot "${o.id}" draws ${[...free].join(", ")} over the whole x axis. In a step short each piece is drawn only over its bracket (pfn … range=0..4999), so pmin cannot pick a quantity that price does not allow.`);
+  });
   if (ctx.pic && PLOT_KITS.has(ctx.pic) && !genLines) err(0, "kit", `This short's picture is "${ctx.pic}": draw it with a plot and at least one pfn, psaw or pstep line.`);
   if (ctx.fig && ctx.pic !== "chart" && m.list.some((o) => o.type === "bar")) err(0, "fig", `This short redraws the figure on ${ctx.fig}: draw it as the figure is drawn (a plot), not with bars.`);
   // formulas
@@ -1455,12 +1471,24 @@ export function lintStudy(script: Script, ctx: V2Ctx = {}): Issue[] {
   });
   const e = script.explain;
   if (ctx.study && !e && !(script.quiz || []).length && !(script.probs || []).length) err("study", `The study section is missing: write "=== STUDY" after the scenes, with EXPLAIN, the questions and the problem.`);
+  if (ctx.study) {
+    // the path a beginner walks (STEP lines) and a question that asks for the reason in words
+    const steps = ((script.plan && script.plan.steps) || []).filter((x) => x && (x.q || x.idea)).length;
+    if (steps < 3) err("path", `Write the path first: 5 to 8 STEP lines ("STEP n question => what the screen shows"); this short has ${steps}.`);
+    else if (steps < 5) warn("path", `Only ${steps} STEP lines; 5 to 8 keep a beginner with you.`);
+    const qz = script.quiz || [];
+    if (qz.length && !qz.some((q) => q.kind === "recall")) err("recall", `Add a QUIZ | kind=recall question: the student explains the idea's reason in a sentence or two (rubric= 2 to 4 points).`);
+  }
   // a covered FORMULA: explained (legend, at least two derive steps, an example) and practised with a computed question or a PROB
   if (ctx.teach && ctx.teach.length) {
     const what = ctx.teach.map((f) => f.lhs || f.item).join(", ");
     if (!e) err("teach", `This short covers the formula ${what}: write EXPLAIN core=, legend=, derive= (two steps or more) and example=.`);
     else {
-      if (e.derive.length < 2) err("teach", `EXPLAIN for ${what} needs at least two derive= steps (where the formula comes from).`);
+      // a derive step works something out: a symbol, a number or an operator. "외워 두세요" or "교재에 나와 있어요" explains nothing
+      const empty = (d: string) => /외우|외워|암기|교재에\s*(?:나와|있)|공식을\s*쓰|memori[sz]e/i.test(d) || !/[A-Za-z0-9=+×÷−\-/√·²]/.test(d);
+      const real = Array.from(new Set(e.derive.map((d) => d.replace(/\s+/g, " ").trim()))).filter((d) => !empty(d));
+      if (real.length < 2) err("teach", `EXPLAIN for ${what} needs at least two derive= steps that show where the formula comes from (each with its symbols or numbers; "외워 두세요" is not a step)${e.derive.length > real.length ? `: ${e.derive.length - real.length} of yours say${e.derive.length - real.length > 1 ? "" : "s"} nothing` : ""}.`);
+      else if (!/\d/.test(e.derive[e.derive.length - 1])) warn("teach", `The last EXPLAIN derive= step for ${what} should put in the material's numbers.`);
       const legend = new Set(e.legend.map((x) => x.sym.replace(/[{}]/g, "")));
       const miss = [...new Set(ctx.teach.flatMap((f) => f.syms))].filter((sy) => !legend.has(sy.replace(/[{}]/g, "")) && !legend.has(sy.replace(/_.*$/, "")));
       if (miss.length) err("teach", `EXPLAIN legend= lacks ${miss.join(", ")} (every symbol of ${what} with its meaning and unit).`);
@@ -1470,15 +1498,22 @@ export function lintStudy(script: Script, ctx: V2Ctx = {}): Issue[] {
   }
   // ERRATA: the slide's wrong reading is never the right answer
   if (ctx.errata && ctx.errata.length) {
-    const norm = (x: string) => String(x || "").replace(/\s+/g, "").replace(/[“”"'‘’.,·]/g, "").toLowerCase();
+    // compared without spaces, quotes, brackets and marks (최적 주문 "주기" n* = 최적 주문 주기); a choice that is the slide's wording, or holds it,
+    // or is held by it (4 characters or more), and is not the correct reading, repeats the error
+    const norm = (x: string) => String(x || "").normalize("NFKC").replace(/\s+/g, "").replace(/[“”"'‘’「」『』()[\]{}<>.,·:;!?*^_~`]/g, "").toLowerCase();
+    const isSlide = (choice: string, x: { slide: string; fix: string }) => {
+      const c = norm(choice), sl = norm(x.slide), fx = norm(x.fix);
+      if (!c || !sl || sl === fx || c === fx || (fx && (fx.includes(c) || c.includes(fx)))) return false;
+      return c === sl || (Array.from(c).length >= 4 && sl.includes(c)) || (Array.from(sl).length >= 4 && c.includes(sl));
+    };
     (script.quiz || []).forEach((q, i) => {
       const right = q.choices && q.choices.length && q.answer != null ? q.choices[q.answer] : "";
       if (!right) return;
-      ctx.errata!.forEach((x) => { if (x.slide && norm(x.slide) !== norm(x.fix) && norm(right) === norm(x.slide)) err("errata", `QUIZ ${i + 1} marks "${right}" correct, but that is the slide's error; the correct reading is "${x.fix}".`); });
+      ctx.errata!.forEach((x) => { if (isSlide(right, x)) err("errata", `QUIZ ${i + 1} marks "${right}" correct, but that is the slide's error ("${x.slide}"); the correct reading is "${x.fix}".`); });
     });
     (script.probs || []).forEach((p) => p.steps.forEach((st) => {
       if (st.kind !== "pick") return;
-      ctx.errata!.forEach((x) => { const hit = st.options.findIndex((o) => norm(o) === norm(x.slide)); if (hit >= 0 && x.slide && norm(x.slide) !== norm(x.fix) && /^\s*\d+\s*$/.test(st.answerExpr) && +st.answerExpr === hit) err("errata", `PROB ${p.id} ${st.label} picks "${st.options[hit]}", the slide's error; the correct reading is "${x.fix}".`); });
+      ctx.errata!.forEach((x) => { const hit = st.options.findIndex((o) => isSlide(o, x)); if (hit >= 0 && /^\s*\d+\s*$/.test(st.answerExpr) && +st.answerExpr === hit) err("errata", `PROB ${p.id} ${st.label} picks "${st.options[hit]}", the slide's error; the correct reading is "${x.fix}".`); });
     }));
   }
   if (e) {

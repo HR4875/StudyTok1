@@ -514,15 +514,31 @@ const logRun = (c: Ctx, row: Omit<RunLog, "secs"> & { t0: number }): void => {
   console.info("[film v2]", r.stage, r.k ?? r.pages?.join(",") ?? "", `${r.secs}s`, `$${r.usd.toFixed(4)}`, `cacheRead=${r.cacheRead}`, r.model);
 };
 
-/** 쪽 글 ([p.N] 표시). 글자가 깨진 수식 쪽은 넣지 않는다 (그림으로 보낸다) */
+/** 수식 쪽의 글 앞에 붙이는 말: 식 글자는 깨졌을 수 있다 (사진이 있으면 사진을, 없으면 목록의 FORMULA를 따른다) */
+export const FORMULA_NOTE = "(수식 쪽: 식 글자가 깨졌을 수 있어요. 식은 사진이나 목록의 FORMULA를 따르세요)";
+
+/** 쪽 글 ([p.N] 표시). 수식 쪽도 넣는다: 표·숫자·단계 글은 읽히고, 깨진 식은 사진과 FORMULA 줄이 바로잡는다 */
 function srcText(c: Ctx, src: string): string {
   const want = pagesIn(src);
   const pages: SourcePage[] = [];
   for (const n of [...want].sort((a, b) => a - b)) {
     const t = c.text.get(n);
-    if (t && c.kinds.get(n) !== "formula" && c.kinds.get(n) !== "blank") pages.push({ n, text: t });
+    if (!t || c.kinds.get(n) === "blank") continue;
+    pages.push({ n, text: c.kinds.get(n) === "formula" ? `${FORMULA_NOTE}\n${t}` : t });
   }
   return withMarks(pages).slice(0, FILM_LIMITS.sourceChars);
+}
+
+/** 대본 모델에 보낼 쪽 사진: fig=, open= 쪽 먼저, 남은 자리에 src 안의 수식·그림 쪽 (앞쪽부터) */
+export function writerImagePages(kinds: Map<number, string>, src: string, fig?: string, open?: string, cap: number = FILM_LIMITS.writerImages): number[] {
+  const out: number[] = [];
+  for (const n of [pageNo(fig), pageNo(open)]) if (n > 0 && !out.includes(n)) out.push(n);
+  for (const n of [...pagesIn(src || "")].sort((a, b) => a - b)) {
+    if (out.length >= cap) break;
+    const k = kinds.get(n);
+    if ((k === "formula" || k === "figure") && !out.includes(n)) out.push(n);
+  }
+  return out.slice(0, cap);
 }
 
 async function imageOf(c: Ctx, n: number): Promise<FilmPageImage | null> {
@@ -537,7 +553,7 @@ async function writeShort(c: Ctx, k: number, planText: string, job: Job): Promis
   const ps = plan.shorts[k - 1];
   const src = ps ? srcText(c, ps.src) : "";
   const images: FilmPageImage[] = [];
-  for (const n of [...new Set([pageNo(ps?.fig), pageNo(ps?.open)])].filter((n) => n > 0)) {
+  for (const n of writerImagePages(c.kinds, ps?.src || "", ps?.fig, ps?.open)) {
     const im = await imageOf(c, n);
     if (im) images.push(im);
   }

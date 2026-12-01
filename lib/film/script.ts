@@ -553,6 +553,13 @@ function lowerPlotOp(op: string, toks: Tok[], st: PlotSt, plot: string, src: str
     }
     if (q.length) L.str = q[0];
     if (!fx) return { err: `${op} "${id}" needs its function in quotes ("pfn ${plot} ${id} \\"12000*4000/x\\"").` };
+    // a constant above or below the axes (a material cost of 6,000,000 on a 0..250,000 plot) is a flat line over a ≈ break, as pflat … ybreak draws it
+    if (op === "pfn" && !r && CONST_RE.test(fx) && (num(fx) < Math.min(st.yr[0], st.yr[1]) || num(fx) > Math.max(st.yr[0], st.yr[1]))) {
+      const y = num(fx), F: Props = { id, gen: "pflat", src, color: L.color || "grey", dash: true, ybreak: true, flat: y, fx: String(y), pts: [[st.xr[0], y], [st.xr[1], y]] };
+      for (const k of ["w", "faint", "str"]) if (L[k] != null) F[k] = L[k];
+      st.fns[id] = { fx: String(y), f: () => y, range: null };
+      return { line: F };
+    }
     const fn = fnOf(fx, r);
     if (typeof fn === "string") return { err: `${op} "${id}": ${fn}. Write the function of x with + - * / ^ sqrt ln exp min max if().` };
     sampled(fn, L);
@@ -796,8 +803,27 @@ export function parseStudy(text: string, k = 0): { quiz: Quiz[]; probs: Problem[
 }
 
 // ---------- BASE: one figure the shorts of a series share (design-final §1.3a) ----------
-export interface BaseFig { id: string; xr: [number, number]; yr: [number, number]; xl?: string; yl?: string; fns: { id: string; fx: string; sum?: boolean }[] }
-/** "BASE b1 plot xr=0..2500 yr=0..250000 xl="…" yl="…" fns=oc:"48e6/x";hc:"50*x";tc:oc+hc" */
+/** One line of a BASE: a function of x (pfn, optionally only over range=), a sum of earlier ids (psum), or a constant (pflat). */
+export interface BaseFn { id: string; fx: string; sum?: boolean; range?: string; flat?: number }
+export interface BaseFig { id: string; xr: [number, number]; yr: [number, number]; xl?: string; yl?: string; fns: BaseFn[] }
+const CONST_RE = /^\s*-?[\d,]*\.?\d+(?:e[+-]?\d+)?\s*$/i;
+/** One "id:body" of fns=: "oc:\"48e6/x\"", "t0:\"…\"@0..4999" (or range=0..4999, [0..4999]), "mc:flat 6000000" (or a quoted constant), "tc:oc+hc". */
+function baseFn(g: string): BaseFn | null {
+  const k = g.indexOf(":");
+  if (k <= 0) return null;
+  const id = g.slice(0, k).trim();
+  let body = g.slice(k + 1).trim();
+  if (!/^[A-Za-z_]\w*$/.test(id) || !body) return null;
+  // the range of a piece: @a..b, range=a..b or [a..b] after the expression
+  let range: string | undefined;
+  body = body.replace(/\s*(?:@|\brange\s*=)\s*\[?\s*(-?[\d.,e+]*\s*\.\.\s*-?[\d.,e+]*)\s*\]?\s*$|\s*\[\s*(-?[\d.,e+]*\s*\.\.\s*-?[\d.,e+]*)\s*\]\s*$/i, (_m, a, b) => { range = String(a ?? b).replace(/\s+/g, ""); return ""; }).trim();
+  const flat = /^flat\s*[:=]?\s*["“]?(-?[\d,.]+(?:e[+-]?\d+)?)["”]?$/i.exec(body);
+  if (flat) return { id, fx: String(num(flat[1])), flat: num(flat[1]) };
+  const q = /^["“](.*)["”]$/.exec(body);
+  if (q && CONST_RE.test(q[1])) return { id, fx: String(num(q[1])), flat: num(q[1]) };
+  return { id, fx: q ? q[1] : body, ...(q ? {} : { sum: true }), ...(range && q ? { range } : {}) };
+}
+/** "BASE b1 plot xr=0..2500 yr=0..250000 xl="…" yl="…" fns=oc:"48e6/x";hc:"50*x";mc:flat 6000000;tc:oc+hc" (a piece: t1:"…"@5000..9999) */
 export function parseBase(line: string): BaseFig | null {
   const m = /^\s*BASE\s+([A-Za-z_]\w*)\s+plot\b(.*)$/.exec(String(line || ""));
   if (!m) return null;
@@ -805,20 +831,25 @@ export function parseBase(line: string): BaseFig | null {
   const txt = (k: string) => { const q = new RegExp("\\b" + k + "\\s*=\\s*(?:\"([^\"]*)\"|“([^”]*)”|(\\S+))").exec(rest); return q ? q[1] ?? q[2] ?? q[3] : undefined; };
   const xr = r("xr"), yr = r("yr"), f = /\bfns\s*=\s*(.*)$/.exec(rest);
   if (!xr || !yr) return null;
-  const fns = (f ? f[1] : "").split(";").map((g) => { const k = g.indexOf(":"); if (k <= 0) return null; const id = g.slice(0, k).trim(), body = g.slice(k + 1).trim(); const q = /^["“](.*)["”]$/.exec(body); return /^[A-Za-z_]\w*$/.test(id) && body ? { id, fx: q ? q[1] : body, sum: !q } : null; }).filter((x): x is { id: string; fx: string; sum: boolean } => !!x);
+  const fns = (f ? f[1] : "").split(";").map(baseFn).filter((x): x is BaseFn => !!x);
   return { id: m[1], xr, yr, xl: txt("xl"), yl: txt("yl"), fns };
 }
-/** The colour a BASE line takes from its id: ordering orange, holding blue, total ink, material grey (the series' fixed symbol colours). */
+/** The colour a BASE line takes from its id: o…/s… orange (the cost that falls), h… blue (the cost that grows), t… ink (a total), m… grey (a constant), anything else purple. MAP_PROMPT says so. */
 const baseColor = (id: string) => (/^(o|s)/i.test(id) ? "S" : /^h/i.test(id) ? "H" : /^t/i.test(id) ? "ink" : /^m/i.test(id) ? "grey" : "Q");
 /** The script lines a BASE stands for: the plot and its lines, ready to be prepended to a writer's brief. */
 export function lowerBase(line: string): string[] {
   const b = parseBase(line);
   if (!b) return [];
   const out = [`plot ${b.id} xr=${b.xr[0]}..${b.xr[1]} yr=${b.yr[0]}..${b.yr[1]}${b.xl ? ` xl="${b.xl}"` : ""}${b.yl ? ` yl="${b.yl}"` : ""} textbook`];
-  b.fns.forEach((f) => out.push(f.sum ? `psum ${b.id} ${f.id} ${f.fx} c=${baseColor(f.id)}${/^t/i.test(f.id) ? " w=3" : ""}` : `pfn ${b.id} ${f.id} "${f.fx}" c=${baseColor(f.id)}`));
+  const lo = Math.min(b.yr[0], b.yr[1]), hi = Math.max(b.yr[0], b.yr[1]);
+  b.fns.forEach((f) => {
+    if (f.flat != null) out.push(`pflat ${b.id} ${f.id} ${f.flat} c=${/^[oshtm]/i.test(f.id) ? baseColor(f.id) : "grey"}${f.flat < lo || f.flat > hi ? " ybreak" : ""}`);
+    else if (f.sum) out.push(`psum ${b.id} ${f.id} ${f.fx} c=${baseColor(f.id)}${/^t/i.test(f.id) ? " w=3" : ""}`);
+    else out.push(`pfn ${b.id} ${f.id} "${f.fx}"${f.range ? ` range=${f.range}` : ""} c=${baseColor(f.id)}`);
+  });
   return out;
 }
-/** Lint "base": a short with base= keeps the BASE ids, xr, yr and colours; a zoom must say so (set … note="확대"). */
+/** Lint "base": a short with base= keeps the BASE ids, xr, yr, colours, ranges and line kinds, and draws every BASE line; a zoom must say so (set … note="확대"). */
 export function lintBase(script: Script, line: string): Issue[] {
   const b = parseBase(line), out: Issue[] = [];
   if (!b) return out;
@@ -833,13 +864,16 @@ export function lintBase(script: Script, line: string): Issue[] {
       added = true;
       if (JSON.stringify(a.xr) !== JSON.stringify(b.xr) || JSON.stringify(a.yr) !== JSON.stringify(b.yr)) out.push({ level: "error", beat: n, code: "base", msg: `plot "${b.id}" is the series' BASE figure: keep xr=${b.xr.join("..")} yr=${b.yr.join("..")} (zoom later with set ${b.id} xr=… yr=… note="확대").` });
     } else if (a.op === "set" && (a.xr != null || a.yr != null) && a.note !== "확대") out.push({ level: "error", beat: n, code: "base", msg: `set ${b.id} changes the axes of the BASE figure without the zoom mark: add note="확대".` });
-    (Array.isArray(a.lines) ? a.lines : []).forEach((L: Props) => have.set(String(L.id), L));
+    (Array.isArray(a.lines) ? a.lines : []).forEach((L: Props) => { if (!have.has(String(L.id))) have.set(String(L.id), L); });
   }));
   if (!added) { out.push({ level: "error", beat: 0, code: "base", msg: `This short continues the BASE figure "${b.id}" but never adds "plot ${b.id}". Start from the BASE lines given in the brief.` }); return out; }
+  const lowered = lowerBase(line);
   wantLines.forEach((L, id) => {
-    const h = have.get(id);
-    if (!h) return; // a scene may show part of the figure
-    if (L.fx != null && h.fx != null && String(L.fx).replace(/\s/g, "") !== String(h.fx).replace(/\s/g, "")) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure must keep its function "${L.fx}".` });
+    const h = have.get(id), src = lowered.find((x) => new RegExp(`^\\S+ ${b.id} ${id}\\b`).test(x)) || id;
+    if (!h) { out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure is missing: draw every BASE line exactly as given (${src}).` }); return; }
+    if ((L.gen || "") !== (h.gen || "")) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure is drawn with ${L.gen}, not ${h.gen}: write it exactly as given (${src}).` });
+    else if (L.fx != null && h.fx != null && String(L.fx).replace(/\s/g, "") !== String(h.fx).replace(/\s/g, "")) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure must keep its function "${L.fx}".` });
+    if (JSON.stringify(L.range || null) !== JSON.stringify(h.range || null)) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure keeps its range${L.range ? ` range=${L.range.join("..").replace("Infinity", "")}` : " (the whole x axis)"}.` });
     if ((L.color || "") !== (h.color || "")) out.push({ level: "error", beat: 0, code: "base", msg: `Line "${id}" of the BASE figure keeps its colour c=${L.color}.` });
   });
   return out;

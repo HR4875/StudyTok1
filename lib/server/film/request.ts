@@ -144,7 +144,7 @@ export function parseShort2Request(body: unknown): Short2Parsed {
     planText,
     k,
     src: plain(b.src, FILM_LIMITS.sourceChars).trim(),
-    images: pageImages(b.images).slice(0, 2),
+    images: pageImages(b.images).slice(0, FILM_LIMITS.writerImages),
     ahead: b.ahead === true,
     spent: usd(b.spent),
     budget: usd(b.budget),

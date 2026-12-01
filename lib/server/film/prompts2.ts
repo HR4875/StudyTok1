@@ -9,6 +9,7 @@
 //   user block 1    seriesBlock(ledgerText)            (5 min)
 //   user block 2    writerUser(...)                    (not cached: the brief, BASE, covered ITEMs, src text, fig image)
 import type { FilmInventoryRequest, FilmMapRequest } from "../../film/types";
+import { parseLedger } from "../../film/ledger";
 import { KITS, type Kit, type KitName } from "./kits";
 
 export type { Kit, KitName } from "./kits";
@@ -46,6 +47,11 @@ export const LAYS: readonly string[] = ["full", "split-eq", "split-table", "stac
 /** Skins the Map may name in LOOK / ACCENT (lib/film/skins.ts). */
 export const LOOKS: readonly string[] = ["paper", "ink", "note", "night", "blueprint", "pop"];
 
+/** The subject line the prompts show: a file name ("9강.pdf") loses its extension and underscores. */
+export function topicOf(topic?: string): string {
+  return String(topic || "").replace(/\.(pdf|pptx?|docx?|hwp|txt|md)$/i, "").replace(/_/g, " ").trim();
+}
+
 // ───────────────────────────── Stage A: inventory ─────────────────────────────
 
 export const INVENTORY_PROMPT = `You make the complete exam inventory of one chunk of a student's course material (lecture slides, a textbook chapter, notes). Later steps plan and stage study shorts from your inventory alone and never see the material again, so anything you leave out is lost to the student, and anything you misread is taught wrong. Be complete before you are brief.
@@ -56,36 +62,38 @@ Write plain lines in exactly these forms, nothing else (no headings, no commenta
 
 ITEM id | p.N | kind=… | w=… | [vital |] what the material says, in its own terms and numbers | why=the reason, when the material states a conclusion | box=x0,y0,x1,y1
 FIG p.N | kind=saw|curve|step|payoff|bar|tree|flow|table|other | axes=x name / y name | lines=name:shape;name:shape | min=what the figure's special point is, or -
-SYMBOL S=meaning[unit]; D=meaning[unit]; C_{i}=meaning of the indexed family[unit]
+SYMBOL S=meaning[unit]; D=meaning[unit]; C_{i}=meaning of the indexed family[unit]; q_i=meaning[unit] unsure
 FORMULA itemId | the formula in expression form | 1 first step in plain words | 2 … | 3 …
 SKILL itemId | forward | inverse(…) | statics(…) | nonopt(…)
-EX itemId | p.N(-M) | name=value; name=value | ans: name=value; name=value | decision=what one should do, in one phrase
+EX itemId | p.N(-M) | name=value; name=value | ans: name=value; name=value | decision=what one should do, in one phrase (only when the example ends in a choice)
 MIS M-id | p.N | the wrong idea a student really has | why it is wrong, with the material's numbers | the right idea
 ERRATA p.N | what the slide says | the correct reading | how quizzes must treat it
 MENTION itemId | p.N | a topic the material only names, with no method (say "언급만")
-BLANK p.N
+BLANK p.N | 빈 쪽, 표지, 목차 or 간지
 
 Rules
-- Every page of the chunk gets at least one ITEM, or a MENTION or BLANK line. A page you cannot read at all gets "ITEM … | kind=caveat | … | 원문 이미지 필요".
+- Every page of the chunk gets at least one ITEM, or a MENTION or BLANK line. A title, contents or section-divider page gets "BLANK p.N | 표지" (or 목차, 간지). A page you cannot read at all gets "ITEM … | kind=caveat | … | 원문 이미지 필요".
+- A slide repeated on the next page (the same content, or a build-up that adds a line) is one ITEM with both pages (p.4-5), never two ITEMs.
 - kind is one of def | list | formula | figure | example | step | mechanism | case | process | table | caveat. A list gives one ITEM per element; a table gives one ITEM per row; a multi-step procedure gives one ITEM per step (kind=step).
-- w (weight): 2 for step, formula, example; 1.5 for def, figure, mechanism; 1 for case, process, table row; 0.5 for a list element or caveat.
-- vital: every def, formula, figure, example and step, plus any claim on a summary, key-point or goal page (요약, Key Point, 목표).
+- w (weight) follows kind: 2 for step, formula, example; 1.5 for def, figure, mechanism; 1 for case, process, table row; 0.5 for a list element or caveat. The planner sizes the series from these weights, so never raise them.
+- vital: every def, formula, figure, example and step, plus any claim on a summary, key-point or goal page (요약, Key Point, 목표). A slide that lists several short definitions (a glossary, the parts of a system) gives one ITEM per element with kind=list, not def, and only the list's first ITEM is vital.
 - why= is required on every conclusion the material states without its reason ("cycle inventory is Q/2", "the minimum is where the two costs meet", "big firms hold relatively less stock"). Write the reason a good teacher would give, in plain Korean, using the material's model only. If a claim holds only inside this model, say so in why= ("이 모형에서만").
 - box= is the item's region on its page, normalised 0..1 from the top-left (x0,y0,x1,y1). Every vital ITEM has one; estimate from the text order when you have no image.
 - Every figure page gets a FIG line describing the drawing exactly: the axes, each line's shape (linear, hyperbola, flat, saw, step, U), and its special point. Do not invent marks the figure lacks (if the average line is missing, say so in the ITEM).
-- SYMBOL lists every symbol the chunk uses with its unit in brackets. An indexed family is written once with {i}: C_{i}=구간 i 단가[$/개]. Q^* is the optimum of Q. If a subscript is unreadable (q_i vs Q_i), write "unsure" after its meaning.
+- SYMBOL lists every symbol the chunk uses with its unit in brackets, as specific as the material allows ([개/년] when it works per year, not [개/기간]). An indexed family is written once with {i}: C_{i}=구간 i 단가[$/개]. Q^* is the optimum of Q. If a subscript is unreadable (q_i vs Q_i), write the word unsure after the unit: q_i=구간 i 시작 수량[개] unsure.
 - FORMULA: the formula as an expression (sqrt(2*D*S/(h*C)), D/Q*S, max(Q,q_2)), then numbered plain-language steps that show where it comes from. When the material gives no derivation, supply the shortest honest one (often: one more unit adds this cost and removes that one; stop where they balance). Never claim that two curves crossing is the minimum in general: it is true only for shapes like a/Q + bQ, and the reason is the balance of the marginal costs.
 - SKILL names the exam moves the formula supports: forward (compute it), inverse (find an input from the result), statics (what happens when one input changes k-fold), nonopt (the cost at a non-optimal choice).
-- EX: every worked example, with all inputs, then ans: with every result and decision=. When the slide stops before the answer or the decision, compute them and add "(슬라이드에 없음)". Recompute every number; keep the material's rounding.
+- EX: every worked example, with all inputs, then ans: with every result. decision= only when the example ends in a choice (how much to order, which option wins); a descriptive example (a flow time, a ratio) has none. When the slide stops before the answer or the decision, compute them and add "(슬라이드에 없음)". Recompute every number; keep the material's rounding.
 - MIS: the misconceptions an exam would set traps for (Q vs Q/2, a forgotten factor 2, monthly vs annual units, h vs H, linear vs square-root scaling, min vs max, a skipped case, crossing = minimum). Give each an id M-short-name.
 - ERRATA: a slide that is wrong or misleading (a wrong formula label, a mislabeled axis, "주기" for a frequency, a bound written the wrong way). Give the correct reading; quizzes will use it.
-- Korean for all meanings and explanations; keep the material's own terms and symbols exactly.`;
+- Korean for all meanings and explanations; keep the material's own terms and symbols exactly. No numbering, bullets or bold in front of the lines.`;
 
 /** The text part of one inventory chunk's user message (the page images go beside it as image blocks, in page order). */
 export function inventoryUser(req: FilmInventoryRequest): string {
   const imgs = (req.images || []).map((i) => i.p).sort((a, b) => a - b);
   const pages = req.pages.map((p) => p.n);
-  let s = req.topic ? `과목·주제: ${req.topic}\n` : "";
+  const topic = topicOf(req.topic);
+  let s = topic ? `과목·주제: ${topic}\n` : "";
   s += `이 묶음의 쪽: ${pages.join(", ")}. 이 쪽들만 목록에 넣으세요.\n`;
   if (imgs.length) s += `사진으로 보내는 쪽 (글자를 뽑지 못한 그림·수식 쪽): ${imgs.join(", ")}.\n`;
   if (req.context) s += `\n앞 쪽 (맥락만, 목록에 넣지 않음)\n<맥락>\n${req.context}\n</맥락>\n`;
@@ -113,7 +121,7 @@ SERIES 시리즈 제목 (학생이 누를 만한 질문이나 작은 수수께�
 AFTER 다 보고 나면 할 수 있는 것 두 가지, " / "로 나누고 각각 "~하기"로 끝
 LOOK skin | 한 줄 이유
 ACCENT skin
-BASE b1 plot xr=a..b yr=a..b xl="x 이름" yl="y 이름" fns=id:"expr in x";id:"expr";id:id+id
+BASE b1 plot xr=a..b yr=a..b xl="x 이름" yl="y 이름" fns=oc:"expr in x";hc:"expr in x";mc:flat 6000000;tc:oc+hc
 SHORT 1 | 제목 | pic=… | arc=… | lay=… | base=b1 | fig=p.N | open=p.N | covers=i1,i2 | src=3-5 | idea=이 편이 가르치는 생각 한 문장
 SYNTH S1 | 비교할 두 방법 | itemId,itemId | 두 방법의 핵심 숫자 비교 → SHORT n
 TERM 용어 | 쉬운 말 한 줄
@@ -129,7 +137,12 @@ ${ROUTING}
    pic is one of ${PICS.join(" | ")}. A short whose idea is continuous over time, a cost against a decision, a jump at thresholds, or a formula keeps its routed kit even when that repeats a kit. For finance and accounting ideas use the same table: a balance over time is a saw or curve, a payoff is payoff, a few category amounts are chart.
 5. fig=p.N on every short that redraws a figure page: the writer redraws the figure with the same axes and the same shape, with real numbers. A short with fig= uses a plot kit, table, flow or sort, never bars (except pic=chart).
 6. open=p.N starts the short from the real page (zoom to the item, then the redraw grows from it). Use it only on a short with fig= or one that introduces a vital FORMULA, and on at most every other short.
-7. BASE: when several shorts work on the same graph (a cost curve that later gains its optimum, a zoom, a wall, a second regime), declare it once as BASE with its axes and functions (expressions in x with the material's numbers, ids for each line, a sum written id+id) and put base= on each of those shorts. They will show one graph evolving instead of new pictures. A second regime of the same graph (a discount with jumps) gets its own BASE b2.
+7. BASE: when several shorts work on the same graph (a cost curve that later gains its optimum, a zoom, a wall, a second regime), declare it once as BASE with its axes and functions and put base= on each of those shorts. They will show one graph evolving instead of new pictures; the writer copies the BASE lines exactly. A second regime of the same graph (a discount with jumps) gets its own BASE b2. The forms of fns= (separated by ";"):
+   id:"expr in x"            a curve over the whole x axis, with the material's numbers (12000*4000/x)
+   id:"expr in x"@a..b       a piece drawn only for a ≤ x ≤ b (@10000.. is open to the right). In a step BASE every price's total is a piece over its own bracket (t0:"…"@0..4999; t1:"…"@5000..9999; t2:"…"@10000..), so its lowest point is one the price allows
+   id:flat 6000000           a constant (a cost that does not depend on x); when it lies outside yr it is drawn above a ≈ break with its true value
+   id:id+id                  the sum of earlier lines
+   The first letter of an id gives the line its colour: o or s orange (the cost that falls as x grows), h blue (the cost that grows), t ink (a total), m grey (a constant), anything else purple. Choose yr so that every curve stays inside it for most of the x range.
 8. SYNTH: for every pair of parallel methods in the inventory (two models of the same decision, two kinds of discount, two staircases), write one SYNTH line with the key numbers of both and the short that compares them (a compare or duel short, or the last segment of the later one).
 9. arc= is how the short walks: picture (one picture grows to the point), derive (reason first, then the formula), worked (a worked example from the EX numbers), duel (two choices side by side, one wins), compare (several options ranked). lay= is how the stage is split: full (one picture fills it), split-eq (picture above, formula below), split-table (picture above, table below), stack2 (two plots stacked on one x axis).
 10. Variety without forcing it: the same pic at most twice in a row and in at most a third of the shorts (routed kits are exempt); at least 3 kits or 4 arcs in the series; never the same arc three times in a row; never the same lay three times in a row.
@@ -137,27 +150,30 @@ ${ROUTING}
 12. Titles are questions a student would tap. idea= is one sentence, the reason included ("곧게 줄어서 평균은 절반이다", not "주기재고 설명").
 13. src= is the page range the short draws on; the writer receives those pages' text.
 14. EXAMSTYLE gives the mix of question kinds the material's exam favours: num (a computed answer), case (pick the case and compute), order (put steps in order), mcq. Formula-heavy material leans to num and case; list-heavy material to mcq and recall.
-15. Every SHORT line under 220 characters; ids exactly as in the inventory; never "|" inside a field.`;
+15. One SHORT per line, however long its covers= list is; idea= is one sentence; ids exactly as in the inventory; never "|" inside a field; no numbering, bullets or bold in front of the lines.`;
 
 /** Σw of the vital ITEMs and the number of shorts it asks for (§2.3: ceil(Σw/5), clamped to 4..20). */
 export function mapTarget(ledgerText: string): { weight: number; shorts: number; vital: number; items: number } {
-  let weight = 0, vital = 0, items = 0;
-  for (const line of String(ledgerText || "").split("\n")) {
-    if (!/^\s*ITEM\s/.test(line)) continue;
-    items++;
-    const parts = line.split("|").map((x) => x.trim());
-    if (!parts.includes("vital")) continue;
-    const w = parts.map((p) => /^w=([\d.]+)$/.exec(p)).find(Boolean);
-    weight += w ? parseFloat(w[1]) : 1;
+  // the weight comes from kind (parseLedger), and a slide repeated on the next page with the same text counts once
+  let weight = 0, vital = 0;
+  const L = parseLedger(String(ledgerText || "")), seen = new Map<string, number>();
+  for (const it of L.items) {
+    if (!it.vital) continue;
+    const key = it.text.replace(/\s+/g, "").toLowerCase();
+    const at = seen.get(key);
+    if (key && at != null && Math.abs(at - it.page) <= 1) continue;
+    seen.set(key, it.page);
+    weight += it.w;
     vital++;
   }
-  return { weight, vital, items, shorts: Math.min(20, Math.max(4, Math.ceil(weight / 5))) };
+  return { weight, vital, items: L.items.length, shorts: Math.min(20, Math.max(4, Math.ceil(weight / 5))) };
 }
 
 /** The Map's user message: the series block and the size it asks for. */
 export function mapUser(req: FilmMapRequest): string {
   const t = mapTarget(req.ledgerText);
-  let s = req.topic ? `과목·주제: ${req.topic}\n` : "";
+  const topic = topicOf(req.topic);
+  let s = topic ? `과목·주제: ${topic}\n` : "";
   s += `자료: ${req.pages}쪽. 핵심(vital) ITEM ${t.vital}개, 무게 합 ${t.weight}. 이 무게면 ${t.shorts}편이 알맞습니다.\n`;
   if (t.items > t.vital) s += `핵심이 아닌 ITEM ${t.items - t.vital}개(구성 요소, 사례, 표의 줄, 주의점)도 시험에 나옵니다: 그것을 다루는 편의 covers=에 함께 넣거나 APPENDIX로 보내세요.\n`;
   s += `\n<목록>\n${req.ledgerText}\n</목록>\n`;
@@ -205,7 +221,7 @@ ${ROUTING}
 - A plot kit (saw, curve, step, payoff) draws a textbook graph with code-computed lines (plot ops below). Bars never stand in for a quantity that changes continuously.
 - fig=p.N: redraw the figure: the same axes, the same shapes, in the same colours of meaning, with the material's real numbers, and add what the slide lacks (the average line, the optimum chip). No bars unless pic=chart.
 - open=p.N: write "OPEN p.N to=<id>" in the header (item=<ITEM id> when the brief names one): the short starts from the real page and lands on <id>, which must be added in scene 1.
-- base=b1: the BASE line gives a plot and its lines; write them exactly as given (same ids, xr, yr, colours) in scene 1 and only add to them: set, pmark, pmark wall, dot, ptan, pmin, ptrace. A zoom is: set p xr=… yr=… note="확대".
+- base=b1: the brief gives the BASE plot and its lines already written as script lines (plot, pfn with any range=, pflat, psum); copy every one of them exactly (same ids, ops, functions, ranges, xr, yr, colours) in scene 1 and only add to them: set, pmark, pmark wall, dot, ptan, pmin, ptrace. A zoom is: set p xr=… yr=… note="확대".
 
 # Layout (lay=)
 - full: one picture fills the stage (a plot, a tree, icons). Calculations build under it and leave.
@@ -231,7 +247,7 @@ ${ROUTING}
 Plain text in exactly this order, nothing else (no JSON, no code fence, no commentary):
 
 TITLE the brief's title
-HOOK 3 or 4 chunks | of 4 to 6 characters | stating the mystery | ending in ? or !     (optional)
+HOOK 3 or 4 chunks | of 7 characters at most | stating the mystery | ending in ? or !     (optional)
 CARD the term taught (≤6 characters) | the highlighted first part | the rest   (the two parts together ≤14 characters)
 GOAL one sentence the viewer can say after the short
 PICTURE the one picture that stays on screen and what is added to it, in one line
@@ -250,12 +266,12 @@ END one closing sentence
 === STUDY
 (study lines)
 
-- CAST lists everything that takes a seat (node box text num bar icon table plot scale dots eq page); arrows, notes, braces, calcs, signs and dots riding a line take no seat. GRID seats exactly the CAST ids: one id in a row sits in the middle, two left and right, three across; at most 4 rows and 3 seats a row. A plot, table, scale or eq takes a row of its own and counts as two rows.
+- CAST lists everything that takes a seat (node box text num bar icon table plot scale dots eq page); arrows, notes, braces, calcs, signs and dots riding a line take no seat. GRID seats exactly the CAST ids: one id in a row sits in the middle, two left and right, three across; at most 3 seats a row. A plot, table, scale or eq takes a row of its own; each row is as tall as its tallest thing. The stage holds one plot (or table) plus one eq plus one row of small things (the nodes an eq links to): "GRID d s h / p / e" is the most a split-eq stage holds; the checker rejects things that overlap or leave the stage.
 - 6 to 12 scenes (8 to 10 is usual). "#3 s2 hard ref=p.16 | 문장" is scene 3 showing step 2, a hard scene (it gets more time), drawn from page 16. Every scene with a calc, eq or pmin carries ref=. The engine sets all timing.
-- GIVEN lists every number that is simply given, including counts above 2 and earlier shorts' results shown again.
+- GIVEN lists every number that is simply given, including counts above 2 and earlier shorts' results shown again. A number this short works out (an optimum, a total, a cutoff) is never in GIVEN and never typed into a table, label or caption before the scene that computes it: a table cell waits as "?" and is filled with set t rows=… in that scene.
 
 # Scene lines
-A scene adds one thing or changes one thing, three new things at most, one calc at most. Text goes in double quotes. at=2.5 delays a line to that second of the scene.
+A scene adds one thing or changes one thing, three new things at most, one calc at most. A plot with its lines counts as one thing (the BASE plot and all its lines in scene 1 are one). Text goes in double quotes. at=2.5 delays a line to that second of the scene.
 
 node u 22원 c=blue cap="오르면"                  circle with a value (or "글자", 5 characters at most). r=96 makes it bigger
 box b "큰 글" "작은 둘째 줄" c=blue               card; a value instead of text: box r 4.5원
@@ -267,7 +283,7 @@ scale sc "왼쪽 묶음" "오른쪽 묶음"                 a balance; tilt=-1|0
 dots dd n=100 hi=10 c=red cap="100명 중 10명"     a grid of n dots with the first hi coloured
 table t w=900 cols="경우|A|B" rows="r1|1|2 / r2|3|4" show=1 hi="0,1"     show reveals rows; hi highlights row,col
 arrow a s>u "오르면"   line a s>u   brace k u>d left "4 차이"   note m u right "쪽지"   sign e a~b "="
-calc c 22@u − 21@k = 1원                         builds under the picture; 22@u flies out of object u; operators + − × ÷ ( ); at most 3 numbers before "="; checked by code
+calc c 22@u − 21@k = 1원                         builds under the picture; 22@u flies out of object u; operators + − × ÷ ( ) only (no √: a square root is worked in an eq step, or found by pmin); at most 3 numbers before "="; checked by code
 send bank>seller coin "40원"                     a token travels from one object to another
 eq e "Q^* = sqrt(2*D*S/H)" link="D:d1,S:s1"      a formula drawn as a textbook formula (fraction bar, radical, sub/superscripts). Q^* and Q_i^* are reserved names; * elsewhere multiplies; every symbol is in SYMBOL
 set e hi=S                                       pulse one symbol, the others dim
@@ -318,15 +334,15 @@ EXPLAIN why=결론의 이유
 EXPLAIN trap=M-id
 MIS M-id | p.N | 학생이 실제로 하는 잘못된 생각 | 왜 틀렸나 (숫자로) | 바른 생각 | counter=구체적인 반례
 
-- Questions test understanding with numbers different from the short's, in exam style: compute, pick the case, explain why, spot the trap. At least one kind=num when the short has any calculation, and one kind=recall for any idea an essay question could ask.
+- Questions test understanding with numbers different from the short's, in exam style: compute, pick the case, explain why, spot the trap. At least one kind=num when the short has any calculation, and always at least one kind=recall (the reason behind the idea, in a sentence or two).
 - ans= is an expression code evaluates (sqrt ln log exp abs min max if clamp argmin N, + − * / ^). tol is absolute and comes from the material's rounding (whole units 1, two decimals 0.005), and is smaller than half the gap to any other number in the same problem. A % answer says unit=%.
 - wrong= lists slips a student really makes, each value computed the wrong way exactly and at least 2·tol from the answer, with the misconception it shows. Every @M-id and mis= has a MIS line.
 - mcq: 3 or 4 choices, the right one first (the app shuffles), alike in length, each under 40 characters; wrong choices are real beginner mistakes, never silly ones.
 - PROB is for a procedure the exam asks (a formula with a case choice, a comparison of options): one PSTEP per computed step, one PICK per decision (if(…) and argmin(…) give the index), every step in order so each uses only the variables and earlier labels. PVAR gives a retry with other numbers that keeps every PICK outcome.
-- EXPLAIN: core first, then legend for every symbol used, then derive lines (at least two for a formula, the last one with the material's numbers), a table when a few values show a pattern (all cells recomputed), the worked example, the why lines, the traps. Plain Korean a first-year student follows without the slides.
+- EXPLAIN: core first, then legend for every symbol used, then derive lines (at least two for a formula, each a real step with its symbols or numbers, never "외워 두세요"; the last one with the material's numbers), a table when a few values show a pattern (all cells recomputed), the worked example, the why lines, the traps. Plain Korean a first-year student follows without the slides.
 
 # The checker rejects
-A number with no origin; a wrong calc, eq step or ans; a scene where the picture does not change; more than 4 new things or more than one calc in a scene; things that overlap; more than 9 things on screen; more than 12 scenes; no ask or two asks, or an ask after its own answer; an id used before it exists or after it was deleted; a plot without axis names; a plot kit without pfn, psaw or pstep; a bar in a short with fig= unless pic=chart; a pfn that is mostly outside yr; a pmin, pmark or dot outside the axes; an eq symbol not in SYMBOL; a BASE short that changes the BASE's ids, ranges or colours; a QUIZ with a misconception id that has no MIS line; a PICK whose answer is not one of its options.`;
+Fewer than 3 STEP lines; a number with no origin, or a computed number shown before the scene that computes it; a wrong calc, eq step or ans; a scene where the picture does not change; more than 4 new things or more than one calc in a scene; things that overlap; more than 9 things on screen; more than 12 scenes; no ask or two asks, or an ask after its own answer; an id used before it exists or after it was deleted; a plot without axis names; a plot kit without pfn, psaw or pstep; a bar in a short with fig= unless pic=chart; a pfn that is mostly outside yr; a pmin, pmark or dot outside the axes; an eq symbol not in SYMBOL; a BASE short that drops a BASE line or changes its ids, ops, ranges or colours; a step short whose price pieces have no range=; a study sheet with no kind=recall question; derive lines that explain nothing; a right answer that repeats a slide's ERRATA; a QUIZ with a misconception id that has no MIS line; a PICK whose answer is not one of its options.`;
 
 /** One gold exemplar as it appears in the kit bank. */
 export function exemplarText(k: Kit): string {
@@ -345,7 +361,7 @@ export const KIT_REFERENCE = `# Kit reference
 Each kit is a way of drawing an idea with the notation above. The seven with a gold exemplar below are the most common; the others are built from the same objects.
 - saw: stock delivered in lots and used steadily. plot + psaw (+ P= for production at a rate), pmark y=Q/2 for the average, parea for the area under the teeth.
 - curve: y = f(x), a trade-off, an optimum. plot + pfn for each part, psum for the total, pmin for the best point, ptan for the slope at a point, pflat … ybreak for a cost that does not depend on x, dot to slide along the total.
-- step: a price or rate that jumps at thresholds. plot + pstep for the rate; the total as one pfn per piece with range=, so the jumps show; pmin works across the pieces (the breaks are candidates).
+- step: a price or rate that jumps at thresholds. plot + pstep for the rate; the total as one pfn per piece with range= over its own bracket (a BASE gives them with their ranges), so the jumps show and no piece offers a quantity its price does not allow; pmin works across the pieces (the breaks are candidates).
 - payoff: an option's payoff or profit at expiry. plot + pfn with max(x-K,0) and similar, pmark x=K, psum for a combination; the premium shifts the line down (profit = payoff − premium).
 - eq: a formula, a derivation, a substitution. eq object with link= to the objects that hold its values; set hi, sub, step. May share the stage with a plot (lay=split-eq).
 - redraw: not a kit but a rule: when the brief has fig=, the plot kit redraws that figure.
@@ -378,6 +394,7 @@ export function writerSystem(opt: { ttl?: "5m" | "1h" } = {}): SystemBlock[] {
 
 /** User block 1 of the writer call: the series block, cached and identical for every short of the series. */
 export function seriesBlock(ledgerText: string, topic?: string): string {
+  topic = topicOf(topic);
   return `${topic ? `과목·주제: ${topic}\n` : ""}<시리즈 목록>\n${String(ledgerText || "").trim()}\n</시리즈 목록>`;
 }
 
@@ -440,7 +457,11 @@ export interface WriterBriefInput {
   src?: string;
   /** true when the fig page image is attached beside this text */
   image?: boolean;
+  /** the pages whose images are attached (fig/open first, then formula pages of src) */
+  images?: number[];
 }
+
+const pageOf = (ref?: string): number => { const m = /(\d+)/.exec(String(ref || "")); return m ? +m[1] : 0; };
 
 /** User block 2 of the writer call: the uncached brief (§1.8: it names pic, arc, lay, fig and base, and the exemplar to follow). */
 export function writerUser(o: WriterBriefInput): string {
@@ -454,11 +475,15 @@ export function writerUser(o: WriterBriefInput): string {
   if (o.synth && o.synth.length) s += `${o.synth.map((x) => x.trim()).join("\n")}\n(이 비교는 이 편에서 숫자로 보여 주세요.)\n`;
   if (o.items && o.items.trim()) s += `\n이 편이 가르칠 목록\n${o.items.trim()}\n`;
   s += `\n그릴 방법: pic=${pic || "-"}, arc=${f?.arc || "-"}, lay=${f?.lay || "-"}`;
-  if (f?.fig) s += `, fig=${f.fig}${o.image ? " (그 쪽 사진을 함께 보냅니다: 같은 축, 같은 모양으로 다시 그리세요)" : ""}`;
+  const sent = (o.images || []).filter((n) => n > 0);
+  const figSent = f?.fig ? (sent.length ? sent.includes(pageOf(f.fig)) : !!o.image) : false;
+  if (f?.fig) s += `, fig=${f.fig}${figSent ? " (그 쪽 사진을 함께 보냅니다: 같은 축, 같은 모양으로 다시 그리세요)" : ""}`;
   if (f?.open) s += `, open=${f.open} (머리에 OPEN ${f.open} to=<1장면에 나오는 id>)`;
   if (f?.base) s += `, base=${f.base}`;
   s += `.\nFollow the structure of exemplar "${ex}", never its words, ids or numbers.\n`;
   if (o.next) s += `다음 편: "${o.next}"\n`;
+  const formulaPages = sent.filter((n) => n !== pageOf(f?.fig) && n !== pageOf(f?.open));
+  if (formulaPages.length) s += `수식 쪽 사진도 함께 보냅니다: ${formulaPages.map((n) => `p.${n}`).join(", ")}. 식과 숫자는 사진에서 읽으세요 (원문의 글자는 깨졌을 수 있어요).\n`;
   if (o.src && o.src.trim()) s += `\n<원문>\n${o.src.trim()}\n</원문>\n`;
   return s;
 }

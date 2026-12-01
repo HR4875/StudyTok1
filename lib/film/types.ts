@@ -171,6 +171,8 @@ export const FILM_LIMITS = {
   /** v1 사진 만들기(/api/film/plan)는 그대로: 6장, 한 장 900k (12장이면 요청이 4.2MB를 넘는다) */
   v1Images: 6,
   v1ImageChars: 900_000,
+  /** v2 대본 한 편에 붙이는 쪽 사진: 그림 쪽(fig/open) 먼저, 남은 자리에 src의 수식 쪽 */
+  writerImages: 4,
   /** 30k는 16편 계획을 잘라 버려서 80k로 올렸다 */
   planChars: 80_000,
   /** v2 시리즈 블록 (ledgerText) 글자 수 상한 */

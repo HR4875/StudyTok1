@@ -8,8 +8,8 @@
 // v1 계획(이런 줄이 없는 계획)은 예전과 똑같이 읽고 쓴다.
 import { lint, prep, PLOT_KITS } from "./core";
 import type { Issue, PlanStep, Script, V2Ctx } from "./core";
-import { linesFor, parseLedger, v2Context, type Box, type Ledger, type LedgerItem } from "./ledger";
-import { lintBase, lowerBase, parseScript, splitStudy, toText } from "./script";
+import { linesFor, parseLedger, tidyLine, v2Context, type Box, type Ledger, type LedgerItem } from "./ledger";
+import { lintBase, lowerBase, parseBase, parseScript, splitStudy, toText } from "./script";
 
 export interface PlanShort {
   n: number;
@@ -175,7 +175,7 @@ export function parsePlan(text: string, ledgerText?: string): SeriesPlan {
   const plan: SeriesPlan = { series: "", after: "", example: "", given: "", shorts: [] };
   const h: V2Head = { bases: [], synth: [], terms: [], appendix: [], seen: false };
   for (const raw of String(text || "").replace(/\r/g, "").split("\n")) {
-    const line = raw.trim();
+    const line = tidyLine(raw);
     const sp = line.indexOf(" ");
     const word = (sp < 0 ? line : line.slice(0, sp)).toUpperCase();
     const rest = sp < 0 ? "" : line.slice(sp + 1).trim();
@@ -416,9 +416,19 @@ const dropFences = (text: string) =>
     .filter((l) => !/^\s*```/.test(l))
     .join("\n");
 
+/** 대본 답의 군더더기: 전각 "｜", 머리 낱말(TITLE, STEP, QUIZ…)이나 "#3" 장면 머리 앞의 글머리표·번호·굵게. 장면 안의 줄은 건드리지 않는다 */
+const tidyScript = (text: string) =>
+  text
+    .split("\n")
+    .map((l) => {
+      const t = l.replace(/[｜￨]/g, "|");
+      return /^\s*(?:[-*•>]\s+|\d{1,3}[.)]\s+|[*_`]{1,3}(?=[A-Z#]))+[*_`]*(?:[A-Z]{2,}|#\d)/.test(t) ? tidyLine(t) : t;
+    })
+    .join("\n");
+
 /** 모델의 답 → 대본 표기만 (코드 울타리와 TITLE 앞의 말은 버린다) */
 export function cleanRaw(text: string): string {
-  let t = dropFences(text);
+  let t = tidyScript(dropFences(text));
   const i = t.search(/^TITLE\s/m);
   if (i > 0) t = t.slice(i);
   return t.trim() + "\n";
@@ -426,7 +436,7 @@ export function cleanRaw(text: string): string {
 
 /** 고친 장면만 담긴 답 → 표기만 (첫 "#숫자" 줄 앞의 말은 버린다) */
 export function cleanPatch(text: string): string {
-  let t = dropFences(text);
+  let t = tidyScript(dropFences(text));
   const i = t.search(/^#\d/m);
   if (i > 0) t = t.slice(i);
   return t.trim() + "\n";
@@ -434,7 +444,7 @@ export function cleanPatch(text: string): string {
 
 /** 기획 모델의 답 → 계획 표기만 */
 export function cleanPlan(text: string): string {
-  let t = dropFences(text);
+  let t = dropFences(text).split("\n").map((l) => (/^\s*$/.test(l) ? l : tidyLine(l))).join("\n");
   const i = t.search(/^SERIES\s/m);
   if (i > 0) t = t.slice(i);
   return t.trim() + "\n";
@@ -645,6 +655,16 @@ export function checkSeries(plan: SeriesPlan): PlanIssue[] {
   for (const s of sh) {
     if (s.pic && !PICS.includes(s.pic)) warn("pic", `${s.n}편의 pic=${s.pic}은 그림 목록에 없습니다.`, s.n);
     if (s.base && !bases.has(s.base)) out.push({ level: "error", code: "base", short: s.n, msg: `${s.n}편의 base=${s.base}에 해당하는 BASE 줄이 없습니다.` });
+  }
+  // BASE: 읽을 수 있어야 하고 (xr=, yr=, fns=), 구간마다 값이 다른 그림(pic=step)의 총비용은 구간(@a..b)을 가져야 한다.
+  // 구간이 없으면 곡선이 x축 전체에 그려져 pmin이 살 수 없는 Q(그 값을 받지 못하는 양)에 바닥을 찍는다
+  for (const b of plan.bases || []) {
+    const fig = parseBase(b.raw);
+    const users = sh.filter((s) => s.base === b.id);
+    if (!fig || !fig.fns.length) { out.push({ level: "error", code: "base", ...(users[0] ? { short: users[0].n } : {}), msg: `BASE ${b.id}를 읽지 못했습니다: BASE ${b.id} plot xr=a..b yr=a..b xl="…" yl="…" fns=id:"식";id:"식" 꼴로 쓰세요.` }); continue; }
+    const step = users.some((s) => s.pic === "step");
+    const free = fig.fns.filter((f) => !f.sum && !f.flat && !f.range);
+    if (step && free.length >= 2) out.push({ level: "error", code: "base", short: users.find((s) => s.pic === "step")!.n, msg: `BASE ${b.id}는 pic=step 편이 쓰는데 ${free.map((f) => f.id).join(", ")}에 구간이 없습니다. 값마다 살 수 있는 양만 그리게 id:"식"@0..4999 처럼 구간을 붙이세요.` });
   }
   return out;
 }

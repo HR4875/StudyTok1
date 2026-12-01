@@ -409,6 +409,7 @@ export async function runShortV2(req: Short2Parsed, send: Send, signal: AbortSig
     next: plan.shorts[k]?.title,
     src: req.src,
     image: req.images.length > 0,
+    images: req.images.map((im) => im.p),
   });
   const system = writerSystem({ ttl: process.env.FILM_CACHE_TTL === "1h" ? "1h" : "5m" });
   const cached = { text: seriesBlock(req.ledgerText) };

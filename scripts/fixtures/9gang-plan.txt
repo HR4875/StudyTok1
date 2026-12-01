@@ -5,7 +5,7 @@ GIVEN 12000=연간 수요 D; 4000=1회 주문비 S; 500=단가 C; 0.2=보관비�
 LOOK paper | 교재 그래프 위주라 종이 느낌이 맞다
 ACCENT chalk
 BASE b1 plot xr=0..2500 yr=0..250000 xl="한 번 주문량 Q" yl="1년 비용($)" fns=oc:"48e6/x";hc:"50*x";tc:oc+hc
-BASE b2 plot xr=2000..20000 yr=350000..370000 xl="한 번 주문량 Q" yl="1년 총비용($)" fns=tc0:"12e6/x+0.3*x+360000";tc1:"12e6/x+0.296*x+355200";tc2:"12e6/x+0.292*x+350400"
+BASE b2 plot xr=2000..20000 yr=350000..370000 xl="한 번 주문량 Q" yl="1년 총비용($)" fns=tc0:"12e6/x+0.3*x+360000"@0..4999;tc1:"12e6/x+0.296*x+355200"@5000..9999;tc2:"12e6/x+0.292*x+350400"@10000..
 SHORT 1 | 주기재고는 왜 Q/2일까 | pic=saw | arc=picture | lay=full | fig=p.3 | open=p.3 | covers=i0,i1,i2,i3,i2f,i4,i5 | src=1-5 | idea=재고가 Q에서 0까지 곧게 줄어서 평균은 절반, 그만큼 머무는 시간도 절반이다
 SHORT 2 | 재고를 줄이면 좋은데 왜 쌓아 둘까 | pic=case | arc=compare | lay=split-table | covers=i6a,i6b,i6c,i7,i11,i12a,i12b | src=6,9-10 | idea=주문마다 드는 고정비를 많은 개수에 나누려고 일부러 크게 산다
 SHORT 3 | 이 비용은 C, S, H 중 어디일까 | pic=sort | arc=picture | lay=full | covers=i8,i9,i10,i13a,i13b,i13c,i13d,i14a,i14b,i14c,i14d | src=7-8,11-12 | idea=주문마다 드는 돈은 S, 1년 동안 쌓여 있어서 드는 돈은 H로 단위가 다르다

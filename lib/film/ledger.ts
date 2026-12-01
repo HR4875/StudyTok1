@@ -55,6 +55,8 @@ export interface LedgerSymbol {
   unit?: string;
   /** C_{i} 처럼 번호로 늘어나는 이름 */
   family: boolean;
+  /** 모델이 아래첨자 등을 확신하지 못했다 ("…[단위] unsure") */
+  unsure?: boolean;
 }
 
 export interface LedgerFormula {
@@ -134,6 +136,22 @@ export const emptyLedger = (): Ledger => ({ items: [], figs: [], symbols: [], fo
 
 const LEDGER_WORDS = new Set(["ITEM", "FIG", "SYMBOL", "FORMULA", "SKILL", "EX", "MIS", "ERRATA", "MENTION", "BLANK"]);
 
+/** kind마다 정해진 무게 (§2.2). 모델이 다르게 써도 이 값을 쓴다: 편 수가 이 무게로 정해진다 */
+export const KIND_W: Record<string, number> = { step: 2, formula: 2, example: 2, def: 1.5, figure: 1.5, mechanism: 1.5, case: 1, process: 1, table: 1, list: 0.5, caveat: 0.5 };
+
+/**
+ * 모델이 줄에 붙이는 군더더기를 걷는다 (계획·목록 줄에 쓴다): 전각 "｜" "＝" "：", 줄 앞의 글머리표(- * • ·)와 번호(1. 2) ①),
+ * 굵게(**ITEM**)와 백틱, 낱말 뒤의 쌍점("ITEM: i1"). 뜻은 바꾸지 않는다.
+ */
+export function tidyLine(raw: string): string {
+  let s = String(raw || "").replace(/[｜￨]/g, "|").replace(/＝/g, "=").replace(/\u00a0/g, " ").trim();
+  s = s.replace(/^(?:[-*•·>]\s+|\d{1,3}[.)]\s+|[\u2460-\u2473]\s*)+(?=[*_`]*[A-Z#])/, "");
+  s = s.replace(/^[*_`]{1,3}([A-Z][A-Z0-9]*)[*_`]{1,3}/, "$1");
+  s = s.replace(/^`+|`+$/g, "");
+  s = s.replace(/^([A-Z][A-Z0-9]+)\s*[:：]\s*/, "$1 ");
+  return s.trim();
+}
+
 /** "p.18-19", "p.4", "p.30, 31" → [18, 19] / [4] / [30, 31]. 쪽 표시가 아니면 빈 배열. */
 export function pagesOfRef(ref: string): number[] {
   const m = /^\s*(?:p\.?|pp\.?)\s*(\d+(?:\s*[-~–]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-~–]\s*\d+)?)*)\s*$/i.exec(String(ref || ""));
@@ -191,6 +209,8 @@ function parseItem(rest: string, raw: string): LedgerItem | null {
   }
   it.page = it.pages[0] || 0;
   it.text = text.join(" | ");
+  // 무게는 kind가 정한다 (모델이 w=를 빠뜨리거나 다르게 써도)
+  if (KIND_W[it.kind] != null) it.w = KIND_W[it.kind];
   return it;
 }
 
@@ -200,9 +220,12 @@ function parseSymbols(rest: string): LedgerSymbol[] {
   for (const g of rest.split(/\s*;\s*/)) {
     const k = g.indexOf("=");
     if (k <= 0) continue;
-    const sym = g.slice(0, k).trim(), body = g.slice(k + 1).trim();
+    const sym = g.slice(0, k).trim();
+    // "unsure"는 뜻 뒤에도, 단위 뒤에도, 괄호 안에도 올 수 있다: 떼어 내고 표시만 남긴다
+    let unsure = false;
+    const body = g.slice(k + 1).replace(/［/g, "[").replace(/］/g, "]").replace(/\s*[(（]?\s*\bunsure\b\s*[)）]?/gi, () => { unsure = true; return " "; }).trim();
     const u = /^(.*?)\s*\[([^\]]*)\]\s*$/.exec(body);
-    out.push({ sym, name: u ? u[1].trim() : body, ...(u ? { unit: u[2].trim() } : {}), family: /\{[a-z]\}/.test(sym) });
+    out.push({ sym, name: u ? u[1].trim() : body, ...(u ? { unit: u[2].trim() } : {}), family: /\{[a-z]\}/.test(sym), ...(unsure ? { unsure: true } : {}) });
   }
   return out;
 }
@@ -212,7 +235,7 @@ export function parseLedger(text: string): Ledger {
   const L = emptyLedger();
   const lines = String(text || "").replace(/\r/g, "").split("\n");
   lines.forEach((raw0, i) => {
-    const raw = raw0.trim();
+    const raw = tidyLine(raw0);
     const sp = raw.indexOf(" ");
     const word = (sp < 0 ? raw : raw.slice(0, sp)).toUpperCase();
     if (!LEDGER_WORDS.has(word)) return;
@@ -260,7 +283,6 @@ export function parseLedger(text: string): Ledger {
         else if (p.includes("=") && !Object.keys(ex.given).length) ex.given = pairsOf(p);
       }
       if (!Object.keys(ex.ans).length) bad(`${ex.item}에 ans:가 없습니다`);
-      if (!ex.decision) bad(`${ex.item}에 decision=이 없습니다`);
       L.exs.push(ex);
     } else if (word === "MIS") {
       const body = f.slice(1);
@@ -277,7 +299,8 @@ export function parseLedger(text: string): Ledger {
       if (!pg.length) return bad("쪽(p.N)이 없습니다");
       for (const n of pg) L.mentions.push({ item: f[0], page: n, text: f.slice(2).join(" | "), raw });
     } else if (word === "BLANK") {
-      for (const n of pagesOfRef(rest)) if (!L.blanks.includes(n)) L.blanks.push(n);
+      // "BLANK p.1", "BLANK p.1 | 표지", "BLANK p.1 (표지)"
+      for (const n of pagesOfRef(f[0].replace(/\s*[(（].*$/, "").replace(/\s+[^\d,~–\-\s].*$/, ""))) if (!L.blanks.includes(n)) L.blanks.push(n);
     }
   });
   return L;
@@ -286,7 +309,7 @@ export function parseLedger(text: string): Ledger {
 /** 줄 표기로 되돌린다 (원래 줄 그대로). 시리즈 블록의 순서: SYMBOL, FIG, FORMULA, SKILL, EX, MIS, ERRATA, ITEM, MENTION, BLANK. */
 export function ledgerToText(L: Ledger): string {
   const out: string[] = [];
-  if (L.symbols.length) out.push("SYMBOL " + L.symbols.map((s) => `${s.sym}=${s.name}${s.unit != null ? `[${s.unit}]` : ""}`).join("; "));
+  if (L.symbols.length) out.push("SYMBOL " + L.symbols.map((s) => `${s.sym}=${s.name}${s.unit != null ? `[${s.unit}]` : ""}${s.unsure ? " unsure" : ""}`).join("; "));
   const once = (rows: { raw: string }[]) => { const seen = new Set<string>(); for (const r of rows) if (!seen.has(r.raw)) { seen.add(r.raw); out.push(r.raw); } };
   once(L.figs);
   once(L.formulas);
@@ -300,7 +323,10 @@ export function ledgerToText(L: Ledger): string {
   return out.join("\n") + (out.length ? "\n" : "");
 }
 
-/** 여러 묶음(chunk)의 답을 하나의 시리즈 블록으로 합친다. 같은 id의 ITEM은 앞의 것을, SYMBOL은 처음 나온 뜻을 쓴다. */
+/** SYMBOL 뜻이 얼마나 구체적인가: 단위 없음 0, "기간"·"단위 시간" 같은 막연한 단위나 unsure 1, 그 밖 2 */
+const unitScore = (s: LedgerSymbol) => (!s.unit ? 0 : s.unsure || /기간|단위\s*시간|시간\s*당|period|time/i.test(s.unit) ? 1 : 2);
+
+/** 여러 묶음(chunk)의 답을 하나의 시리즈 블록으로 합친다. 같은 id의 ITEM은 앞의 것을, SYMBOL은 처음 나온 뜻을 쓰되 뒤 묶음이 더 구체적인 단위를 주면 그것을 쓴다 ([개/기간] → [개/년]). */
 export function mergeLedgers(texts: string[]): Ledger {
   const all = emptyLedger();
   const ids = new Set<string>();
@@ -308,7 +334,11 @@ export function mergeLedgers(texts: string[]): Ledger {
     // 다른 묶음이 이미 쓴 id를 또 쓰면 (i15a 규칙을 어겼다) 이 묶음의 것을 새 id로 바꾼다: 개념이 사라지거나 다른 ITEM의 FORMULA/EX와 섞이지 않게
     const L = parseLedger(renameTaken(t, ids));
     for (const it of L.items) if (!ids.has(it.id)) { ids.add(it.id); all.items.push(it); }
-    for (const s of L.symbols) if (!all.symbols.some((x) => x.sym === s.sym)) all.symbols.push(s);
+    for (const s of L.symbols) {
+      const k = all.symbols.findIndex((x) => x.sym === s.sym);
+      if (k < 0) all.symbols.push(s);
+      else if (unitScore(s) > unitScore(all.symbols[k])) all.symbols[k] = s;
+    }
     all.figs.push(...L.figs.filter((g) => !all.figs.some((x) => x.page === g.page)));
     all.formulas.push(...L.formulas);
     all.skills.push(...L.skills);
@@ -411,7 +441,7 @@ export function fitSeriesBlock(texts: string[], limit: number): { text: string; 
 export interface InvIssue {
   level: "error" | "warn";
   /** page: 아무 줄도 없는 쪽, fig: FIG 줄이 없는 그림 쪽, box: 상자가 없는 핵심 ITEM, ex: ans/decision이 없는 EX, line: 형식이 틀린 줄 */
-  code: "page" | "fig" | "box" | "ex" | "line";
+  code: "page" | "fig" | "box" | "ex" | "line" | "why";
   msg: string;
   page?: number;
   item?: string;
@@ -465,11 +495,17 @@ export function checkInventory(L: Ledger, opt: InvPages): InvCheck {
       rerun.add(it.page);
     }
   }
+  // 결론을 말하는 핵심 ITEM(작동 원리·주의점)에는 이유(why=)가 있어야 한다: 대본 모델은 이유를 여기서만 받는다
+  for (const it of L.items) {
+    if (!want.includes(it.page) || !it.vital || it.why || (it.kind !== "mechanism" && it.kind !== "caveat")) continue;
+    issues.push({ level: "warn", code: "why", page: it.page, item: it.id, msg: `핵심 ITEM ${it.id} (p.${it.page}, kind=${it.kind})에 why=가 없습니다.` });
+  }
+  // decision=은 고르는 예제에만 있다 (설명하는 예제에는 없어도 된다)
   for (const ex of L.exs) {
-    if (Object.keys(ex.ans).length && ex.decision) continue;
+    if (Object.keys(ex.ans).length) continue;
     const n = ex.pages[0] || 0;
     if (n && !want.includes(n)) continue;
-    issues.push({ level: "warn", code: "ex", page: n || undefined, item: ex.item, msg: `EX ${ex.item}에 ${Object.keys(ex.ans).length ? "decision=" : "ans:"}가 없습니다.` });
+    issues.push({ level: "warn", code: "ex", page: n || undefined, item: ex.item, msg: `EX ${ex.item}에 ans:가 없습니다.` });
   }
   for (const note of L.notes) issues.push({ level: "warn", code: "line", msg: `${note.line}번째 줄 ${note.msg}` });
   return { ok: !issues.some((i) => i.level === "error"), issues, rerun: [...rerun].sort((a, b) => a - b) };

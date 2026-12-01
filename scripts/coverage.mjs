@@ -249,6 +249,28 @@ ok(/전 단위 vs 한계 할인/.test(P.briefOf(plan, 16).user), "briefOf v2 car
 const noLedger = P.parsePlan(read("9gang-plan.txt"));
 ok(!noLedger.ledger && !P.briefOf(noLedger, 4).v2 && P.checkCoverage(noLedger).skipped.length === 1, "without a ledger: v1 brief path, coverage skipped");
 
+console.log("dry-run fixes (tolerant parsing, BASE forms, stricter study lint)");
+{
+  const S = await jiti.import(path.join(ROOT, "lib/film/script.ts"));
+  const T = LG.parseLedger("- **ITEM** i1 ｜ p.3 ｜ kind=def ｜ w=5 ｜ vital ｜ 뜻 ｜ box=0,0,1,1\n2. SYMBOL h=보유비율[/년] unsure; D=수요[개/기간]\nBLANK p.1 | 표지\nBLANK p.2 (목차)\nEX: i1 | p.3 | a=1 | ans: b=2");
+  ok(T.items[0]?.id === "i1" && T.items[0].w === 1.5 && T.blanks.join() === "1,2" && T.notes.length === 0, "ledger: bullets, bold, numbering, fullwidth bars, BLANK with a note, w from kind, EX without decision=");
+  const h = T.symbols.find((x) => x.sym === "h");
+  ok(h && h.unit === "/년" && h.unsure === true && h.name === "보유비율", "ledger: \"unsure\" after the unit marks the symbol and keeps the unit");
+  const M = LG.mergeLedgers(["SYMBOL D=수요[개/기간]", "SYMBOL D=연간 수요[개/년]"]);
+  ok(M.symbols[0].unit === "개/년", "mergeLedgers keeps the more specific unit");
+  const pl = P.parsePlan(P.cleanPlan("```\n1. SERIES s\n- **SHORT** 1 ｜ t ｜ pic=curve ｜ covers=i1\n```"));
+  ok(pl.series === "s" && pl.shorts[0]?.pic === "curve" && pl.shorts[0].covers?.[0] === "i1", "plan: fences, numbering, bullets, bold, fullwidth bars");
+  const bl = 'BASE b2 plot xr=0..20000 yr=340000..380000 xl="Q" yl="C" fns=t0:"1e6/x+3*x"@0..4999;t1:"1e6/x+2*x"@5000..;mc:flat 6000000';
+  const low = S.lowerBase(bl);
+  ok(low[1] === 'pfn b2 t0 "1e6/x+3*x" range=0..4999 c=ink' && low[2] === 'pfn b2 t1 "1e6/x+2*x" range=5000.. c=ink' && low[3] === "pflat b2 mc 6000000 c=grey ybreak", "BASE pieces (@a..b) and flat lines lower to range= and pflat … ybreak");
+  const step = P.checkSeries(P.parsePlan('SERIES s\nBASE b2 plot xr=0..20000 yr=0..9 xl="Q" yl="C" fns=t0:"x";t1:"x"\nSHORT 1 | t | pic=step | arc=worked | lay=full | base=b2 | covers=i1'));
+  ok(step.some((i) => i.level === "error" && i.code === "base"), "checkSeries: a step BASE without ranges is an error");
+  const bl1 = 'BASE b1 plot xr=0..2500 yr=0..250000 xl="Q" yl="C" fns=oc:"48e6/x";mc:"6000000"';
+  const sc = (lines) => S.parseScript("TITLE x\n#1 | s\n" + lines.join("\n")).script;
+  ok(S.lintBase(sc(["plot b1 xr=0..2500 yr=0..250000 xl=\"Q\" yl=\"C\" textbook", 'pfn b1 oc "48e6/x" c=S', 'pfn b1 mc "6000000" c=grey']), bl1).length === 0, "a constant pfn above the axes is drawn as pflat … ybreak and keeps the BASE");
+  ok(S.lintBase(sc(["plot b1 xr=0..2500 yr=0..250000 xl=\"Q\" yl=\"C\" textbook", 'pfn b1 oc "48e6/x" c=S']), bl1).some((i) => /missing/.test(i.msg)), "lintBase: a dropped BASE line is an error");
+}
+
 console.log("C4–C7 on written shorts");
 const shortText = `TITLE x\n#1 | s\nplot b1 xr=0..2500 yr=0..250000\neq e "Q^* = sqrt(2*D*S/(H*Z))"\n=== STUDY\nEXPLAIN why=주문비는 횟수×1회비용\nQUIZ | kind=mcq | q | a | b\n`;
 const withShorts = P.checkCoverage(plan, L, { pages: 47, shorts: { 4: shortText, 5: shortText, 6: shortText } });
