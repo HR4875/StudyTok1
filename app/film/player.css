@@ -275,3 +275,8 @@
 .film .textbtn[disabled] { opacity: .6; cursor: default; }
 .film .fend .homelinks { display: flex; justify-content: center; gap: 16px; }
 .film .fend .homelinks .textbtn { width: auto; }
+
+/* 12/1 위쪽 줄 2B: 뒤로 · 제목(아래 작은 줄에 몇 편째·쪽) · 소리 · ⋯ */
+.film .fttl { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.film .fttl > b { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.film .fttl .fpg { margin-left: 0; font: 600 12px/1.1 var(--f-body, inherit); color: var(--muted); opacity: 1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

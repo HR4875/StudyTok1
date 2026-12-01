@@ -33,6 +33,14 @@ const ICONS = {
     </>
   ),
   up: <path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 19h14" {...stroke(2.2)} />,
+  down: <path d="M6 9.5l6 6 6-6" {...stroke(2.2)} />,
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.9" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.9" fill="currentColor" />
+      <circle cx="19" cy="12" r="1.9" fill="currentColor" />
+    </>
+  ),
   chev: <path d="M9.5 5.5l6.5 6.5-6.5 6.5" {...stroke(2.2)} />,
   home: <path d="M12 3.2 3 10.3V21h6.2v-6h5.6v6H21V10.3z" fill="currentColor" />,
   list: <path d="M4 5h16v3H4zm0 5.5h16v3H4zM4 16h10v3H4z" fill="currentColor" />,

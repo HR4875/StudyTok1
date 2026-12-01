@@ -223,6 +223,7 @@ export default function SeriesView({ id }: { id: string }) {
   const gen = useGen();
   const mine = !!gen.busy && gen.busy.kind === "short" && gen.busy.sid === id ? gen.busy : null;
   const now = useNow(!!mine);
+  const [open, setOpen] = useState(false);
   // 서버 확인이 앞에서 실패했으면 이 화면에 들어올 때 다시 묻는다
   useEffect(() => {
     initGen();
@@ -234,6 +235,11 @@ export default function SeriesView({ id }: { id: string }) {
   const ks = Array.from({ length: n }, (_, i) => i + 1);
   const next = ks.find((k) => !have.includes(k));
   const done = have.filter((k) => seenOf(id, k)?.done).length;
+  // 안 만든 편은 다음 한 편만 두고 접는다 (만드는 중이거나 실패한 편은 늘 보인다)
+  const live = (k: number) => have.includes(k) || k === next || (gen.busy?.kind === "short" && gen.busy.sid === id && gen.busy.k === k) || (gen.error?.kind === "short" && gen.error.sid === id && gen.error.k === k);
+  const hide = open ? [] : ks.filter((k) => !live(k));
+  const folded = hide.length > 1 ? hide : [];
+  const shown = ks.filter((k) => !folded.includes(k));
   // 이어 보기: 아직 다 보지 않은 첫 편 (모두 봤으면 첫 편)
   const cont = have.find((k) => !seenOf(id, k)?.done) ?? have[0];
   const head = splitTitle(s.title || "이름 없는 시리즈");
@@ -277,9 +283,15 @@ export default function SeriesView({ id }: { id: string }) {
       {/* 미리 만드는 편은 목록의 그 줄에서만 알린다: 누르지 않은 것 때문에 화면이 밀려 내려가지 않게 */}
       {mine && !mine.ahead ? <Making s={s} k={mine.k} message={mine.message} t0={mine.t0} have={have} /> : null}
       <div className="list">
-        {ks.map((k) => (
+        {shown.map((k) => (
           <ShortRow key={k} s={s} k={k} first={k === next} gen={gen} now={now} />
         ))}
+        {folded.length ? (
+          <button className="fold" type="button" aria-expanded="false" onClick={() => setOpen(true)}>
+            {`${folded.length}편 더 만들 수 있어요`}
+            <Icon name="down" />
+          </button>
+        ) : null}
       </div>
       {have.length ? <MoreBox sid={id} /> : null}
       {have.length < n && noteOf(gen, id) ? <p className="note">{noteOf(gen, id)}</p> : null}

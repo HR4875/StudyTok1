@@ -493,3 +493,7 @@ html:has(.film), body:has(.film) { background: #F2F4F6; }
 .film .morebox .fine { margin: 4px 0 10px; }
 .film .morebox .fine.err { color: var(--red); }
 .film .pcover .btn.small, .film .morebox .btn.small { background: var(--blue-soft); color: var(--ocean); }
+
+/* 12/1 시리즈 목록 1A: 안 만든 편은 다음 한 편만 두고 접는다 */
+.film .list > .fold { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 52px; padding: 0; border: 0; border-top: 1px solid var(--line1); background: none; color: var(--muted); font: 700 14px/1 var(--f-body); cursor: pointer; }
+.film .list > .fold svg { width: 18px; height: 18px; }
