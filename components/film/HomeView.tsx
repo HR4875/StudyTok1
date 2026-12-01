@@ -38,7 +38,7 @@ function FirstHome({ paused }: { paused: boolean }) {
         이런 <em>60초 영상</em>이 돼요
       </h1>
       <div className="home-cta">
-        <p className="fine center">PDF · 워드 · PNG · JPG 사진 모두 올릴 수 있어요</p>
+        <p className="fine center">PDF · 워드 · 사진(PNG, JPG) 모두 올릴 수 있어요</p>
         <a className="btn primary" href="#make">
           자료 올리기
         </a>
@@ -141,7 +141,7 @@ function BackHome({ paused }: { paused: boolean }) {
         </span>
       </a>
       <div className="home-cta">
-        <p className="fine center">PDF · 워드 · PNG · JPG 사진 모두 올릴 수 있어요</p>
+        <p className="fine center">PDF · 워드 · 사진(PNG, JPG) 모두 올릴 수 있어요</p>
         <a className="btn primary" href="#make">
           새 자료 올리기
         </a>
