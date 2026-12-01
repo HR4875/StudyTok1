@@ -62,7 +62,7 @@ function FirstHome({ paused }: { paused: boolean }) {
         </a>
         <Links
           items={[
-            { label: "예시 시리즈 더 보기", href: "#ex" },
+            { label: "PDF 없이 먼저 보기", href: "#ex" },
             { label: "요금제", href: "#price" },
           ]}
         />
@@ -151,7 +151,7 @@ function BackHome() {
   // 복습 대기만 있으면 시연용으로 하루 뒤로 보낼 수 있다 (작은 링크)
   if (demo && !due && wait) links.push({ label: `시연: 하루 뒤로 이동 (복습 대기 ${wait}개)`, onClick: () => setClockDays(clockDays() + 1) });
   if (main.href !== "#make") links.push({ label: "새 자료 올리기", href: "#make" });
-  links.push({ label: "다른 예시 둘러보기", href: "#ex" });
+  links.push({ label: "PDF 없이 예시 보기", href: "#ex" });
   links.push({ label: "요금제", href: "#price" });
 
   return (
