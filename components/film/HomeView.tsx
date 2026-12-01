@@ -4,6 +4,7 @@
 //   한 편이라도 열어 본 사람: 이어서 보기 · 오늘 복습(있을 때만) · 다른 예시 한 줄 → "새 자료 올리기"
 import { getSeries, entryOf, madeKs, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
 import { clockDays, dueReviews, hasWatched, lastProgress, lastSeries, setClockDays, spacedOn, useStudy, waitingReviews } from "@/lib/film/study";
+import { HOST } from "@/lib/film/host";
 import { Loop } from "./BrowseView";
 import { Icon } from "./icons";
 import { Logo, Tabs } from "./parts";
@@ -26,7 +27,7 @@ function FirstHome({ paused }: { paused: boolean }) {
     <div className="home first">
       <Top />
       <a className="hvid" href="#ex" aria-label="예시 영상 더 보기">
-        <Loop id="a" paused={paused} />
+        <Loop src={HOST.heroVideo} paused={paused} />
         <span className="hplay" aria-hidden="true">
           <Icon name="play" />
         </span>
