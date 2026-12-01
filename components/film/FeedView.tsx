@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { H, W, type Script } from "@/lib/film";
 import { HOST } from "@/lib/film/host";
 import { getPrefs, getSeries, listSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
-import { dueReviews, finishProgress, introSeen, progressOf, recordReview, saveProgress, seeIntro, spacedOn, useStudy } from "@/lib/film/study";
+import { dueReviews, finishProgress, introSeen, progressOf, recordReview, reviewSteps, saveProgress, seeIntro, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import { continueRange } from "./makeDraft";
 import { answerMoreKey, isMoreKey, moreKey, moreQ, moreSet, moreWrongKs, useMore } from "@/lib/film/more";
 import type { Quiz } from "@/lib/film";
@@ -16,6 +16,7 @@ import { Icon } from "./icons";
 import { blip } from "./PlayerAudio";
 import { Ahead, Settings } from "./Player";
 import { EMPTY_VIEW, createPlayer, spanOf, type PlayerApi, type PlayerView } from "./PlayerEngine";
+import ReportSheet, { isReported, MoreMenu } from "./ReportSheet";
 import Still from "./Still";
 
 /** 퀴즈 장의 꼬리표: review는 간격 복습으로 다시 나온 것, wrong은 틀린 문제 다시 풀기 */
@@ -252,7 +253,7 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
       <p className="qkick">
         {tag === "review" ? "복습 문제" : tag === "wrong" ? "다시 풀기" : tag === "more" ? "새 문제 · " + titleOf(sid, q.k ?? k) : "확인 문제"}
       </p>
-      {intro ? <p className="rintro">1·3·7일 간격 복습이에요 · 설정에서 끌 수 있어요</p> : null}
+      {intro ? <p className="rintro">{`${stepsLabel()} 간격 복습이에요 · 설정에서 끌 수 있어요`}</p> : null}
       <div className={"q" + (q.q.length > 40 ? " long" : "")}>{q.q}</div>
       <div className="opts">
         {q.choices.map((c, m) => {
@@ -394,7 +395,7 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
           <div className="fres">
             <div>
               <span>맞힌 문제</span>
-              <b>3일·7일 뒤 한 번 더</b>
+              <b>{reviewSteps().length > 1 ? `${reviewSteps().slice(1).map((d) => `${d}일`).join("·")} 뒤 한 번 더` : "내일 한 번 더"}</b>
             </div>
             <div>
               <span>틀린 문제</span>
@@ -439,7 +440,7 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
           {spaced && right ? (
             <div>
               <span>맞힌 문제 복습</span>
-              <b>3일 뒤</b>
+              <b>{reviewSteps().length > 1 ? `${reviewSteps()[1]}일 뒤` : "내일"}</b>
             </div>
           ) : null}
         </div>
@@ -522,6 +523,9 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const api = useRef<PlayerApi | null>(null);
   const [view, setView] = useState<PlayerView>(EMPTY_VIEW);
   const [sets, setSets] = useState(false);
+  // "내용이 이상해요" 신고 시트를 연 편 (12/1)
+  const [report, setReport] = useState(0);
+  const [menu, setMenu] = useState(false);
   const [streak, setStreak] = useState(0);
   const prefs = getPrefs();
   const cur = items[Math.min(index, items.length - 1)];
@@ -596,7 +600,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   // 아래·위 글쇠로도 넘긴다 (영상의 글쇠는 엔진이 받는다)
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (sets) return;
+      if (sets || menu || report) return;
       if (["ArrowDown", "PageDown", "j"].includes(e.key)) {
         e.preventDefault();
         scrollTo(index + 1);
@@ -607,7 +611,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [index, scrollTo, sets]);
+  }, [index, scrollTo, sets, menu, report]);
 
   // 주소는 지금 보는 편을 따라간다 (뒤로 가기 기록은 남기지 않는다)
   useEffect(() => {
@@ -635,7 +639,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   return (
     <div className="watch feed" role="dialog" aria-modal="true" aria-label={label}>
       <div className="wcol">
-        <div className="fscroll" ref={scroller} onScroll={onScroll} inert={sets}>
+        <div className="fscroll" ref={scroller} onScroll={onScroll} inert={sets || menu || !!report}>
           {items.map((it, i) => (
             <section key={it.key} className="fitem" style={{ zIndex: items.length - i }} aria-label={it.kind === "short" ? titleOf(sid, it.k) : it.kind === "quiz" ? "퀴즈" : "끝"}>
               <div
@@ -672,12 +676,16 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
           ))}
         </div>
         {/* 위쪽 줄: 뒤로 · 제목(아래 작은 줄에 몇 편째·쪽) · 소리 · ⋯ */}
-        <div className="fbar" inert={sets}>
+        <div className="fbar" inert={sets || menu || !!report}>
           <a className="ib" href={close} aria-label="닫기">
             <Icon name="back" />
           </a>
           <span className="fttl">
-            <b>{cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}</b>
+            <b>
+              {/* 신고한 편 표시는 제목 앞에 둔다 (제목이 길어 잘려도 보이게) */}
+              {cur?.kind === "short" && isReported(sid, cur.k) ? <small className="rflag">확인 필요</small> : null}
+              {cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}
+            </b>
             {sline ? <small className="fpg">{sline}</small> : null}
           </span>
           {cur?.kind === "short" ? (
@@ -685,7 +693,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
               <button type="button" className="ib" aria-label={prefs.sound ? "소리 끄기" : "소리 켜기"} onClick={() => api.current?.toggleSound()}>
                 <Icon name={prefs.sound ? "sound" : "mute"} />
               </button>
-              <button type="button" className="ib" aria-label="더 보기: 보기 설정" onClick={() => setSets(true)}>
+              <button type="button" className="ib" aria-label="더 보기" aria-haspopup="dialog" onClick={() => setMenu(true)}>
                 <Icon name="more" />
               </button>
             </>
@@ -693,6 +701,20 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
         </div>
         {cur?.kind === "short" ? <Ahead sid={sid} k={cur.k} due={due} /> : null}
         {sets && <Settings api={api} sid={sid} k={curK} onClose={() => setSets(false)} />}
+        {menu && cur?.kind === "short" ? (
+          <MoreMenu
+            onClose={() => setMenu(false)}
+            onSettings={() => {
+              setMenu(false);
+              setSets(true);
+            }}
+            onReport={() => {
+              setMenu(false);
+              setReport(cur.k);
+            }}
+          />
+        ) : null}
+        {report ? <ReportSheet sid={sid} k={report} onClose={() => setReport(0)} /> : null}
       </div>
     </div>
   );

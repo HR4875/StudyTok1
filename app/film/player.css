@@ -275,8 +275,21 @@
 .film .textbtn[disabled] { opacity: .6; cursor: default; }
 .film .fend .homelinks { display: flex; justify-content: center; gap: 16px; }
 .film .fend .homelinks .textbtn { width: auto; }
+/* "내용이 이상해요" 신고 시트 (12/1) */
+.film .rpt-sub { margin-top: 6px; font: 600 14px/1.5 var(--f-body); color: var(--muted); }
+.film .rpt-list { display: grid; gap: 10px; margin-top: 18px; }
+.film .rpt-opt { width: 100%; min-height: 52px; padding: 12px 16px; border-radius: 14px; border: 2px solid var(--rule); background: var(--white); color: var(--ink); text-align: left; font: 700 16px/1.3 var(--f-body); }
+.film .rpt-opt:active { background: var(--chip); }
+.film .rpt-note { margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: var(--chip); font: 700 14.5px/1.55 var(--f-body); color: var(--ink); }
+.film .fttl .rflag { margin-right: 6px; padding: 2px 6px; border-radius: 6px; background: #ffe58a; color: #191f28; font: 800 11px/1.2 var(--f-body, inherit); letter-spacing: 0; vertical-align: 2px; }
 
 /* 12/1 위쪽 줄 2B: 뒤로 · 제목(아래 작은 줄에 몇 편째·쪽) · 소리 · ⋯ */
 .film .fttl { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
 .film .fttl > b { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .film .fttl .fpg { margin-left: 0; font: 600 12px/1.1 var(--f-body, inherit); color: var(--muted); opacity: 1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ⋯ 메뉴: 테두리 없는 줄, 두 줄 사이만 구분선 (12/1 디자인) */
+.film .mlist { margin-top: 4px; }
+.film .mrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 0 4px; border: 0; background: none; color: var(--ink); text-align: left; font: 700 16px/1.3 var(--f-body); cursor: pointer; }
+.film .mrow + .mrow { border-top: 1px solid var(--line1); }
+.film .mrow small { font: 600 13px/1.2 var(--f-body); color: var(--muted); }
+.film .mrow:active { background: var(--chip); }

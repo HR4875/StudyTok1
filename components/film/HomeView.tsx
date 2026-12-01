@@ -1,9 +1,11 @@
 "use client";
-// 홈 (11/29, 토스 원칙 벤치마킹 A+C안): 큰 버튼은 하나, 테두리 없이 흰 칸만.
+// 홈 (11/29 토스 원칙 A+C안, 12/1 듀오링고·토스 참고 "지금 할 일 하나만 크게"): 큰 버튼은 하나, 나머지는 아래 작은 링크.
 //   처음 들어온 사람: 예시 영상이 화면 절반 → "자료 올리기"
-//   한 편이라도 열어 본 사람: 이어서 보기 · 오늘 복습(있을 때만) · 다른 예시 한 줄 → "새 자료 올리기"
+//   한 편이라도 열어 본 사람: 오늘 복습 → 이어보기 → 새 자료 올리기 중 지금 할 일 하나 → 그 주 버튼
+import type { ReactNode } from "react";
 import { getSeries, entryOf, madeKs, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
-import { clockDays, dueReviews, hasWatched, lastProgress, lastSeries, setClockDays, spacedOn, useStudy, waitingReviews } from "@/lib/film/study";
+import { isDemo, demoDaysLabel } from "@/lib/demo";
+import { clockDays, dueReviews, hasWatched, lastProgress, setClockDays, spacedOn, stepsLabel, useStudy, waitingReviews } from "@/lib/film/study";
 import { HOST } from "@/lib/film/host";
 import { Loop } from "./BrowseView";
 import { Icon } from "./icons";
@@ -14,10 +16,26 @@ function Top() {
   return (
     <header className="top htop">
       <Logo />
-      <a className="toplink" href="#price">
-        요금제
-      </a>
     </header>
+  );
+}
+
+/** 맨 아래 작은 링크 줄 (12/1 기획: 듀오링고·토스처럼 큰 버튼은 지금 할 일 하나, 나머지는 작게) */
+function Links({ items }: { items: { label: string; href?: string; onClick?: () => void }[] }) {
+  return (
+    <nav className="hlinks" aria-label="다른 할 일">
+      {items.map((it) =>
+        it.href ? (
+          <a key={it.label} className="textbtn" href={it.href}>
+            {it.label}
+          </a>
+        ) : (
+          <button key={it.label} type="button" className="textbtn" onClick={it.onClick}>
+            {it.label}
+          </button>
+        ),
+      )}
+    </nav>
   );
 }
 
@@ -42,82 +60,100 @@ function FirstHome({ paused }: { paused: boolean }) {
         <a className="btn primary" href="#make">
           자료 올리기
         </a>
-        <a className="textbtn" href="#ex">
-          예시 시리즈 더 보기
-        </a>
+        <Links
+          items={[
+            { label: "PDF 없이 먼저 보기", href: "#ex" },
+            { label: "요금제", href: "#price" },
+          ]}
+        />
       </div>
       <Tabs on="home" />
     </div>
   );
 }
 
-/** 이어서 보기: 가장 최근에 보다 만 편부터. 다 본 시리즈만 있으면 그 시리즈를 다시 보기로 */
-function Resume() {
+/** 이어볼 편: 가장 최근에 보다 만 편 (다 본 시리즈는 넣지 않는다) */
+function resumeInfo() {
   const p = lastProgress((sid, k) => !!entryOf(sid, k));
-  const last = p ? { sid: p.sid, done: false } : lastSeries((sid) => !!getSeries(sid));
-  if (!last) return null;
-  const s = getSeries(last.sid);
+  if (!p) return null;
+  const s = getSeries(p.sid);
   if (!s) return null;
   const n = totalOf(s);
-  const have = madeKs(s);
-  const done = have.filter((k) => seenOf(s.id, k)?.done).length;
-  const k = p ? p.k : (have[0] ?? 1);
-  const href = p ? `#w-${p.sid}-${p.k}` : s.kind === "ex" ? `#w-${s.id}-${k}` : "#s-" + s.id;
-  const name = s.kind === "ex" ? titleOf(s.id, k) : s.title || titleOf(s.id, k);
+  const done = madeKs(s).filter((k) => seenOf(s.id, k)?.done).length;
+  const name = s.kind === "ex" ? titleOf(s.id, p.k) : s.title || titleOf(s.id, p.k);
   const subject = s.kicker.replace(/^내 자료 · /, "").split(" · ")[0];
-  return (
-    <>
-      <h2 className="hsec">{p ? "이어서 보기" : "다시 보기"}</h2>
-      <a className="hcard cont" href={href}>
-        <span className="th">{have.length ? <Still sid={s.id} k={p ? p.k : k} /> : null}</span>
-        <span className="x">
-          {subject ? <small>{subject}</small> : null}
-          <b>{name}</b>
-          {n > 1 ? (
-            <span className="pb" aria-hidden="true">
-              <i style={{ width: Math.round((done / n) * 100) + "%" }} />
-            </span>
-          ) : null}
-          <span className="m">{p ? (n > 1 ? `${n}편 중 ${done}편 봤어요 · 다음 ${p.k}편` : "보던 곳부터") : "다 봤어요 · 처음부터 다시 보기"}</span>
-        </span>
-        <span className="chev" aria-hidden="true">
-          <Icon name="chev" />
-        </span>
-      </a>
-    </>
-  );
+  const href = `#w-${p.sid}-${p.k}`;
+  const action = n > 1 ? `${p.k}편부터 이어보기` : "이어보기";
+  return { sid: s.id, k: p.k, n, done, name, subject, href, action };
 }
 
-/** 오늘 복습: 1·3·7일 간격으로 돌아온 문제. 있을 때만 보인다. 기다리는 것만 있으면 시연용으로 하루 뒤로 보낼 수 있다 */
-function Review() {
-  if (!spacedOn()) return null;
-  const due = dueReviews().length;
-  const wait = waitingReviews();
-  if (!due && !wait) return null;
-  return (
-    <>
-      <h2 className="hsec">오늘 복습</h2>
-      <div className="hcard rev">
-        <span className="x">
-          <b>{due ? `틀렸던 문제 ${due}개` : `복습 기다리는 문제 ${wait}개`}</b>
-          <span className="m">{(due ? "1·3·7일 간격으로 다시 풀어요" : "오늘은 풀 문제가 없어요") + (clockDays() ? ` · 가상 날짜 +${clockDays()}일` : "")}</span>
-        </span>
-        {due ? (
-          <a className="softbtn" href="#r-today">
-            풀기
-          </a>
-        ) : (
-          <button type="button" className="softbtn" onClick={() => setClockDays(clockDays() + 1)}>
-            하루 뒤로 (시연)
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
+/**
+ * 다시 들어온 사람 (12/1 기획: "홈은 지금 할 것 하나만 크게").
+ * 오늘 복습 → 보던 편 이어보기 → 새 자료 올리기 순으로 하나만 큰 카드와 주 버튼으로 보이고, 나머지는 아래 작은 링크로.
+ */
+function BackHome() {
+  const due = spacedOn() ? dueReviews().length : 0;
+  const wait = spacedOn() ? waitingReviews() : 0;
+  const r = resumeInfo();
+  const days = clockDays();
+  const demo = isDemo();
+  const links: { label: string; href?: string; onClick?: () => void }[] = [];
 
-/** 다시 들어온 사람: 할 일을 먼저 보여 준다 */
-function BackHome({ paused }: { paused: boolean }) {
+  let card: ReactNode = null;
+  let main: { label: string; href: string };
+  if (due) {
+    card = (
+      <>
+        <h2 className="hsec">지금 할 일</h2>
+        <a className="hcard big rev" href="#r-today">
+          <span className="x">
+            <small>오늘 복습</small>
+            <b>{`복습할 문제 ${due}개`}</b>
+            <span className="m">{`${stepsLabel()} 간격으로 다시 풀어요`}</span>
+            {demo && days ? <span className="m">{demoDaysLabel(days)}</span> : null}
+          </span>
+          <span className="chev" aria-hidden="true">
+            <Icon name="chev" />
+          </span>
+        </a>
+      </>
+    );
+    main = { label: `오늘 복습 ${due}개 풀기`, href: "#r-today" };
+    if (r) links.push({ label: r.action, href: r.href });
+  } else if (r) {
+    card = (
+      <>
+        <h2 className="hsec">지금 할 일</h2>
+        <a className="hcard big cont" href={r.href}>
+          <span className="th">
+            <Still sid={r.sid} k={r.k} />
+          </span>
+          <span className="x">
+            {r.subject ? <small>{r.subject}</small> : null}
+            <b>{r.name}</b>
+            {r.n > 1 ? (
+              <span className="pb" aria-hidden="true">
+                <i style={{ width: Math.round((Math.max(r.done, r.k - 1) / r.n) * 100) + "%" }} />
+              </span>
+            ) : null}
+            <span className="m">{r.n > 1 ? `${r.n}편 중 ${r.k}편 보는 중` : "보던 곳부터"}</span>
+          </span>
+          <span className="chev" aria-hidden="true">
+            <Icon name="chev" />
+          </span>
+        </a>
+      </>
+    );
+    main = { label: r.action, href: r.href };
+  } else {
+    main = { label: "새 자료 올리기", href: "#make" };
+  }
+  // 복습 대기만 있으면 시연용으로 하루 뒤로 보낼 수 있다 (작은 링크)
+  if (demo && !due && wait) links.push({ label: `시연: 하루 뒤로 이동 (복습 대기 ${wait}개)`, onClick: () => setClockDays(clockDays() + 1) });
+  if (main.href !== "#make") links.push({ label: "새 자료 올리기", href: "#make" });
+  links.push({ label: "PDF 없이 예시 보기", href: "#ex" });
+  links.push({ label: "요금제", href: "#price" });
+
   return (
     <div className="home again">
       <Top />
@@ -126,25 +162,13 @@ function BackHome({ paused }: { paused: boolean }) {
         <br />
         <em>10분</em>만 봐요
       </h1>
-      <Resume />
-      <Review />
-      <a className="hcard mini" href="#ex">
-        <span className="th">
-          <Loop id="a" paused={paused} />
-        </span>
-        <span className="x">
-          <b>다른 예시 둘러보기</b>
-          <span className="m">영상 디자인 여섯 가지와 바로 볼 수 있는 시리즈</span>
-        </span>
-        <span className="chev" aria-hidden="true">
-          <Icon name="chev" />
-        </span>
-      </a>
+      {card}
       <div className="home-cta">
-        <p className="fine center">PDF · 워드 · 사진(PNG, JPG) 모두 올릴 수 있어요</p>
-        <a className="btn primary" href="#make">
-          새 자료 올리기
+        {main.href === "#make" ? <p className="fine center">PDF · 워드 · 사진(PNG, JPG) 모두 올릴 수 있어요</p> : null}
+        <a className="btn primary" href={main.href}>
+          {main.label}
         </a>
+        <Links items={links} />
       </div>
       <Tabs on="home" />
     </div>
@@ -154,5 +178,5 @@ function BackHome({ paused }: { paused: boolean }) {
 export default function HomeView({ paused }: { paused: boolean }) {
   useFilmStore();
   useStudy();
-  return hasWatched() ? <BackHome paused={paused} /> : <FirstHome paused={paused} />;
+  return hasWatched() ? <BackHome /> : <FirstHome paused={paused} />;
 }

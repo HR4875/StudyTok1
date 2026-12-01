@@ -1,9 +1,10 @@
 "use client";
 
+import { isDemo, demoDaysLabel } from "@/lib/demo";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { conceptNameOf, expandParts, isShowable, paletteOf, problemsOf, quizOf } from "@/lib/cards";
 import type { Card, Deck } from "@/lib/schema";
-import { clockOffsetDays, recordReview, setClockOffsetDays, type Settings } from "@/lib/storage";
+import { REVIEW_COUNTS, clockOffsetDays, graduateBeyond, recordReview, reviewNote, setClockOffsetDays, stepsLabel, type Settings } from "@/lib/storage";
 import { canSpeak, playSfx, primeVoice, setSoundEnabled, unlockAudio } from "@/lib/sfx";
 import { fallbackScene } from "@/lib/fallback";
 import { burstFrom } from "@/lib/fx";
@@ -13,6 +14,7 @@ import QuizCard from "./QuizCard";
 import SceneCard, { type MotionSrc } from "./SceneCard";
 import StyleACard from "./StyleACard";
 import TextShortCard from "./TextShortCard";
+import { REPORT_REASONS, reasonLabel, reportOf, sendReport, type Report } from "@/lib/report";
 import { Sheet, Toast, useToast } from "./ui";
 
 type Item =
@@ -156,6 +158,11 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
   const [bestStreak, setBestStreak] = useState(0);
   const [quizMenu, setQuizMenu] = useState(false);
   const [detail, setDetail] = useState<Card | null>(null);
+  /** "내용이 이상해요" 신고 시트 (12/1 기획, 레드팀 1번) */
+  const [reportCard, setReportCard] = useState<Card | null>(null);
+  const [reported, setReported] = useState<Report | null>(null);
+  const [, setReportTick] = useState(0);
+  const reportKey = (c: Card) => `${deck.parentId ?? deck.id}:${c.id}`;
   const [notes, setNotes] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useToast();
@@ -372,7 +379,7 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
       return n;
     });
     // 간격 복습 일정: 처음 푼 퀴즈는 1일 뒤, 복습을 맞히면 1→3→7일→졸업, 틀리면 1일부터
-    if (settings.spacedReview) recordReview(deck.parentId ?? deck.id, item.card.id, ok, !!item.review);
+    if (settings.spacedReview) recordReview(deck.parentId ?? deck.id, item.card.id, ok, !!item.review, settings.reviewCount);
     if (item.review && !settings.reviewIntroSeen) onSettings({ ...settings, reviewIntroSeen: true });
     const wrong = new Set(deck.wrong ?? []);
     if (ok) {
@@ -511,7 +518,7 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
                   palette={paletteOf(it.card) ?? "blue"}
                   retry={it.retry}
                   label={it.retry ? "다시 도전" : it.review ? "복습" : "QUIZ"}
-                  note={it.review && !settings.reviewIntroSeen ? "1·3·7일 간격 복습이에요 · 설정에서 끌 수 있어요" : undefined}
+                  note={it.review && !settings.reviewIntroSeen ? `${stepsLabel(settings.reviewCount)} 간격 복습이에요 · 설정에서 끌 수 있어요` : undefined}
                   selected={answers[it.key] ?? null}
                   streak={streak}
                   onAnswer={(sel) => answer(it, sel, i)}
@@ -541,7 +548,7 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
                   </div>
                   {deck.drill === "review" ? (
                     <p className="mt-4 rounded-[16px] bg-[var(--blue-soft)] px-4 py-3 text-[14px] font-bold leading-relaxed text-[var(--ink)]">
-                      맞힌 문제는 3일·7일 뒤에 한 번 더, 틀린 문제는 내일 다시 나와요.
+                      {reviewNote(settings.reviewCount)}
                     </p>
                   ) : null}
                   {wrongCards.length ? (
@@ -737,6 +744,22 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
             >
               해설 보기 <span className="font-extrabold">›</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReported(null);
+                setReportCard(current.card);
+              }}
+              aria-label="내용이 이상해요 신고"
+              className="relative flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border-2 border-[var(--ink)] bg-white before:absolute before:inset-[-7px] before:content-[''] text-[15px] font-extrabold leading-none text-[var(--ink)] shadow-[0_2px_0_var(--ink)] transition-transform active:translate-y-[2px] active:shadow-none"
+            >
+              ⋯
+            </button>
+            {reportOf(reportKey(current.card)) ? (
+              <span className="rounded-full bg-[var(--yellow)] px-2 py-0.5 text-[11.5px] font-extrabold text-[var(--ink)]" title="신고한 카드예요. 원문과 함께 확인하세요.">
+                확인 필요
+              </span>
+            ) : null}
             {current.card.concept.pages ? (
               <span className="text-[13px] font-semibold" style={{ color: fg }}>{current.card.concept.pages}</span>
             ) : null}
@@ -774,6 +797,67 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
       ) : null}
 
       <Toast text={toast} />
+
+      {/* "내용이 이상해요" 신고: 이유 3개 → 브라우저·서버 로그에 남기고, 그 카드만 다시 만들기 제안 */}
+      <Sheet open={!!reportCard} onClose={() => setReportCard(null)} title={reported ? "신고했어요" : "내용이 이상해요"}>
+        {reportCard ? (
+          <div className="space-y-2.5 pb-2">
+            <p className="text-[13px] font-semibold text-[var(--muted)]">
+              {conceptNameOf(reportCard)}
+              {reportCard.concept.pages ? ` · ${reportCard.concept.pages}` : ""}
+            </p>
+            {!reported ? (
+              REPORT_REASONS.map((r) => (
+                <button
+                  key={r.v}
+                  type="button"
+                  onClick={() => {
+                    const rep = sendReport({
+                      key: reportKey(reportCard),
+                      app: "classic",
+                      deck: deck.title,
+                      term: conceptNameOf(reportCard),
+                      pages: reportCard.concept.pages,
+                      reason: r.v,
+                      sample: !!deck.sample,
+                    });
+                    setReported(rep);
+                    setReportTick((t) => t + 1);
+                    playSfx("tap");
+                  }}
+                  className="w-full rounded-[14px] border-[2.5px] border-[var(--ink)] bg-white px-4 py-3 text-left text-[15px] font-bold text-[var(--ink)] active:bg-[var(--paper)]"
+                >
+                  {r.label}
+                </button>
+              ))
+            ) : (
+              <>
+                <p className="rounded-[14px] bg-[var(--paper)] px-4 py-3 text-[14px] font-bold leading-relaxed text-[var(--ink)]">
+                  &lsquo;{reasonLabel(reported.reason)}&rsquo;로 남겼어요. 이 카드에는 &lsquo;확인 필요&rsquo; 표시가 붙고, 팀이 신고 내용을 확인해요.
+                </p>
+                {deck.sample ? (
+                  <p className="text-[13px] font-semibold leading-relaxed text-[var(--muted)]">예시 자료라 다시 만들 수는 없어요. 해설의 원문과 함께 확인해 주세요.</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRetryCard(reportCard.id);
+                      setReportCard(null);
+                      setToast("이 카드만 새로 만들어요");
+                    }}
+                    className="press font-display h-14 w-full rounded-[18px] bg-[var(--ocean)] text-[18px] text-white"
+                  >
+                    이 카드만 다시 만들기
+                  </button>
+                )}
+                <button type="button" onClick={() => setReportCard(null)} className="w-full py-2 text-[14px] font-bold text-[var(--muted)]">
+                  닫기
+                </button>
+              </>
+            )}
+          </div>
+        ) : null}
+      </Sheet>
 
       {/* explanation sheet */}
       <Sheet open={!!detail} onClose={() => setDetail(null)} title={detail?.concept.term}>
@@ -840,7 +924,7 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
               ["다 보면 다음 카드로", "autoNext"],
               ["순서 섞기", "shuffle"],
               ["틀린 문제 3장 뒤 다시", "retryWrong"],
-              ["간격 복습 (1·3·7일)", "spacedReview"],
+              [`간격 복습 (${stepsLabel(settings.reviewCount)})`, "spacedReview"],
             ] as const
           )
             // 목소리는 스타일A 카드에서만, 기기에 음성이 있을 때만 (무료 기기 음성)
@@ -877,11 +961,35 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
               )}
             </div>
           ))}
-          {settings.spacedReview ? (
+          {/* 복습 횟수 (11/27 기획): 고른 횟수만큼 맞히면 졸업. 간격 복습이 꺼져 있으면 흐리게 */}
+          <div className={`border-t-[1.5px] border-[var(--ink)]/10 py-3 ${settings.spacedReview ? "" : "opacity-40"}`}>
+            <span className="text-[15px] font-bold text-[var(--ink)]">복습 횟수</span>
+            <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="복습 횟수">
+              {REVIEW_COUNTS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.reviewCount === c}
+                  disabled={!settings.spacedReview}
+                  onClick={() => {
+                    if (c < settings.reviewCount) graduateBeyond(c);
+                    set({ reviewCount: c }, `복습 ${c}회 · ${stepsLabel(c)} 뒤에 다시`);
+                  }}
+                  className={`rounded-full border-2 border-[var(--ink)] px-2.5 py-1 text-[12.5px] font-bold ${
+                    settings.reviewCount === c ? "bg-[var(--ink)] text-white" : "bg-white text-[var(--ink)]"
+                  }`}
+                >
+                  {c}회 ({stepsLabel(c)})
+                </button>
+              ))}
+            </div>
+          </div>
+          {settings.spacedReview && isDemo() ? (
             <div className="flex items-center justify-between gap-2 border-t-[1.5px] border-[var(--ink)]/10 py-3">
               <span className="min-w-0 text-[15px] font-bold text-[var(--ink)]">
-                시연용 가상 날짜
-                <span className="block text-[12px] font-semibold text-[var(--muted)]">{clockDays ? `지금 +${clockDays}일 (가상)` : "복습을 미리 보려면 하루씩 넘겨요"}</span>
+                {demoDaysLabel(clockDays)}
+                <span className="block text-[12px] font-semibold text-[var(--muted)]">복습을 미리 보려면 하루씩 넘겨요</span>
               </span>
               <span className="flex shrink-0 gap-2">
                 {clockDays ? (
@@ -904,7 +1012,7 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
                     const n = clockDays + 1;
                     setClockOffsetDays(n);
                     setClockDays(n);
-                    setToast(`가상 날짜 +${n}일 · 홈에서 오늘 복습을 확인해요`);
+                    setToast(`${demoDaysLabel(n)} · 홈에서 오늘 복습을 확인해요`);
                   }}
                 >
                   하루 뒤로 ›

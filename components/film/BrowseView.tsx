@@ -1,6 +1,7 @@
 "use client";
-// 예시로 둘러보기 (#ex): 영상 디자인 A–F의 모션 예시와, 바로 볼 수 있는 내장 시리즈.
+// PDF 없이 먼저 보기 (#ex): 바로 볼 수 있는 내장 시리즈. 영상 디자인 A–F 갤러리는 시연 모드(?demo=1)에서만 아래에 보인다.
 import { useEffect, useRef, useState } from "react";
+import { isDemo } from "@/lib/demo";
 import { HOST } from "@/lib/film/host";
 import { listSeries, madeKs, totalOf, useFilmStore } from "@/lib/film/store";
 import { Icon } from "./icons";
@@ -40,29 +41,15 @@ export default function BrowseView({ paused }: { paused: boolean }) {
   useFilmStore();
   const [big, setBig] = useState<string | null>(null);
   const built = listSeries("built");
-  const d = DESIGNS.find((x) => x.id === big);
+  const demo = isDemo();
+  const d = demo ? DESIGNS.find((x) => x.id === big) : undefined;
   return (
     <div className="browse">
       <SubTop />
       <header className="shead">
-        <h1>예시로 둘러보기</h1>
-        <p className="sub">쇼츠가 입는 영상 디자인 여섯 가지와, 바로 볼 수 있는 시리즈예요.</p>
+        <h1>PDF 없이 먼저 보기</h1>
+        <p className="sub">PDF를 올리지 않아도 바로 볼 수 있는 예시 시리즈예요.</p>
       </header>
-      <Section title="영상 디자인 A–F" hint="누르면 크게 봐요">
-        <div className="dgrid">
-          {DESIGNS.map((x) => (
-            <button key={x.id} type="button" className="dcard" onClick={() => setBig(x.id)}>
-              <span className="phone">
-                <span className="in">
-                  <Loop id={x.id} paused={paused || !!big} />
-                </span>
-              </span>
-              <b>{x.name}</b>
-              <span>{x.what}</span>
-            </button>
-          ))}
-        </div>
-      </Section>
       <Section title="바로 볼 수 있는 시리즈">
         <div className="cards">
           {built.map((s) => {
@@ -80,6 +67,24 @@ export default function BrowseView({ paused }: { paused: boolean }) {
           })}
         </div>
       </Section>
+      {/* 디자인 갤러리는 팀 내부용: 시연 모드(?demo=1)에서만 보인다 (12/1 기획) */}
+      {demo ? (
+        <Section title="영상 디자인 A–F" hint="누르면 크게 봐요">
+          <div className="dgrid">
+            {DESIGNS.map((x) => (
+              <button key={x.id} type="button" className="dcard" onClick={() => setBig(x.id)}>
+                <span className="phone">
+                  <span className="in">
+                    <Loop id={x.id} paused={paused || !!big} />
+                  </span>
+                </span>
+                <b>{x.name}</b>
+                <span>{x.what}</span>
+              </button>
+            ))}
+          </div>
+        </Section>
+      ) : null}
       {d ? (
         <div className="dview" role="dialog" aria-modal="true" aria-label={d.name}>
           <div className="scrim" onClick={() => setBig(null)} />
