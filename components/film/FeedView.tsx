@@ -583,9 +583,10 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
             <Icon name="back" />
           </a>
           <span className="fttl">
+            {/* 신고한 편 표시는 제목 앞에 둔다 (제목이 길어 잘려도 보이게) */}
+            {cur?.kind === "short" && isReported(sid, cur.k) ? <small className="rflag">확인 필요</small> : null}
             {cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}
             {cur?.kind === "short" && pagesOf(sid, cur.k) ? <small className="fpg">{pagesOf(sid, cur.k)}</small> : null}
-            {cur?.kind === "short" && isReported(sid, cur.k) ? <small className="rflag">확인 필요</small> : null}
           </span>
           {cur?.kind === "end" ? null : drill ? <span className="count">{`${Math.min(quizAt, quizN)} / ${quizN}`}</span> : total && s?.kind !== "ex" ? <span className="count">{`${curK} / ${total}`}</span> : null}
           {cur?.kind === "short" ? (
