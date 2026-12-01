@@ -1,9 +1,10 @@
 "use client";
 // 모션 쇼츠 화면의 뼈대: 주소의 # 뒤를 읽어 화면을 고르고, 재생기는 그 화면 위에 덮어 띄운다.
 //   #home(또는 없음) 홈 · #ex 예시 둘러보기 · #mine 내 시리즈 · #s-<id> 시리즈 · #make 만들기 · #price 요금제
-//   재생기: #w-<id>-<k> 피드 · #x-<id> 틀린 문제 다시 풀기 · #r-today 오늘 복습
+//   재생기: #w-<id>-<k> 피드 · #x-<id> 틀린 문제 다시 풀기 · #q-<id>-<n> 같은 범위 새 문제 · #r-today 오늘 복습
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { initGen } from "@/lib/film/gen";
+import { moreSet } from "@/lib/film/more";
 import { entryOf, getSeries, unsavedMade, useFilmStore } from "@/lib/film/store";
 import { installPressFx } from "./fx";
 import HomeView from "./HomeView";
@@ -36,6 +37,8 @@ const isSeriesPage = (id: string) => {
 function watchOf(hash: string): Watch | null {
   const m = /^#w-([a-z0-9]+)-(\d+)$/.exec(hash);
   if (m) return { sid: m[1], k: Number(m[2]), drill: "" };
+  const q = /^#q-([a-z0-9]+)-(\d+)$/.exec(hash);
+  if (q) return { sid: q[1], k: Number(q[2]), drill: "more" };
   const x = /^#x-([a-z0-9]+)$/.exec(hash);
   if (x) return { sid: x[1], k: 0, drill: "wrong" };
   return hash === "#r-today" ? { sid: "", k: 0, drill: "review" } : null;
@@ -63,6 +66,7 @@ function fixOf(r: Route): string | null {
   if (r.watch) {
     if (r.watch.drill === "review") return null;
     if (r.watch.drill === "wrong") return getSeries(r.watch.sid) ? null : "#home";
+    if (r.watch.drill === "more") return moreSet(r.watch.sid, r.watch.k) ? null : isSeriesPage(r.watch.sid) ? "#s-" + r.watch.sid : "#home";
     if (entryOf(r.watch.sid, r.watch.k)) return null;
     return isSeriesPage(r.watch.sid) ? "#s-" + r.watch.sid : "#home";
   }

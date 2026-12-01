@@ -160,6 +160,8 @@ export interface TextCall {
   /** 길고 바뀌지 않는 지시문 (캐시됨) */
   system: string;
   user: string;
+  /** 글보다 앞에 붙이는 사진 (교재·필기 사진) */
+  images?: { type: "image/jpeg" | "image/png" | "image/webp"; data: string }[];
   /** true: 답하기 전에 생각한다 (길을 정하는 기획). false: 생각 없이 바로 쓴다 (정해진 길을 옮기는 대본) */
   think: boolean;
   /** 생각에 쓴 토큰도 여기에 들어간다 */
@@ -197,7 +199,14 @@ export async function callText(c: TextCall): Promise<TextResult> {
         model: m.id,
         max_tokens: c.maxTokens,
         system: [{ type: "text", text: c.system, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: c.user }],
+        messages: [
+          {
+            role: "user",
+            content: c.images?.length
+              ? [...c.images.map((im) => ({ type: "image" as const, source: { type: "base64" as const, media_type: im.type, data: im.data } })), { type: "text" as const, text: c.user }]
+              : c.user,
+          },
+        ],
         output_config: { effort: c.effort ?? DEFAULT_EFFORT },
         ...(thinking ? { thinking } : {}),
       },

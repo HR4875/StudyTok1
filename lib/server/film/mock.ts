@@ -2,7 +2,7 @@
 // 계획과 대본은 실제 제작 과정으로 만들어 둔 것이라, 점검과 재생은 실제와 같은 코드를 탄다.
 import { BUILT_SERIES } from "../../film/library";
 import { briefOf, checkScript, parsePlan, planToText, usablePlan, type SeriesPlan } from "../../film/plan";
-import type { FilmPlanRequest, FilmPlanResult, FilmShortResult } from "../../film/types";
+import type { FilmPlanRequest, FilmPlanResult, FilmQuizResult, FilmShortResult } from "../../film/types";
 import type { StreamEvent } from "../../schema";
 
 type Send = (ev: StreamEvent<unknown>) => void;
@@ -40,4 +40,16 @@ export async function mockShort(plan: SeriesPlan, k: number, send: Send): Promis
   }
   const c = checkScript(pick.raw, home.shorts[k] ? briefOf(plan, k) : null);
   return { raw: c.raw, scenes: c.scenes, dur: Math.round(c.dur * 10) / 10, errs: c.errs.length, calls: 1, fix: "", secs: Math.round((Date.now() - t0) / 100) / 10, model: "mock" };
+}
+
+/** 예시 모드의 새 문제: 내장 대본들의 확인 문제 가운데 아직 안 낸 것을 편 번호를 돌려 가며 붙인다 (내용이 시리즈와 다를 수 있다) */
+export async function mockQuiz(have: string[], ks: number[], n: number, send: Send): Promise<FilmQuizResult> {
+  const t0 = Date.now();
+  send({ type: "status", message: "같은 범위에서 새 문제를 고르는 중" });
+  await wait(700);
+  const seen = new Set(have);
+  const pool = BUILT_SERIES.flatMap((s) => Object.values(s.shorts).flatMap((x) => x.raw.split("\n").filter((l) => /^QUIZ\s/.test(l))));
+  const pick = pool.filter((l) => !seen.has(l.replace(/^QUIZ\s+/, "").split("|")[0].trim())).slice(0, n);
+  const lines = pick.map((l, i) => l.replace(/^QUIZ\s+/, `QUIZ ${ks[i % ks.length]} | `)).join("\n");
+  return { lines, n: pick.length, secs: Math.round((Date.now() - t0) / 100) / 10, model: "mock" };
 }
