@@ -13,6 +13,9 @@ export const LEAD = 0.3, TAIL = 0.9, TWEEN = 0.55;
 export const HOOK_SLOW = 1.6, HOOK = 2.0 * HOOK_SLOW, CARD = 2.6;
 /** Where pictures may sit: the sentence owns the top of the stage, the app's controls the bottom. */
 export const ZONE = { x0: 36, x1: 1044, y0: 500, y1: 1800 };
+/** The player's right rail (원문 · 쉽게) covers x 904..1053 from about y 880 to 1270. A textbook plot (v2 only, so the library
+ *  series draws as before) keeps its card, x-axis arrow, ticks and line names left of RAIL_X so nothing sits under the buttons. */
+export const RAIL_X = 880;
 /** While a question is on screen its answer buttons own everything below this line. */
 export const ASK_Y = 1290;
 /** The part of the screen the camera keeps the picture in (the sentence sits above it). */
@@ -734,6 +737,7 @@ export const plotMap = (p: Props) => {
   // the numbers of the vertical axis stand left of it ("20,000" is 120 wide): the plot gives up that much of its width so they stay on screen
   const lab = p.textbook ? plotLeft(p) - 20 : Math.min(150, Math.max(0, ...(Array.isArray(p.yt) ? p.yt : []).map((v: unknown) => approxW(fmtV(Number(v)), 36)))), need = ZONE.x0 + lab + 20; // a textbook plot also writes its lowest point's value there
   if (lab > 0 && x0 < need && w - (need - x0) > 300) { w -= need - x0; x0 = need; }
+  if (p.textbook && x0 + w + 20 > RAIL_X) w = Math.max(300, RAIL_X - 20 - x0); // the card ends at x0 + w + 20
   const xr = Array.isArray(p.xr) && p.xr.length === 2 ? p.xr : [0, 1], yr = Array.isArray(p.yr) && p.yr.length === 2 ? p.yr : [0, 1];
   // a flat line far above the data (pflat … ybreak) sits in a band at the top, over a ≈ break of the vertical axis: the data takes the rest
   if (Array.isArray(p.lines) && p.lines.some((l: Props) => l && l.ybreak)) {

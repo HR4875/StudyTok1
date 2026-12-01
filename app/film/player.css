@@ -119,6 +119,8 @@
 .film .why b { font: 800 17px/1 var(--f-title); margin-right: 6px; }
 .film .why b.ok { color: var(--blue); }
 .film .why b.no { color: var(--red); }
+/* 정답 칸 바로 아래의 "다음 문제 / 결과 보기"가 칸에 붙지 않게 (12/1 점검 v-16) */
+.film .qb > .btn { margin-top: 20px; }
 /* 해설 바텀 시트: 정답 = 연한 파랑, 오답 = 연한 빨강. 아래에서 0.38초 동안 올라온다 */
 .film .xsheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; max-width: 480px; margin: 0 auto; max-height: 72%; overflow: auto; padding: 20px var(--gut) calc(24px + env(safe-area-inset-bottom, 0px)); border-radius: 22px 22px 0 0; background: var(--blue-soft); display: grid; gap: 8px; animation: film-up .38s cubic-bezier(.2, .9, .3, 1.1) both; }
 .film .xsheet.no { background: var(--red-soft); }
@@ -300,8 +302,9 @@
 .film .srcchip::after { content: ""; position: absolute; inset: -6px -4px; }
 /* 오른쪽 줄: 원문 · 쉽게 */
 .film .vrail { position: absolute; right: 2.5%; top: 46%; z-index: 4; display: grid; gap: 12px; }
-.film .vbtn { display: grid; justify-items: center; gap: 3px; min-width: 52px; padding: 0; border: 0; background: none; color: #fff; font: 700 12px/1.1 var(--f-body); text-shadow: 0 1px 4px rgba(0, 0, 0, .55); cursor: pointer; }
-.film .vbtn .vi { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; background: rgba(25, 31, 40, .72); }
+/* 아이콘과 글씨를 함께 감싼 어두운 알약: 밝은 종이 스킨에서도 흰 글씨가 읽힌다 (12/1 점검 v-09). 반투명이라 뒤 장면이 비친다 */
+.film .vbtn { display: grid; justify-items: center; gap: 2px; width: 52px; padding: 4px 0 7px; border: 0; border-radius: 26px; background: rgba(25, 31, 40, .66); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14) inset; color: #fff; font: 700 12px/1.1 var(--f-body); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); cursor: pointer; }
+.film .vbtn .vi { display: grid; place-items: center; width: 44px; height: 40px; border-radius: 999px; background: none; }
 .film .vbtn .vi svg { width: 22px; height: 22px; }
 .film .vbtn:active .vi { transform: scale(.94); }
 /* 쉽게 풀어보기: 화면 아래 62% 시트 */
