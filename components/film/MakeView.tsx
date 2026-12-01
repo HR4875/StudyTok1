@@ -6,20 +6,21 @@ import { SKINS, SKIN_LIST } from "@/lib/film/skins";
 import { blocking, initGen, makePlan, retryGen, stopGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
+import { nextPartOf } from "@/lib/film/store";
 import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
-import { getDraft, setDraft, sourceOf, takeFile, useDraft, type MakeDraft } from "./makeDraft";
+import { FILE_ACCEPT, getDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
 
 type Way = "" | "pdf" | "topic" | "paste";
 const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
-  { id: "pdf", icon: "up", name: "PDF나 강의자료 올리기", hint: "전공책, 강의자료, 자격증 교재", ask: "자료를 올려 주세요" },
+  { id: "pdf", icon: "up", name: "PDF나 강의자료 올리기", hint: "PDF · 워드 · PNG·JPG 사진", ask: "자료를 올려 주세요" },
   { id: "topic", icon: "text", name: "주제만 적기", hint: "한 줄이면 돼요", ask: "어떤 주제로 만들까요?" },
   { id: "paste", icon: "note", name: "필기 붙여 넣기", hint: "노트 내용을 그대로 넣어요", ask: "내용을 붙여 넣어 주세요" },
 ];
 const wayOf = (d: MakeDraft): Way => (d.pages || d.file || d.resume ? "pdf" : d.paste.trim() ? "paste" : d.topic.trim() ? "topic" : "");
 
-const FILE_HINT = "글자가 들어 있는 PDF를 읽어요. 파일은 이 기기에서 열고, 뽑은 글자만 보내요.";
+const FILE_HINT = "PDF, 워드(.docx), PNG·JPG 사진 모두 올릴 수 있어요. 사진은 여러 장(최대 6장)을 한 번에 골라도 돼요.";
 
 /** 읽을 쪽을 잘못 적었으면 그 까닭 (괜찮으면 ""). 말없이 다른 쪽을 읽거나 엉뚱한 안내가 나오지 않게 한다. */
 function rangeProblem(d: MakeDraft): string {
@@ -41,14 +42,15 @@ async function submit() {
   }
   const topic = d.topic.trim();
   const source = sourceOf(d);
-  if (!topic && !source) {
+  const images = d.images;
+  if (!topic && !source && !images.length) {
     setDraft({ err: "주제를 적거나 자료를 올려 주세요." });
     return;
   }
   setDraft({ err: "" });
   const used = d.pages ? pickPages(d.pages, d.range, FILM_LIMITS.sourceChars).used : [];
-  const from = d.pages && used.length && d.pages.length ? { file: d.file, to: used[used.length - 1].n, last: d.pages[d.pages.length - 1].n } : undefined;
-  const id = await makePlan(topic, source, d.pages ? d.file : "", d.skin, from);
+  const from = d.pages && used.length && d.pages.length ? { file: d.file, start: used[0].n, to: used[used.length - 1].n, last: d.pages[d.pages.length - 1].n } : undefined;
+  const id = await makePlan(topic, source, d.pages || images.length ? d.file : "", d.skin, from, images);
   // 기다리는 동안 다른 화면으로 갔으면 그 화면을 그대로 둔다
   if (id && window.location.hash === "#make") window.location.hash = "#s-" + id;
 }
@@ -116,6 +118,20 @@ function amountOf(d: MakeDraft) {
   return { pct: Math.round((chars / cap) * 100), pages: sel.length, used: picked.used.length, all: picked.all, lo, hi, cut: picked.used.length < picked.all, chars: shown };
 }
 
+/** 만들기 직전 안내: 파일의 몇 쪽 중 어디로 몇 부를 만드는지, 나머지는 어떻게 이어 가는지 (파일 전체에서 만든다고 여기지 않게) */
+function rangeLine(d: MakeDraft): string {
+  if (!d.pages || d.pages.length < 2) return "";
+  const used = pickPages(d.pages, d.range, FILM_LIMITS.sourceChars).used;
+  if (!used.length) return "";
+  const last = d.pages[d.pages.length - 1].n;
+  const lo = used[0].n, hi = used[used.length - 1].n;
+  const part = nextPartOf(d.file, last);
+  const n = FILM_LIMITS.planDefault;
+  const span = lo === 1 && hi >= last ? `전체 ${last}쪽으로` : `${last}쪽 중 ${lo === hi ? lo : `${lo}–${hi}`}쪽으로`;
+  const rest = hi < last ? ` 나머지 ${hi + 1}–${last}쪽은 다 본 뒤 "이어서 만들기"로 ${part + 1}부를 만들 수 있어요.` : ` 한 번에 ${n}편까지라, ${n}편에 다 못 담은 쪽은 다 본 뒤 이어서 만들 수 있어요.`;
+  return `${span} ${part}부를 만들어요.` + rest;
+}
+
 /** 쪽 빨리 고르기 칩: 한 번에 되는 만큼(앞에서부터), 전체, 그다음 묶음 */
 function rangeChips(d: MakeDraft): { label: string; range: string }[] {
   if (!d.pages || d.pages.length < 2) return [];
@@ -152,7 +168,7 @@ function submitLabel(d: MakeDraft): string {
     const a = amountOf(d);
     if (a && a.lo && a.hi) return (a.lo === a.hi ? `${a.lo}쪽으로` : `${a.lo}–${a.hi}쪽으로`) + " 만들기";
   }
-  if (d.pages) return "올린 자료로 만들기";
+  if (d.pages || d.images.length) return "올린 자료로 만들기";
   if (d.paste.trim()) return "붙여 넣은 글로 만들기";
   if (d.topic.trim()) return "이 주제로 만들기";
   return "계획 세우고 1편 만들기";
@@ -219,12 +235,12 @@ export default function MakeView() {
     setStep(2);
   };
 
-  const pick = (f: File | undefined | null) => {
-    if (f) void takeFile(f);
+  const pick = (fs: FileList | File[] | null | undefined) => {
+    if (fs && fs.length) void takeFiles(fs);
   };
   const onDrop = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
-    pick(e.dataTransfer?.files?.[0]);
+    pick(e.dataTransfer?.files);
   };
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -281,7 +297,7 @@ export default function MakeView() {
           ))}
         </div>
         <div className="dock">
-          {how === "pdf" ? <p className="fine center">{FILE_HINT.split(". ")[1]}</p> : null}
+          {how === "pdf" ? <p className="fine center">파일은 이 기기에서 열고, 뽑은 글자만 보내요.</p> : null}
           <button className="btn primary" type="button" disabled={!how} onClick={() => go(how)}>
             다음
           </button>
@@ -303,17 +319,18 @@ export default function MakeView() {
       </div>
       <form className="form" noValidate onSubmit={onSubmit}>
         {how === "pdf" ? (
-        <label className={"drop" + (d.pages ? " has" : "")} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+        <label className={"drop" + (d.pages || d.images.length ? " has" : "")} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
           <span className="ic">
-            <Icon name={d.pages ? "check" : "up"} />
+            <Icon name={d.pages || d.images.length ? "check" : "up"} />
           </span>
-          <b>{d.file || "PDF나 텍스트 파일 고르기"}</b>
+          <b>{d.file || "PDF · 워드 · 사진 고르기"}</b>
           <span className="hint">{d.note || FILE_HINT}</span>
           <input
             type="file"
-            accept=".pdf,.txt,.md,application/pdf,text/plain"
+            accept={FILE_ACCEPT}
+            multiple
             onChange={(e) => {
-              pick(e.target.files?.[0]);
+              pick(e.target.files);
               // 같은 파일을 다시 골라도 다시 읽도록 비운다
               e.target.value = "";
             }}
@@ -339,7 +356,7 @@ export default function MakeView() {
             ) : null}
             <div className="field mt16">
               <label htmlFor="range">{`직접 적기 (모두 ${d.pages.length}쪽, 비워 두면 앞에서부터)`}</label>
-              <input type="text" id="range" placeholder="예: 12-45" value={d.range} inputMode="numeric" autoComplete="off" onChange={(e) => setDraft({ range: e.target.value, err: "" })} />
+              <input type="text" id="range" placeholder="예: 12-45" value={d.range} inputMode="text" enterKeyHint="done" pattern="[0-9,\- ~]*" autoComplete="off" onChange={(e) => setDraft({ range: e.target.value, err: "" })} />
             </div>
           </div>
         ) : null}
@@ -386,6 +403,7 @@ export default function MakeView() {
           </div>
         ) : null}
         <div className="dock">
+          {rangeLine(d) ? <p className="rline">{rangeLine(d)}</p> : null}
           {gen.avail === "down" ? (
             <button className="btn primary" type="button" onClick={retryGen}>
               다시 시도하기

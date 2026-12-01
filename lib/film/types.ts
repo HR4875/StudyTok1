@@ -8,6 +8,14 @@ export interface FilmPlanRequest {
   source: string;
   /** 이번에 계획할 최대 편 수 */
   max: number;
+  /** 사진으로 올린 자료 (교재·필기 사진, 그림 파일). 이 기기에서 줄인 JPEG */
+  images?: FilmImage[];
+}
+
+export interface FilmImage {
+  type: "image/jpeg" | "image/png" | "image/webp";
+  /** base64 (data: 머리 없이) */
+  data: string;
 }
 
 export interface FilmPlanResult {
@@ -45,13 +53,37 @@ export interface FilmShortResult {
   model: string;
 }
 
+/** 같은 범위로 새 문제 더 만들기: 계획과, 이미 낸 문제(겹치지 않게), 문제를 낼 편 */
+export interface FilmQuizRequest {
+  planText: string;
+  /** 이미 낸 문제의 질문 글 */
+  have: string[];
+  /** 문제를 낼 편 번호 (이미 만든 편) */
+  ks: number[];
+  n: number;
+}
+
+export interface FilmQuizResult {
+  /** "QUIZ 편번호 | 질문 | 정답 | 오답 | 오답 | why=이유" 줄들 */
+  lines: string;
+  n: number;
+  secs: number;
+  model: string;
+}
+
 export const FILM_LIMITS = {
+  /** 같은 범위 새 문제: 한 번에 내는 수, 보내는 이미 낸 문제 수의 상한 */
+  quizN: 6,
+  quizHave: 80,
   /** 한 번에 계획하는 편 수: 기본값과 상한 */
   planDefault: 6,
   planMax: 14,
   topicChars: 200,
   /** 기획 모델에 보내는 자료 글자 수 상한 ([p.N] 표시 포함) */
   sourceChars: 36000,
+  /** 한 번에 올릴 수 있는 사진 수와 한 장의 크기(base64 글자 수) */
+  images: 6,
+  imageChars: 900_000,
   planChars: 30000,
   /** 대본은 장면 6개 이상이어야 한 편으로 친다 */
   minScenes: 6,
