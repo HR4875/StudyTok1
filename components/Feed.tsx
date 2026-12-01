@@ -13,6 +13,7 @@ import QuizCard from "./QuizCard";
 import SceneCard, { type MotionSrc } from "./SceneCard";
 import StyleACard from "./StyleACard";
 import TextShortCard from "./TextShortCard";
+import { REPORT_REASONS, reasonLabel, reportOf, sendReport, type Report } from "@/lib/report";
 import { Sheet, Toast, useToast } from "./ui";
 
 type Item =
@@ -156,6 +157,11 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
   const [bestStreak, setBestStreak] = useState(0);
   const [quizMenu, setQuizMenu] = useState(false);
   const [detail, setDetail] = useState<Card | null>(null);
+  /** "내용이 이상해요" 신고 시트 (12/1 기획, 레드팀 1번) */
+  const [reportCard, setReportCard] = useState<Card | null>(null);
+  const [reported, setReported] = useState<Report | null>(null);
+  const [, setReportTick] = useState(0);
+  const reportKey = (c: Card) => `${deck.parentId ?? deck.id}:${c.id}`;
   const [notes, setNotes] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useToast();
@@ -737,6 +743,22 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
             >
               해설 보기 <span className="font-extrabold">›</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReported(null);
+                setReportCard(current.card);
+              }}
+              aria-label="내용이 이상해요 신고"
+              className="relative flex h-[30px] w-[30px] items-center justify-center rounded-[8px] border-2 border-[var(--ink)] bg-white before:absolute before:inset-[-7px] before:content-[''] text-[15px] font-extrabold leading-none text-[var(--ink)] shadow-[0_2px_0_var(--ink)] transition-transform active:translate-y-[2px] active:shadow-none"
+            >
+              ⋯
+            </button>
+            {reportOf(reportKey(current.card)) ? (
+              <span className="rounded-full bg-[var(--yellow)] px-2 py-0.5 text-[11.5px] font-extrabold text-[var(--ink)]" title="신고한 카드예요. 원문과 함께 확인하세요.">
+                확인 필요
+              </span>
+            ) : null}
             {current.card.concept.pages ? (
               <span className="text-[13px] font-semibold" style={{ color: fg }}>{current.card.concept.pages}</span>
             ) : null}
@@ -774,6 +796,67 @@ export default function Feed({ deck, generating, settings, onSettings, onBack, o
       ) : null}
 
       <Toast text={toast} />
+
+      {/* "내용이 이상해요" 신고: 이유 3개 → 브라우저·서버 로그에 남기고, 그 카드만 다시 만들기 제안 */}
+      <Sheet open={!!reportCard} onClose={() => setReportCard(null)} title={reported ? "신고했어요" : "내용이 이상해요"}>
+        {reportCard ? (
+          <div className="space-y-2.5 pb-2">
+            <p className="text-[13px] font-semibold text-[var(--muted)]">
+              {conceptNameOf(reportCard)}
+              {reportCard.concept.pages ? ` · ${reportCard.concept.pages}` : ""}
+            </p>
+            {!reported ? (
+              REPORT_REASONS.map((r) => (
+                <button
+                  key={r.v}
+                  type="button"
+                  onClick={() => {
+                    const rep = sendReport({
+                      key: reportKey(reportCard),
+                      app: "classic",
+                      deck: deck.title,
+                      term: conceptNameOf(reportCard),
+                      pages: reportCard.concept.pages,
+                      reason: r.v,
+                      sample: !!deck.sample,
+                    });
+                    setReported(rep);
+                    setReportTick((t) => t + 1);
+                    playSfx("tap");
+                  }}
+                  className="w-full rounded-[14px] border-[2.5px] border-[var(--ink)] bg-white px-4 py-3 text-left text-[15px] font-bold text-[var(--ink)] active:bg-[var(--paper)]"
+                >
+                  {r.label}
+                </button>
+              ))
+            ) : (
+              <>
+                <p className="rounded-[14px] bg-[var(--paper)] px-4 py-3 text-[14px] font-bold leading-relaxed text-[var(--ink)]">
+                  &lsquo;{reasonLabel(reported.reason)}&rsquo;로 남겼어요. 이 카드에는 &lsquo;확인 필요&rsquo; 표시가 붙고, 팀이 신고 내용을 확인해요.
+                </p>
+                {deck.sample ? (
+                  <p className="text-[13px] font-semibold leading-relaxed text-[var(--muted)]">예시 자료라 다시 만들 수는 없어요. 해설의 원문과 함께 확인해 주세요.</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRetryCard(reportCard.id);
+                      setReportCard(null);
+                      setToast("이 카드만 새로 만들어요");
+                    }}
+                    className="press font-display h-14 w-full rounded-[18px] bg-[var(--ocean)] text-[18px] text-white"
+                  >
+                    이 카드만 다시 만들기
+                  </button>
+                )}
+                <button type="button" onClick={() => setReportCard(null)} className="w-full py-2 text-[14px] font-bold text-[var(--muted)]">
+                  닫기
+                </button>
+              </>
+            )}
+          </div>
+        ) : null}
+      </Sheet>
 
       {/* explanation sheet */}
       <Sheet open={!!detail} onClose={() => setDetail(null)} title={detail?.concept.term}>

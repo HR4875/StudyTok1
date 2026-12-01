@@ -215,12 +215,13 @@ function lease(key: string, on: boolean): void {
  * (끝 화면과 목록에 만들기 단추가 그대로 있다). 사람이 누르지 않은 호출이라 삼가는 때가 있다: 만들기에 허락을 묻는 곳에서 아직 아무것도
  * 만들지 않았을 때, 앞선 만들기가 실패한 뒤, 사람이 그 편을 "그만"으로 멈춘 뒤, 다른 탭이 그 편을 미리 만드는 중일 때.
  */
-export async function makeShort(sid: string, k: number, opts: { ahead?: boolean } = {}): Promise<boolean> {
+export async function makeShort(sid: string, k: number, opts: { ahead?: boolean; redo?: boolean } = {}): Promise<boolean> {
   const s = getSeries(sid);
   if (gen.avail !== "ok" || !s || !s.plan || !s.plan.shorts[k - 1]) return false;
   // 이미 있는 편은 다시 만들지 않는다. 다만 이 기기에 남은 대본을 읽지 못하게 됐으면 그 자리에 다시 만든다.
   const have = s.shorts[k];
-  if (have && (have.from !== "mine" || loadShort(sid, k)?.scenes)) return false;
+  // redo: "내용이 이상해요" 신고 뒤 사람이 누른 다시 만들기 (내가 만든 시리즈의 편만)
+  if (have && !(opts.redo && !opts.ahead && have.from === "mine") && (have.from !== "mine" || loadShort(sid, k)?.scenes)) return false;
   const key = sid + ":" + k;
   if (opts.ahead && ((HOST.asks && !used) || aheadOff || declined.has(key) || leased(key))) return false;
   const b = gen.busy;
