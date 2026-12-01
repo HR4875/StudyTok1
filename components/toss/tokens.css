@@ -1,0 +1,314 @@
+/* design-final §8.2 tokens + §8.3 motion for the grey-ramp UI (/toss, ?ui=toss).
+   Every rule is under .toss, so the default screens (/, /film) are unchanged. Values are from the TDS Mobile package
+   (research/toss/toss-tokens.md): colours, type t1–t7, press .96/.98, springs sampled to linear(), the expo bezier.
+   Font: Pretendard (no brand typeface). Selectors start with ".toss .film" so they outrank film.css/player.css (.film …). */
+
+.toss {
+  /* colour */
+  --b50: #E8F3FF; --b100: #C9E2FF; --b200: #90C2FF; --b500: #3182F6; --b600: #2272EB; --b700: #1B64DA;
+  --g50: #F9FAFB; --g100: #F2F4F6; --g200: #E5E8EB; --g300: #D1D6DB; --g400: #B0B8C1; --g500: #8B95A1; --g600: #6B7684; --g700: #4E5968; --g800: #333D4B; --g900: #191F28;
+  --danger: #F04452; --err-ink: #D22030; --err-bg: #FFEEEE; --ok-ink: #029359; --ok-bg: #F0FAF6;
+  --t-bg: var(--g100); --t-card: #FFFFFF; --t-text: var(--g900); --t-sub: var(--g600); --t-line: var(--g200); --t-press: rgba(0, 0, 0, .06);
+  --sh1: 0 2px 6px rgba(0, 23, 51, .04); --sh2: 0 8px 24px rgba(0, 23, 51, .08);
+  /* motion */
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 20.9%, 1.033 24.8%, 1.014 33.8%, 0.999 44.3%, 1);
+  --e-std: cubic-bezier(.4, 0, .2, 1); --e-enter: cubic-bezier(.22, 1, .36, 1); --e-expo: cubic-bezier(.16, 1, .3, 1);
+  --t-font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --gut-t: 20px;
+}
+/* dark mode values are estimates [E] (§8.2) */
+@media (prefers-color-scheme: dark) {
+  .toss { --t-bg: #17171C; --t-card: #202027; --t-text: #E4E4E5; --t-sub: #9E9EA4; --t-line: #2C2C35; --t-press: rgba(255, 255, 255, .08); --sh1: none; --sh2: 0 8px 24px rgba(0, 0, 0, .4); --b50: #1B2A42; --err-bg: #3A1F24; --ok-bg: #18322A; }
+}
+html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg, #F2F4F6); }
+@media (prefers-color-scheme: dark) { html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: #17171C; } }
+
+/* The existing screens read these variables: re-point them at the grey ramp, one blue, Pretendard for titles too. */
+.toss .film {
+  --paper: var(--t-bg); --surface: var(--t-card); --ink: var(--t-text); --muted: var(--t-sub); --grey: var(--g400); --rule: var(--t-line); --line1: var(--t-line); --chip: var(--t-line);
+  --ocean: var(--b500); --ocean-deep: var(--b700); --blue: var(--b500); --pale: var(--b50); --blue-soft: var(--b50); --red: var(--danger); --red-soft: var(--err-bg); --red-deep: var(--err-ink);
+  --f-title: var(--t-font); --f-body: var(--t-font); --gut: var(--gut-t);
+  color-scheme: light dark;
+  font-feature-settings: "tnum" 0;
+}
+.toss .film h1, .toss .film h2, .toss .film h3 { font-weight: 700; letter-spacing: -0.02em; }
+.toss .film .wrap { padding-bottom: 120px; }
+
+/* ---------- type t1–t7 ---------- */
+.toss .t1 { font: 700 30px/40px var(--t-font); letter-spacing: -0.03em; }
+.toss .t2 { font: 700 26px/35px var(--t-font); letter-spacing: -0.02em; }
+.toss .t3 { font: 700 22px/31px var(--t-font); letter-spacing: -0.02em; }
+.toss .t4 { font: 600 20px/29px var(--t-font); letter-spacing: -0.01em; }
+.toss .t5 { font: 400 17px/25.5px var(--t-font); }
+.toss .t6 { font: 400 15px/22.5px var(--t-font); }
+.toss .t7 { font: 400 13px/19.5px var(--t-font); }
+.toss .film b, .toss .film strong { font-weight: 700; }
+.toss .tblue { color: var(--b500); }
+.toss .tred { color: var(--danger); }
+.toss .tsub { color: var(--t-sub); }
+.toss .tcenter { text-align: center; }
+
+/* ---------- buttons (§8.2): 56 px, radius 16, 17/600; weak = blue-50 on blue-700; disabled = opacity .4 ---------- */
+.toss .film .btn { min-height: 56px; border-radius: 16px; border: 0; box-shadow: none; font: 600 17px/1.2 var(--t-font); letter-spacing: -0.01em; transition: transform var(--dur-r, 180ms) var(--spring), background-color .1s; }
+.toss .film .btn.primary { background: var(--b500); color: #fff; }
+.toss .film .btn.primary:active:not([disabled]) { background: var(--b600); }
+.toss .film .btn.ghost, .toss .film .btn.onblue { background: var(--b50); color: var(--b700); border: 0; }
+.toss .film .btn.red { background: var(--danger); color: #fff; }
+.toss .film .btn[disabled] { background: var(--b500); color: #fff; opacity: .4; }
+.toss .film .btn.ghost[disabled], .toss .film .btn.onblue[disabled] { background: var(--b50); color: var(--b700); }
+.toss .film .btn:active:not([disabled]) { transform: none; }
+.toss .film .btn.small { min-height: 40px; border-radius: 12px; font: 600 14px/1 var(--t-font); background: var(--t-line); color: var(--t-text); }
+.toss .film .textbtn { font: 500 15px/1 var(--t-font); color: var(--t-sub); }
+.toss .film .chipbtn { border-radius: 999px; background: var(--t-card); color: var(--t-text); font: 600 14px/1 var(--t-font); }
+.toss .film .chipbtn[aria-pressed="true"] { background: var(--b500); color: #fff; }
+.toss .film :focus-visible { outline-color: var(--b500); }
+
+/* ---------- press (§8.3): scale .96 (rows/cards .98) + 6% overlay over 100 ms; release springs back (~180 ms) ---------- */
+.toss .film :is(.btn, .opt, .trow, .tchip, .chipbtn, .tpill a, .nkeys button, .hcard, .way, .textbtn, .tcta) { transition: transform 180ms var(--spring), background-color .1s, box-shadow .1s, opacity .1s; }
+.toss .film .is-pressed { transform: scale(.96) !important; box-shadow: inset 0 0 0 999px var(--t-press) !important; transition: transform 100ms var(--e-std), box-shadow 100ms var(--e-std) !important; }
+.toss .film :is(.trow, .hcard, .way, .opt, .tqcard).is-pressed { transform: scale(.98) !important; }
+
+/* ---------- shared pieces ---------- */
+.toss .film .tnav { display: flex; align-items: center; gap: 4px; height: 56px; margin: 0 calc(-1 * var(--gut-t) + 8px); }
+.toss .film .tnav > b { padding-left: 12px; font: 700 20px/1 var(--t-font); letter-spacing: -0.02em; }
+.toss .film .tnt { min-width: 0; font: 600 17px/1.2 var(--t-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toss .film .tib { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--t-text); }
+.toss .film .tib svg { width: 24px; height: 24px; }
+.toss .film .thead { margin: 8px 0 24px; }
+.toss .film .thead b { color: var(--b500); }
+.toss .film .tcard { margin-top: 12px; padding: 8px 0; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); overflow: hidden; }
+.toss .film .tsec { padding: 16px 20px 4px; font: 700 17px/25.5px var(--t-font); }
+.toss .film .trow { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 20px; color: var(--t-text); text-decoration: none; border-radius: 16px; }
+.toss .film .trow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.toss .film .trow .tx b { font: 600 17px/1.4 var(--t-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toss .film .trow .tx span { font: 400 13px/1.5 var(--t-font); color: var(--t-sub); }
+.toss .film .tth { flex: none; width: 54px; height: 72px; border-radius: 12px; overflow: hidden; background: var(--g100); }
+.toss .film .tth canvas, .toss .film .tth svg, .toss .film .tth img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.toss .film .tic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--g100); color: var(--g700); }
+.toss .film .tic.blue { background: var(--b50); color: var(--b500); }
+.toss .film .tic svg { width: 22px; height: 22px; }
+.toss .film .tchev { flex: none; color: var(--g400); }
+.toss .film .tchev svg { width: 18px; height: 18px; display: block; }
+.toss .film .tbar { display: block; height: 4px; margin-top: 6px; border-radius: 999px; background: var(--g200); overflow: hidden; }
+.toss .film .tbar i { display: block; height: 100%; border-radius: 999px; background: var(--b500); }
+.toss .film .tchip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--b50); color: var(--b700); font: 600 14px/1 var(--t-font); text-decoration: none; }
+.toss .film .tchip b { color: var(--b500); }
+.toss .film .tdock { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 8px; margin: 24px calc(-1 * var(--gut-t)) 0; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--t-bg) 24px); }
+.toss .film .terr { margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--err-bg); color: var(--err-ink); font: 500 14px/1.5 var(--t-font); }
+.toss .film .tlink { margin: 8px auto 0; }
+.toss .film .tfield { margin-top: 16px; display: grid; gap: 6px; }
+.toss .film .tfield label { color: var(--t-sub); }
+.toss .film .tfield input { all: unset; box-sizing: border-box; height: 56px; padding: 0 16px; border-radius: 12px; background: var(--t-card); color: var(--t-text); font: 500 17px/1 var(--t-font); box-shadow: inset 0 0 0 1px var(--t-line); transition: box-shadow .15s; }
+.toss .film .tfield input:focus { box-shadow: inset 0 0 0 2px var(--b500); }
+
+/* skeleton: grey-100 with a 1.2 s shimmer */
+.toss .film .tskel { display: grid; gap: 8px; margin-top: 16px; }
+.toss .film .tskel i { display: block; height: 20px; border-radius: 8px; background: linear-gradient(90deg, var(--g100) 0%, var(--g200) 50%, var(--g100) 100%) 0 0 / 200% 100%; animation: t-shimmer 1.2s linear infinite; }
+.toss .film .tskel i + i { width: 60%; }
+@keyframes t-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* RollingNumber */
+.toss .troll { display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; font-weight: 700; }
+.toss .tr-num { display: inline-flex; }
+.toss .tr-col { display: inline-block; height: 1.2em; line-height: 1.2em; overflow: hidden; vertical-align: bottom; }
+.toss .tr-strip { display: flex; flex-direction: column; will-change: transform; }
+.toss .tr-strip > span { display: block; height: 1.2em; line-height: 1.2em; text-align: center; }
+.toss .tr-sep { line-height: 1.2em; }
+
+/* stagger: translateY 12→0, 320 ms, 40 ms apart, at most 8 */
+.toss .film .tstag { animation: t-rise 320ms var(--e-enter) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@keyframes t-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* enter (push): translateX 24→0 + fade, 280 ms */
+.toss .film .wrap > :is(.thome, .tmake, .twait, .mine, .series, .browse, .price) { animation: t-push 280ms var(--e-enter) both; }
+@keyframes t-push { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Home ---------- */
+.toss .film .thome { padding-bottom: 24px; }
+.toss .film .thero { padding: 24px 4px 8px; }
+.toss .film .thero .t7 { color: var(--t-sub); margin-bottom: 4px; }
+.toss .film .thero h1 { font: 700 30px/40px var(--t-font); letter-spacing: -0.03em; }
+.toss .film .thero .troll { font-size: 40px; }
+.toss .film .thero .tcta { margin-top: 20px; }
+
+/* floating 4-tab pill bar */
+.toss .film .tabs { display: none; }
+.toss .film .tpill { position: fixed; z-index: 30; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--t-card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--sh2), 0 0 0 1px var(--t-line); }
+.toss .film .tpill a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; border-radius: 999px; color: var(--g400); font: 600 11px/1 var(--t-font); text-decoration: none; }
+.toss .film .tpill a[aria-current="page"] { color: var(--t-text); background: var(--g100); }
+@media (prefers-color-scheme: dark) { .toss .film .tpill a[aria-current="page"] { background: #2C2C35; } }
+.toss .film .tpill .ti { position: relative; display: block; width: 22px; height: 22px; }
+.toss .film .tpill svg { width: 22px; height: 22px; display: block; }
+.toss .film .tpill .tdot { position: absolute; top: -2px; right: -4px; width: 7px; height: 7px; border-radius: 999px; background: var(--danger); }
+
+/* ---------- Make ---------- */
+.toss .film .tdrop { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 240px; padding: 24px; border-radius: 24px; background: var(--t-card); box-shadow: inset 0 0 0 2px var(--t-line); text-align: center; cursor: pointer; transition: transform 360ms var(--spring), box-shadow .15s, background-color .15s; }
+.toss .film .tdrop .tic { width: 56px; height: 56px; border-radius: 18px; }
+.toss .film .tdrop .tic svg { width: 28px; height: 28px; }
+.toss .film .tdrop .t7 { color: var(--t-sub); }
+.toss .film .tdrop.over { transform: scale(1.02); background: var(--b50); box-shadow: inset 0 0 0 2px var(--b500); }
+.toss .film .tdrop.has { box-shadow: inset 0 0 0 2px var(--b500); }
+.toss .film .tdrop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.toss .film .tdrop:focus-within { box-shadow: inset 0 0 0 2px var(--b500), 0 0 0 4px var(--b100); }
+.toss .film .tinfo { margin-top: 16px; padding: 16px 20px; border-radius: 16px; background: var(--t-card); animation: t-rise 320ms var(--e-enter) both; }
+.toss .film .tchip-pages { font: 500 17px/1.5 var(--t-font); }
+.toss .film .tchip-pages b { color: var(--b500); font-weight: 700; }
+.toss .film .tinfo .tsub { margin-top: 4px; }
+.toss .film .tmake .tdock .t7 { color: var(--t-sub); }
+
+/* ---------- Waiting ---------- */
+.toss .film .tprog { height: 4px; border-radius: 999px; background: var(--g200); overflow: hidden; margin: -8px 0 24px; }
+.toss .film .tprog i { display: block; height: 100%; border-radius: 999px; background: var(--b500); transform-origin: 0 50%; transition: transform .6s var(--e-expo); }
+.toss .film .tstep { list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 4px; }
+.toss .film .tstep li { display: flex; align-items: center; gap: 12px; min-height: 40px; font: 500 15px/1.4 var(--t-font); color: var(--t-text); }
+.toss .film .tstep li.todo { color: var(--g400); }
+.toss .film .tstep li em { margin-left: auto; font-style: normal; font: 600 13px/1 var(--t-font); color: var(--b500); font-variant-numeric: tabular-nums; }
+.toss .film .tdotc { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: var(--g200); }
+.toss .film .tstep li.doing .tdotc { background: transparent; box-shadow: inset 0 0 0 2px var(--b100); }
+.toss .film .tstep li.doing .tdotc::after { content: ""; position: absolute; inset: 0; border-radius: 999px; border: 2px solid var(--b500); border-right-color: transparent; border-bottom-color: transparent; animation: t-spin .9s linear infinite; }
+.toss .film .tstep li.done .tdotc { background: var(--b500); animation: t-pop 360ms var(--spring) both; }
+.toss .film .tdotc svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; animation: t-draw 240ms 120ms var(--e-std) forwards; }
+@keyframes t-spin { to { transform: rotate(360deg); } }
+@keyframes t-pop { 0% { transform: scale(.4); } 100% { transform: scale(1); } }
+@keyframes t-draw { to { stroke-dashoffset: 0; } }
+/* runner card: the game keeps its own white-on-blue look inside a blue card */
+.toss .film .trun { margin-top: 20px; padding: 16px; border-radius: 24px; background: var(--b500); color: #fff; box-shadow: var(--sh2); }
+.toss .film .trun > .t6 { margin-bottom: 12px; font-weight: 600; }
+.toss .film .trun .runner { --ocean-deep: var(--b700); --ocean: var(--b500); --white: #fff; --ink: #191F28; }
+.toss .film .trun .runner-stage { border-radius: 16px; }
+
+/* toast: springPop in, hold 2 s, out 160 ms */
+.toss .film .ttoast { position: fixed; z-index: 60; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px)); width: min(440px, calc(100% - 32px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 20px; border-radius: 16px; background: rgba(25, 31, 40, .94); color: #fff; font: 600 15px/1.4 var(--t-font); box-shadow: var(--sh2); animation: t-toast-in 360ms var(--spring) both; }
+.toss .film .ttoast > span { flex: 1; }
+.toss .film .ttoast .tta { flex: none; padding: 8px 12px; border-radius: 10px; color: var(--b200); font-weight: 700; text-decoration: none; }
+.toss .film .ttoast.out { animation: t-toast-out 160ms var(--e-std) both; }
+@keyframes t-toast-in { from { opacity: 0; transform: translate(-50%, -16px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes t-toast-out { to { opacity: 0; transform: translate(-50%, -8px); } }
+
+/* ---------- Player: a radius-24 card on grey-100 under a top nav bar ---------- */
+.toss .film .watch { background: var(--t-bg); }
+.toss .film .feed .wcol { box-shadow: none; }
+.toss .film .flayer { background: var(--t-bg); }
+.toss .film .fbar { background: var(--t-bg); }
+.toss .film .fttl { font: 600 17px/1.2 var(--t-font); }
+.toss .film .stagebox { border-radius: 24px; box-shadow: var(--sh2); background: #fff; }
+.toss .film .setsheet [aria-labelledby="set-skin"], .toss .film .setsheet #set-skin { display: none; }
+
+/* the feed's quiz page and its sheet */
+.toss .film .tquiz { position: absolute; inset: 0; padding: 72px var(--gut-t) 0; display: flex; flex-direction: column; }
+.toss .film .tqcard { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 24px 20px 0; border-radius: 24px 24px 0 0; background: var(--t-card); box-shadow: var(--sh1); }
+.toss .film .tqcard .t3 { margin-top: 4px; }
+.toss .film .tqcard .tdock { margin-top: auto; background: none; }
+.toss .film .tsheet-wrap { position: fixed; inset: 0; z-index: 40; }
+.toss .film .tscrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .32); animation: t-fade 280ms var(--e-std) both; }
+.toss .film .tsheet-wrap.out .tscrim { animation: t-fade-out 220ms var(--e-std) both; }
+.toss .film .tsheet { position: absolute; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; border-radius: 24px 24px 0 0; background: var(--t-card); color: var(--t-text); box-shadow: var(--sh2); animation: t-sheet-in 420ms var(--spring) both; will-change: transform; }
+.toss .film .tgrab { flex: none; display: grid; place-items: center; height: 28px; cursor: grab; touch-action: none; }
+.toss .film .tgrab span { width: 40px; height: 4px; border-radius: 999px; background: var(--g300); }
+.toss .film .tsheet-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
+.toss .film .tsheet .tq { margin: 4px 0 16px; }
+@keyframes t-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes t-fade { from { opacity: 0; } }
+@keyframes t-fade-out { to { opacity: 0; } }
+
+/* option rows: 56 px, flat, circled number */
+.toss .film .topts { display: grid; gap: 8px; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { min-height: 56px; margin: 0; padding: 14px 16px; gap: 12px; border: 0; border-radius: 16px; background: var(--g50); box-shadow: inset 0 0 0 1px var(--t-line); color: var(--t-text); font: 500 17px/1.45 var(--t-font); text-align: left; }
+@media (prefers-color-scheme: dark) { .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { background: #2A2A32; } }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt .n { width: 24px; height: 24px; border-radius: 0; background: none; color: var(--g500); font: 600 18px/1 var(--t-font); }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right { background: var(--b50); box-shadow: inset 0 0 0 2px var(--b500); color: var(--t-text); animation: t-pop-row 360ms var(--spring) both; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right .n { color: var(--b500); background: none; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong { background: var(--err-bg); box-shadow: inset 0 0 0 2px var(--danger); color: var(--err-ink); animation: none; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong .n { color: var(--danger); background: none; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong .t { text-decoration: none; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.dim { opacity: .5; }
+/* the shared exam quiz: the right row lights up 400 ms after a wrong pick */
+.toss .film .qz .opts:has(.opt.wrong) .opt.right { animation: t-late-hl 400ms steps(1, end) both, t-pop-row 360ms 400ms var(--spring) both; }
+@keyframes t-late-hl { from { background: var(--g50); box-shadow: inset 0 0 0 1px var(--t-line); } }
+@keyframes t-pop-row { 0% { transform: scale(.98); } 60% { transform: scale(1.01); } 100% { transform: scale(1); } }
+.toss .film .opt .tok { margin-left: auto; flex: none; width: 22px; height: 22px; fill: none; stroke: var(--b500); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 24; stroke-dashoffset: 24; animation: t-draw 240ms var(--e-std) forwards; }
+.toss .film .tres { margin-top: 16px; display: grid; gap: 8px; animation: t-rise 320ms var(--e-enter) both; }
+.toss .film .tres.ok .t4 { color: var(--b500); }
+.toss .film .tres.no .t4 b { color: var(--b500); }
+.toss .film .tres .tchip { justify-self: start; }
+.toss .film .twhy { padding: 14px 16px; border-radius: 16px; background: var(--g50); color: var(--t-text); animation: t-rise 280ms var(--e-enter) both; }
+@media (prefers-color-scheme: dark) { .toss .film .twhy { background: #2A2A32; } }
+.toss .film .tres .btn { margin-top: 8px; }
+
+/* wrong shake: 0,-6,6,-4,4,0 over 320 ms */
+.toss .film .tshake { animation: t-shake 320ms linear both !important; }
+@keyframes t-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+
+/* existing quiz/exam sheets in the grey-ramp look */
+.toss .film .xsheet { border-radius: 24px 24px 0 0; background: var(--t-card); box-shadow: var(--sh2); animation: t-sheet-in 420ms var(--spring) both; }
+.toss .film .xsheet.no { background: var(--t-card); }
+.toss .film .xsheet .xt { font: 700 22px/1.4 var(--t-font); }
+.toss .film .xpsheet, .toss .film .setsheet { border-radius: 24px 24px 0 0; animation: t-sheet-in 420ms var(--spring) both; }
+.toss .film .miscard { border-radius: 24px; }
+.toss .film .label { border-radius: 8px; background: var(--b50); color: var(--b700); font: 600 13px/1 var(--t-font); }
+.toss .film .label.ink, .toss .film .label.soft { background: var(--g100); color: var(--g700); }
+.toss .film .label.red { background: var(--err-bg); color: var(--err-ink); font-weight: 600; }
+
+/* ---------- keypad (§8.3): full-width 3×4, digit pops 1.0→1.06→1.0 over 120 ms, long amounts shrink ---------- */
+.toss .film .npad .namt { border: 0; background: none; min-height: 88px; }
+.toss .film .npad .namt .v { font: 700 calc(max(26px, 44px - max(0, var(--len, 0) - 6) * 2.5px))/1.1 var(--t-font); font-variant-numeric: tabular-nums; animation: t-digit 120ms var(--e-std); }
+.toss .film .npad .namt .v.ph { color: var(--g300); animation: none; }
+.toss .film .npad .namt .u { font: 600 22px/1 var(--t-font); color: var(--t-sub); }
+.toss .film .npad .nkeys { gap: 0; margin: 0 calc(-1 * var(--gut-t)); }
+.toss .film .pcard .npad .nkeys, .toss .film .qb .npad .nkeys { margin: 0; }
+.toss .film .npad .nkeys button { min-height: 60px; border: 0; border-radius: 16px; background: none; font: 600 26px/1 var(--t-font); color: var(--t-text); }
+.toss .film .npad .nkeys button:active { transform: none; background: none; }
+.toss .film .npad .nunit { background: var(--g100); border-radius: 12px; }
+.toss .film .npad .nunit button[aria-checked="true"] { background: var(--t-card); color: var(--t-text); box-shadow: var(--sh1); }
+@keyframes t-digit { 0% { transform: scale(1); } 50% { transform: scale(1.06); } 100% { transform: scale(1); } }
+
+/* confirm (§8.3): full-screen check circle draws in 300 ms → tick 240 ms → "정답이에요" */
+.toss .film .tconfirm { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: var(--t-card); color: var(--t-text); animation: t-fade 160ms var(--e-std) both; }
+.toss .film .tconfirm.out { animation: t-fade-out 160ms var(--e-std) both; }
+.toss .film .tconfirm svg, .toss .film .tbigcheck { width: 96px; height: 96px; }
+.toss .film :is(.tconfirm svg, .tbigcheck) .c { fill: none; stroke: var(--b500); stroke-width: 6; stroke-dasharray: 252; stroke-dashoffset: 252; transform: rotate(-90deg); transform-origin: 50% 50%; animation: t-circle 300ms var(--e-std) forwards; }
+.toss .film :is(.tconfirm svg, .tbigcheck) .t { fill: none; stroke: var(--b500); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 60; stroke-dashoffset: 60; animation: t-tick 240ms 300ms var(--e-std) forwards; }
+.toss .film .tconfirm b { font: 700 22px/31px var(--t-font); opacity: 0; animation: t-rise 280ms 540ms var(--e-enter) forwards; }
+@keyframes t-circle { to { stroke-dashoffset: 0; } }
+@keyframes t-tick { to { stroke-dashoffset: 0; } }
+
+/* ---------- Finish ---------- */
+.toss .film .tfin { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 72px var(--gut-t) 0; background: var(--t-bg); overflow: auto; }
+.toss .film .tfin-mid { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding-top: 24px; }
+.toss .film .tfin:not(.go) .tbigcheck * { animation-play-state: paused; }
+.toss .film .tfin .tbigcheck { margin-bottom: 12px; }
+.toss .film .tfade { opacity: 0; transform: translateY(12px); transition: opacity 320ms var(--e-enter), transform 320ms var(--e-enter); }
+.toss .film .tfade.on { opacity: 1; transform: none; }
+.toss .film .tscore { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 12px; padding: 16px 32px; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); }
+.toss .film .tscore .t1 { display: inline-flex; align-items: baseline; font-size: 40px; line-height: 1.2; color: var(--b500); }
+.toss .film .tscore .t1 .tsub { font-size: 22px; font-weight: 600; color: var(--t-sub); }
+.toss .film .tchips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.toss .film .ttime { width: 100%; margin-top: 16px; padding: 16px 20px; border-radius: 24px; background: var(--t-card); text-align: left; }
+.toss .film .ttime ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: relative; }
+.toss .film .ttime ol::before { content: ""; position: absolute; left: 12px; right: 12px; top: 5px; height: 2px; background: var(--b100); }
+.toss .film .ttime li { position: relative; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.toss .film .ttime li i { width: 12px; height: 12px; border-radius: 999px; background: var(--b500); box-shadow: 0 0 0 3px var(--t-card); }
+.toss .film .ttime li b { font: 700 15px/1.3 var(--t-font); }
+.toss .film .ttime li span { font: 400 13px/1.3 var(--t-font); color: var(--t-sub); font-variant-numeric: tabular-nums; }
+.toss .film .tfin .tdock { background: linear-gradient(transparent, var(--t-bg) 24px); }
+
+/* confetti: finish only, 36 pieces, 1,400 ms */
+.toss .film .tconfetti { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
+.toss .film .tconfetti i { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; animation: t-confetti 1400ms cubic-bezier(.2, .6, .4, 1) both; }
+@keyframes t-confetti { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 80% { opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
+
+/* the other existing screens, recoloured */
+.toss .film .hcard, .toss .film .scard, .toss .film .way { border-radius: 24px; box-shadow: var(--sh1); }
+.toss .film .fend .fdone { background: var(--b500); }
+
+/* ---------- reduced motion: no scale, roll or confetti; fades ≤120 ms ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .toss .film *, .toss .film *::before, .toss .film *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 0ms !important; }
+  .toss .film .is-pressed { transform: none !important; }
+  .toss .film .tdrop.over { transform: none; }
+  .toss .film .tconfetti { display: none; }
+  .toss .film .tfade { transition: opacity 120ms linear !important; transform: none; }
+  .toss .film .tstep li.doing .tdotc::after { animation: none; border-right-color: var(--b500); }
+  .toss .film .tskel i { animation: none; }
+  .toss .film .tdotc svg, .toss .film .opt .tok, .toss .film :is(.tconfirm svg, .tbigcheck) :is(.c, .t) { stroke-dashoffset: 0; animation: none; }
+  .toss .film .tconfirm b { opacity: 1; animation: none; }
+}

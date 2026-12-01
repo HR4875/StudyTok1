@@ -14,6 +14,13 @@ import BrowseView from "./BrowseView";
 import MineView from "./MineView";
 import PriceView from "./PriceView";
 import SeriesView from "./SeriesView";
+// The grey-ramp UI (design-final §8, /toss or ?ui=toss). Its CSS is scoped to .toss, so it changes nothing elsewhere.
+import "@/components/toss/tokens.css";
+import { setTossUI, tossFromUrl } from "@/components/toss/ui";
+import { installTossMotion } from "@/components/toss/motion";
+import TossHome from "@/components/toss/TossHome";
+import TossMake from "@/components/toss/TossMake";
+import TossTabs from "@/components/toss/TossTabs";
 
 type Screen = { name: "home" } | { name: "ex" } | { name: "mine" } | { name: "series"; id: string } | { name: "make" } | { name: "price" };
 interface Watch {
@@ -76,7 +83,13 @@ function fixOf(r: Route): string | null {
 
 const keyOf = (s: Screen) => (s.name === "series" ? "s-" + s.id : s.name);
 
-export default function FilmApp() {
+export default function FilmApp({ ui }: { ui?: "toss" } = {}) {
+  // decided once, before any child renders (children read tossOn())
+  const [toss] = useState(() => {
+    const on = ui === "toss" || tossFromUrl();
+    setTossUI(on);
+    return on;
+  });
   const version = useFilmStore();
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash, null));
   // 퀴즈만 모은 피드를 같은 주소로 한 번 더 열 때 (완주 화면의 "남은 N개 다시 풀기")
@@ -90,6 +103,7 @@ export default function FilmApp() {
   useEffect(() => {
     initGen();
     installPressFx();
+    if (toss) installTossMotion();
     const on = () => setRoute((prev) => routeOf(window.location.hash, prev));
     window.addEventListener("hashchange", on);
     // 이 화면이 뜨기 전에 주소가 바뀌었을 수도 있다
@@ -129,7 +143,7 @@ export default function FilmApp() {
     document.querySelector<HTMLElement>(`.film .wrap a[href="${from}"]`)?.focus({ preventScroll: true });
   }, [watchHash]);
 
-  return (
+  const app = (
     <div className="film">
       {/* 재생기가 열려 있는 동안 아래 화면은 초점과 화면 낭독기에서 뺀다 */}
       <div className="wrap" inert={!!watch}>
@@ -141,18 +155,29 @@ export default function FilmApp() {
         {under.name === "series" ? (
           <SeriesView key={under.id} id={under.id} />
         ) : under.name === "make" ? (
-          <MakeView />
+          toss ? <TossMake /> : <MakeView />
         ) : under.name === "price" ? (
           <PriceView />
         ) : under.name === "ex" ? (
           <BrowseView paused={!!watch} />
         ) : under.name === "mine" ? (
           <MineView />
+        ) : toss ? (
+          <TossHome />
         ) : (
           <HomeView paused={!!watch} />
         )}
+        {toss && !watch && (under.name === "home" || under.name === "mine" || under.name === "ex") ? <TossTabs on={under.name === "ex" ? null : under.name} /> : null}
       </div>
       {watch ? <FeedView key={watch.drill ? route.hash + ":" + again : watch.sid} sid={watch.sid} k={watch.k} drill={watch.drill} /> : null}
     </div>
+  );
+  // /toss already wraps FilmApp in .toss; ?ui=toss on another route wraps it here
+  return toss && ui !== "toss" ? (
+    <div className="toss" data-ui="toss">
+      {app}
+    </div>
+  ) : (
+    app
   );
 }

@@ -39,7 +39,7 @@ function rangeProblem(d: MakeDraft): string {
 /** v2 (FILM_V2): PDF를 쪽 분류까지 마쳤으면 목록 → 지도 → 편 길로 만든다 */
 const v2Ready = (d: MakeDraft, v2: boolean): boolean => v2 && !!d.kinds && !!d.kinds.length && !!d.doc && !!d.pages;
 
-async function submit(v2: boolean) {
+export async function submit(v2: boolean) {
   const d = getDraft();
   const bad = rangeProblem(d);
   if (bad) {

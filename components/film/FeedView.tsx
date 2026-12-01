@@ -24,9 +24,12 @@ import ReportSheet, { isReported, MoreMenu } from "./ReportSheet";
 import SourceSheet from "./SourceSheet";
 import Still from "./Still";
 import { sourceInfoOf } from "@/lib/film/store";
+import { tossOn } from "@/components/toss/ui";
+import TossQuiz from "@/components/toss/TossQuiz";
+import TossFinish from "@/components/toss/TossFinish";
 
 /** 퀴즈 장의 꼬리표: review는 간격 복습으로 다시 나온 것, wrong은 틀린 문제 다시 풀기 */
-type Tag = "" | "review" | "wrong" | "more";
+export type Tag = "" | "review" | "wrong" | "more";
 type Item = { kind: "short"; k: number; key: string } | { kind: "quiz"; sid: string; k: number; key: string; tag: Tag } | { kind: "end"; key: string };
 /** drill: 퀴즈만 모은 짧은 피드. wrong은 이 시리즈에서 틀린 문제, review는 오늘 복습할 문제(모든 시리즈) */
 export type Drill = "" | "wrong" | "review" | "more";
@@ -37,7 +40,7 @@ export const wrongKs = (sid: string): number[] => {
 };
 /** 문제 장에 낼 문제: 편의 확인 문제, 또는 같은 범위 새 문제(번호 100 이상) */
 /** 넘기다 만나는 객관식 장의 문제: 보기가 둘 이상인 첫 문제 (v2 숫자·서술형 문제는 보기가 없어 이 장에 못 띄운다) */
-const quizOf = (sid: string, k: number): (Quiz & { k?: number }) | null => {
+export const quizOf = (sid: string, k: number): (Quiz & { k?: number }) | null => {
   if (isMoreKey(k)) return moreQ(sid, k);
   return loadShort(sid, k)?.script.quiz?.find((q) => (q.choices?.length ?? 0) >= 2) ?? null;
 };
@@ -345,7 +348,7 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
 }
 
 /** 아직 끝까지 보지 않은 다른 내 시리즈: 보던 편이 있으면 그 편부터, 아니면 만든 첫 편부터 */
-function nextSeriesAfter(sid: string): { href: string } | null {
+export function nextSeriesAfter(sid: string): { href: string } | null {
   for (const s of listSeries("mine")) {
     if (s.id === sid) continue;
     const p = progressOf(s.id);
@@ -749,6 +752,8 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
                       <EndSheet sid={it.sid} k={it.k} script={loadShort(it.sid, it.k)!.script} entry={loadShort(it.sid, it.k)!.entry} onReplay={() => scrollTo(i - 1)} onSource={(ref) => openSource(it.k, ref)} />
                     </div>
                   ) : null
+                ) : it.kind === "quiz" && tossOn() ? (
+                  <TossQuiz sid={it.sid} k={it.k} tag={it.tag} streak={streak} active={i === index} onAnswer={(ok) => setStreak((n) => (ok ? n + 1 : 0))} onNext={() => scrollTo(i + 1)} />
                 ) : it.kind === "quiz" ? (
                   <QuizItem
                     sid={it.sid}
@@ -758,6 +763,8 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
                     onAnswer={(ok) => setStreak((n) => (ok ? n + 1 : 0))}
                     onNext={() => scrollTo(i + 1)}
                   />
+                ) : tossOn() && !drill && !more ? (
+                  <TossFinish sid={sid} label={label} ks={ks} active={i === index} onTop={() => scrollTo(0)} />
                 ) : (
                   <EndCard sid={sid} drill={drill} label={label} more={more} total={total} set={k} ks={ks} quizN={quizN} onTop={() => scrollTo(0)} />
                 )}

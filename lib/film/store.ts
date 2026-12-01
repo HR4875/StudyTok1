@@ -6,7 +6,7 @@ import { BUILT_SERIES, SAMPLES, type BuiltShort } from "./library";
 import { FILM_LIMITS } from "./types";
 import { briefOf, checkScript, isV2Plan, parsePlan, usablePlan, type Checked, type SeriesPlan } from "./plan";
 import { BUILT_DESIGN, designForShort, type DesignPick } from "./design";
-import { SKINS } from "./skins";
+import { SKINS, forcedSkin } from "./skins";
 
 export const BRAND = "StudyTok";
 export const SPEEDS: readonly number[] = [1, 1.1, 1.25, 1.5];
@@ -359,7 +359,7 @@ export function designOf(sid: string, k?: number): DesignPick {
 /** v2 plans only: a v1 plan keeps the keyword design per short (passing any series switches designForShort to LOOK) */
 const v2Look = (plan: SeriesPlan | null | undefined): SeriesPlan | null => (plan && isV2Plan(plan) ? plan : null);
 /** 지금 이 편에 입힐 디자인: 보는 사람이 바꿨으면 그것, 아니면 편의 디자인 */
-export const skinFor = (sid: string, k?: number): string => (k ? init().prefs.skins[keyOf(sid, k)] : undefined) ?? designOf(sid, k).skin;
+export const skinFor = (sid: string, k?: number): string => forcedSkin() || ((k ? init().prefs.skins[keyOf(sid, k)] : undefined) ?? designOf(sid, k).skin);
 /** 보는 중에 이 편의 디자인을 바꾼다 */
 export function setShortSkin(sid: string, k: number, skin: string): void {
   const key = keyOf(sid, k);

@@ -23,7 +23,8 @@ export function installPressFx(): void {
   document.addEventListener("touchstart", () => {}, { passive: true });
   document.addEventListener("pointerup", (e) => {
     const el = (e.target as Element | null)?.closest?.(".film .btn") as HTMLElement | null;
-    if (!el || el.hasAttribute("disabled") || el.classList.contains("small") || reduced()) return;
+    // the grey-ramp UI (.toss) has its own press feedback (components/toss/motion.ts)
+    if (!el || el.hasAttribute("disabled") || el.classList.contains("small") || reduced() || el.closest(".toss")) return;
     el.classList.remove("bounce");
     void el.offsetWidth;
     el.classList.add("bounce");
@@ -32,7 +33,8 @@ export function installPressFx(): void {
 
 /** 요소 가운데(또는 지정한 점)에서 확정 색 조각이 터져 나간다. 조각은 .film 안에 붙여 이 화면의 CSS만으로 보이게 한다 */
 export function burstFrom(el: Element | null, point?: { x: number; y: number }, count = 18): void {
-  if (!el || typeof document === "undefined" || reduced()) return;
+  // the grey-ramp UI keeps confetti for the finish only (components/toss/motion.ts)
+  if (!el || typeof document === "undefined" || reduced() || el.closest(".toss")) return;
   const root = el.closest(".film");
   if (!root) return;
   const r = el.getBoundingClientRect();

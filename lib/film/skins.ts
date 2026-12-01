@@ -65,6 +65,13 @@ export const SKINS: Record<string, Skin> = Object.assign(Object.create(null) as 
 /** Skins that exist (a script or the toss route may name them) but are not offered in the design pickers. */
 const HIDDEN = new Set(["toss"]);
 
+/** design-final §8.1: under data-ui=toss every short wears the grey-ramp skin. Set by FilmApp; "" (the default) forces nothing. */
+let forced = "";
+export const forceSkin = (id: string): void => {
+  forced = id && SKINS[id] ? id : "";
+};
+export const forcedSkin = (): string => forced;
+
 export const skinOf = (id?: string): Skin => SKINS[String(id || "paper")] || SKINS.paper;
 export const SKIN_LIST = Object.values(SKINS).filter((s) => !HIDDEN.has(s.id)).map((s) => ({ id: s.id, name: s.name }));
 /** A skin id that exists, or undefined (LOOK/ACCENT come from the model, so they are checked before use). */

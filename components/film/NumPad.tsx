@@ -1,7 +1,7 @@
 "use client";
 // 숫자 답 입력 (v2 시험 기능, design-final §3.4): 가운데 큰 숫자, 3×4 키패드(소수점·마이너스), 시간 문제면 일/주/월/년 단위 고르기.
 // 채점은 부르는 쪽이 lib/film/grade.ts로 이 기기에서 바로 한다 (서버를 기다리지 않는다). 키보드 숫자·Backspace·Enter도 받는다.
-import { useState, type KeyboardEvent } from "react";
+import { useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { UnitKind } from "@/lib/film/core";
 import { TIME_UNITS, groupDigits, timeUnitOf, type TimeUnit } from "@/lib/film/grade";
 import "./exam.css";
@@ -57,7 +57,10 @@ export default function NumPad({ unit, unitKind, onSubmit, disabled, label, subm
   return (
     <div className={"npad" + (disabled ? " off" : "")} onKeyDown={onKey} role="group" aria-label={label ? `숫자 입력: ${label}` : "숫자 입력"}>
       <div className="namt" aria-live="polite">
-        <span className={"v" + (text ? "" : " ph")}>{text ? groupDigits(text) : "0"}</span>
+        {/* key + --len: the grey-ramp keypad (tokens.css) pops each new digit and shrinks long amounts; no effect elsewhere */}
+        <span key={text.length} className={"v" + (text ? "" : " ph")} style={{ "--len": text.length } as CSSProperties}>
+          {text ? groupDigits(text) : "0"}
+        </span>
         {suffix ? <span className="u">{suffix}</span> : null}
         {!disabled ? (
           <button type="button" className="nback" aria-label="한 글자 지우기" onClick={() => press("back")} disabled={!text}>

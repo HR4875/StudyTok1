@@ -10,6 +10,7 @@ import { eqSvg } from "@/lib/film/eqlayout";
 import { bindOf, fmtNum, gradeSteps, solveSteps, variantChangesPicks, type StepInput } from "@/lib/film/grade";
 import { misOf } from "@/lib/film/mis9";
 import NumPad from "./NumPad";
+import { tossAnswer } from "@/components/toss/motion";
 import "./exam.css";
 
 // ---------- 오답 카드 ----------
@@ -167,6 +168,8 @@ export default function ProblemCard({ prob, variant: v0 = -1, mode: m0 = "worked
     const next = [...inputs, x];
     setInputs(next);
     const g = gradeSteps(next, prob, bind)[i];
+    // grey-ramp UI only (no-op otherwise): haptics, confirm check, wrong shake
+    tossAnswer(g.ok, "step", document.activeElement?.closest(".pcard"));
     if (!g.ok && g.mis && onMis) {
       const n = onMis(g.mis);
       setCounts((c) => ({ ...c, [i]: n }));

@@ -11,6 +11,7 @@ import { fmtNum, gradeNum, type SelfGrade, type TimeUnit } from "@/lib/film/grad
 import { misOf } from "@/lib/film/mis9";
 import { bumpMis, relearn } from "@/lib/film/study";
 import NumPad from "./NumPad";
+import { tossAnswer } from "@/components/toss/motion";
 import ProblemCard, { MisCard } from "./ProblemCard";
 import RecallCard from "./RecallCard";
 import { blocking, makeShort, initGen, useGen } from "@/lib/film/gen";
@@ -509,6 +510,9 @@ function ExamQuiz({ list, script, onSource, onFirst, onFinish }: { list: Quiz[];
   const finish = (a: Attempt, at?: Element | null) => {
     const ok = !!a.ok;
     blip(ok);
+    // grey-ramp UI only (no-op otherwise): haptics, the confirm check for a right number, the wrong shake
+    const kind = list[a.i].kind;
+    tossAnswer(ok, kind === "num" ? "num" : kind === "recall" ? "recall" : "mcq", at ?? lastRef.current);
     if (ok && at) burstFrom(at, undefined, 18);
     let count: number | undefined;
     if (!ok && a.mis) count = bumpMis(a.mis);

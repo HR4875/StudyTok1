@@ -73,7 +73,7 @@ function FirstHome({ paused }: { paused: boolean }) {
 }
 
 /** 이어볼 편: 가장 최근에 보다 만 편 (다 본 시리즈는 넣지 않는다) */
-function resumeInfo() {
+export function resumeInfo() {
   const p = lastProgress((sid, k) => !!entryOf(sid, k));
   if (!p) return null;
   const s = getSeries(p.sid);
