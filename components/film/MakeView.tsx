@@ -14,13 +14,13 @@ import { CardStack, Check, busyLine, useNow } from "./parts";
 
 type Way = "" | "pdf" | "topic" | "paste";
 const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
-  { id: "pdf", icon: "up", name: "PDF나 강의자료 올리기", hint: "PDF · 워드 · PNG·JPG 사진", ask: "자료를 올려 주세요" },
+  { id: "pdf", icon: "up", name: "PDF나 강의자료 올리기", hint: "PDF · 워드 · 사진(PNG, JPG)", ask: "자료를 올려 주세요" },
   { id: "topic", icon: "text", name: "주제만 적기", hint: "한 줄이면 돼요", ask: "어떤 주제로 만들까요?" },
   { id: "paste", icon: "note", name: "필기 붙여 넣기", hint: "노트 내용을 그대로 넣어요", ask: "내용을 붙여 넣어 주세요" },
 ];
 const wayOf = (d: MakeDraft): Way => (d.pages || d.file || d.resume ? "pdf" : d.paste.trim() ? "paste" : d.topic.trim() ? "topic" : "");
 
-const FILE_HINT = "PDF, 워드(.docx), PNG·JPG 사진 모두 올릴 수 있어요. 사진은 여러 장(최대 6장)을 한 번에 골라도 돼요.";
+const FILE_HINT = "PDF, 워드(.docx), 사진(PNG, JPG) 모두 올릴 수 있어요. 사진은 여러 장(최대 6장)을 한 번에 골라도 돼요.";
 
 /** 읽을 쪽을 잘못 적었으면 그 까닭 (괜찮으면 ""). 말없이 다른 쪽을 읽거나 엉뚱한 안내가 나오지 않게 한다. */
 function rangeProblem(d: MakeDraft): string {
