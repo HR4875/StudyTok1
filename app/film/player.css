@@ -282,3 +282,9 @@
 .film .rpt-opt:active { background: var(--chip); }
 .film .rpt-note { margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: var(--chip); font: 700 14.5px/1.55 var(--f-body); color: var(--ink); }
 .film .fttl .rflag { margin-right: 6px; padding: 2px 6px; border-radius: 6px; background: #ffe58a; color: #191f28; font: 800 11px/1.2 var(--f-body, inherit); letter-spacing: 0; vertical-align: 2px; }
+
+/* 12/1 위쪽 줄 2B: 뒤로 · 제목(아래 작은 줄에 몇 편째·쪽) · 소리 · ⋯ */
+.film .fttl { display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.film .fttl > b { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.film .fttl .fpg { margin-left: 0; font: 600 12px/1.1 var(--f-body, inherit); color: var(--muted); opacity: 1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.film .rpt-list.menu { margin-top: 6px; }

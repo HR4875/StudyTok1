@@ -79,3 +79,33 @@ export default function ReportSheet({ sid, k, onClose }: { sid: string; k: numbe
     </div>
   );
 }
+
+/** 위쪽 줄 ⋯ 메뉴 (12/1 디자인 2B): "보기 설정 / 내용이 이상해요" 두 줄. */
+export function MoreMenu({ onSettings, onReport, onClose }: { onSettings: () => void; onReport: () => void; onClose: () => void }) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    sheetRef.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, []);
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+    } else if (/^Arrow|^[1-4k]$/.test(e.key)) e.stopPropagation();
+  };
+  return (
+    <div className="setwrap" onKeyDown={onKey}>
+      <div className="scrim" aria-hidden="true" onClick={onClose} />
+      <div className="setsheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="더 보기" tabIndex={-1}>
+        <div className="grip" aria-hidden="true" />
+        <div className="rpt-list menu">
+          <button type="button" className="rpt-opt" onClick={onSettings}>
+            보기 설정
+          </button>
+          <button type="button" className="rpt-opt" onClick={onReport}>
+            내용이 이상해요
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
