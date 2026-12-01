@@ -627,6 +627,10 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const close = drill === "review" ? "#home" : closeHref(sid);
   const quizN = items.filter((it) => it.kind === "quiz").length;
   const quizAt = items.slice(0, index + 1).filter((it) => it.kind === "quiz").length;
+  // 제목 아래 작은 줄: 몇 편째(또는 몇 문제째)와 쪽
+  const count = cur?.kind === "end" ? "" : drill ? `${Math.min(quizAt, quizN)} / ${quizN}` : total && s?.kind !== "ex" ? `${curK} / ${total}편` : "";
+  const pg = cur?.kind === "short" ? pagesOf(sid, cur.k) : "";
+  const sline = [count, pg].filter(Boolean).join(" · ");
 
   return (
     <div className="watch feed" role="dialog" aria-modal="true" aria-label={label}>
@@ -667,23 +671,22 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
             </section>
           ))}
         </div>
-        {/* 위쪽 줄: 뒤로 · 제목 · 몇 편째 · 소리 · 설정 */}
+        {/* 위쪽 줄: 뒤로 · 제목(아래 작은 줄에 몇 편째·쪽) · 소리 · ⋯ */}
         <div className="fbar" inert={sets}>
           <a className="ib" href={close} aria-label="닫기">
             <Icon name="back" />
           </a>
           <span className="fttl">
-            {cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}
-            {cur?.kind === "short" && pagesOf(sid, cur.k) ? <small className="fpg">{pagesOf(sid, cur.k)}</small> : null}
+            <b>{cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}</b>
+            {sline ? <small className="fpg">{sline}</small> : null}
           </span>
-          {cur?.kind === "end" ? null : drill ? <span className="count">{`${Math.min(quizAt, quizN)} / ${quizN}`}</span> : total && s?.kind !== "ex" ? <span className="count">{`${curK} / ${total}`}</span> : null}
           {cur?.kind === "short" ? (
             <>
               <button type="button" className="ib" aria-label={prefs.sound ? "소리 끄기" : "소리 켜기"} onClick={() => api.current?.toggleSound()}>
                 <Icon name={prefs.sound ? "sound" : "mute"} />
               </button>
-              <button type="button" className="ib" aria-label="보기 설정" onClick={() => setSets(true)}>
-                <Icon name="gear" />
+              <button type="button" className="ib" aria-label="더 보기: 보기 설정" onClick={() => setSets(true)}>
+                <Icon name="more" />
               </button>
             </>
           ) : null}
