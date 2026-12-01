@@ -278,6 +278,27 @@ const codes = new Set(withShorts.issues.map((i) => i.code));
 ok(codes.has("C7") && withShorts.issues.some((i) => i.code === "C7" && /Z/.test(i.msg) && !/\bQ\^\*|\bD\b/.test(i.msg.split("기호")[1])), "C7 flags an eq symbol that is not in SYMBOL");
 ok(codes.has("C5") && codes.has("C6") && codes.has("C4"), "C4 why, C5 numbers, C6 skills report on thin shorts");
 
+console.log("teaching checks (1201B dry runs: 인적자원관리, 파생상품)");
+{
+  const C = await jiti.import(path.join(ROOT, "lib/film/core.ts"));
+  const S2 = await jiti.import(path.join(ROOT, "lib/film/script.ts"));
+  const items = [{ id: "i21a", kind: "def", vital: true, text: "Hold-up problem: 한쪽이 투자한 뒤 다른 쪽이 계약을 다시 협상하려는 유혹을 받으면, 재협상 위험 때문에 투자가 이뤄지지 않을 수 있다" }];
+  const raw = (say, ans, study) => `TITLE x\nGOAL 둘은 교육을 아예 안 한다\n#1 | ${say}\nnode a "회사"\n#2 | 그래서 *나눠* 내요\nnode b "직원"\n=== STUDY\n${study}\nQUIZ | kind=recall | 왜? | rubric=a;b | ref=p.21\nMIS M-a | p.21 | 한쪽이 다 내면 된다 | 상대가 관계를 깬다 | 나눠 낸다\n`;
+  const q1 = "QUIZ | kind=mcq | Hold-up이란? | 재협상 위험 때문에 투자가 안 될 수 있다 | 한쪽이 다 낸다 @M-a | 계약서가 없다 | ref=p.21 | why=…";
+  const issues = (say, study) => C.lintTeach(S2.parseScript(raw(say, "", study)).script, { study: true, items });
+  const bad = issues("먼저 낸 쪽이 *발목* 잡혀요", q1), codes2 = new Set(bad.map((i) => i.code + ":" + i.level));
+  ok(codes2.has("define:error"), "a vital definition shown only as a metaphor is an error");
+  ok(codes2.has("mis-tag:error"), "an mcq wrong choice without @M-id is an error in a writer short");
+  ok(codes2.has("hedge:warn"), "아예 where the material says \"수 있다\" is a warning");
+  const good2 = issues("투자 뒤 상대가 *계약을 다시 협상*하려 할 수 있어요 (재협상 위험)", q1.replace("계약서가 없다 |", "계약서가 없다 @M-a |"));
+  ok(!good2.some((i) => (i.code === "define" || i.code === "mis-tag") && i.level === "error"), "the defining clause on screen and every wrong choice tagged pass");
+  ok(good2.some((i) => i.code === "mis-tag" && /share/.test(i.msg)) && good2.some((i) => i.code === "mis-fit"), "two choices on one MIS, and a MIS line that never names its choice, are warnings");
+  ok(C.unknownEqSymbols("Payoff = max(S_T - K, 0) + tv", ["S_T", "K"]).join() === "Payoff,tv", "one eq symbol rule: word symbols (Payoff, tv) must be in SYMBOL");
+  ok(C.fmtV(-1e-12, 0) === "0" && C.fmtV(-0.00001, 2) === "0.00" && C.fmtV(-3, 0) === "-3", "−0 reads 0 in labels");
+  const fit = C.lint(S2.parseScript('TITLE x\nGIVEN 220=K; 15.75=c\n#1 | s\nplot p xr=200..260 yr=0..50 xl="S" yl="C" textbook\npfn p mk "((x-220)+sqrt((x-220)^2+362.25))/2" c=blue "시장가격"\n#2 | t\npfn p sk "((x-220)+sqrt((x-220)^2+400))/2" c=blue "개형"\n').script, { v2: { study: true, pic: "curve" } });
+  ok(fit.filter((i) => i.code === "fn-num").length === 1 && /362\.25/.test(fit.find((i) => i.code === "fn-num").msg), "a fitted constant in pfn is flagged; a curve labelled 개형 is not");
+}
+
 console.log("v1 identity");
 const v1 = await v1Identity();
 ok(v1.ok, v1.msg);

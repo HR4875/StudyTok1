@@ -162,6 +162,7 @@ export function fmtV(v: number, dec?: number): string {
   if (dec != null) s = v.toFixed(dec);
   else if (Math.abs(v - Math.round(v)) < 1e-9) s = String(Math.round(v));
   else s = String(+v.toFixed(4));
+  if (/^-[0.]+$/.test(s)) s = s.slice(1); // −0 and −0.0 (a line sampled a hair below zero) read 0
   const [a, b] = s.split(".");
   return a.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (b ? "." + b : "");
 }
@@ -1283,6 +1284,10 @@ export interface V2Ctx {
   teach?: { item: string; lhs: string; syms: string[] }[];
   /** ERRATA on the pages this short covers: a quiz may not mark the slide's wrong reading as correct */
   errata?: { slide: string; fix: string }[];
+  /** the ITEM lines this short covers (kind, vital, the material's text): definitions on screen, the material's hedges, terms the quizzes use */
+  items?: { id: string; kind: string; vital: boolean; text: string }[];
+  /** numbers the covered ledger lines and the BASE give (a pfn constant that is none of these and not in GIVEN is a fitted, invented one) */
+  nums?: number[];
 }
 export const PLOT_KITS = new Set(["saw", "curve", "step", "payoff"]);
 const GEN_LINES = new Set(["pfn", "psum", "psaw", "pstep"]);
@@ -1359,16 +1364,29 @@ function lintV2(script: Script, m: Model, ctx: V2Ctx): Issue[] {
     o.keys.forEach((k) => (Array.isArray(k.p.lines) ? k.p.lines : []).forEach((L: Props) => { if (L && L.gen === "pfn" && !L.range) free.add(String(L.id)); }));
     if (free.size >= 2) err(o.beat + 1, "step", `Plot "${o.id}" draws ${[...free].join(", ")} over the whole x axis. In a step short each piece is drawn only over its bracket (pfn … range=0..4999), so pmin cannot pick a quantity that price does not allow.`);
   });
+  // a constant inside a plot function comes from the material (GIVEN, the covered ITEM/EX lines, the BASE), not from fitting a curve
+  // through a point; a curve with no source function is a schematic labelled "개형". The same holds for a hand-typed polyline's corners
+  if (ctx.study) {
+    const own = new Set<number>([0, 1, 2, ...(ctx.nums || []), ...((script.plan && script.plan.given) || []).map((g) => Number(g.v)).filter((v) => isFinite(v))].map((v) => Math.abs(v)));
+    const known = (v: number) => [...own].some((g) => Math.abs(g - v) <= Math.max(1e-9, 1e-6 * g));
+    const told = new Set<string>();
+    m.list.filter((o) => o.type === "plot").forEach((o) => o.keys.forEach((k) => (Array.isArray(k.p.lines) ? k.p.lines : []).forEach((L: Props) => {
+      if (!L || told.has(String(L.id)) || /개형|schematic/i.test(String(L.str || "") + String(k.p.note || ""))) return;
+      let bad: number[] = [];
+      if (L.gen === "pfn" && typeof L.fx === "string") bad = (L.fx.replace(/\^\s*\(?[\d.]+\)?/g, "").match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((v) => !known(v));
+      else if (!L.gen && Array.isArray(L.pts) && L.pts.length > 2) bad = L.pts.slice(1, -1).map((q: number[]) => Math.abs(Number(q[0]))).filter((v: number) => !known(v));
+      if (!bad.length) return;
+      told.add(String(L.id));
+      warn(beatAtT(m, k.t), "fn-num", `Line "${L.id}" of plot "${o.id}" uses ${[...new Set(bad)].map((v) => fmtV(v)).join(", ")}, which neither GIVEN nor the material gives. Build the function from the material's numbers; a curve the material only sketches is drawn as a schematic labelled "개형", and no answer is read off it.`);
+    })));
+  }
   if (ctx.pic && PLOT_KITS.has(ctx.pic) && !genLines) err(0, "kit", `This short's picture is "${ctx.pic}": draw it with a plot and at least one pfn, psaw or pstep line.`);
   if (ctx.fig && ctx.pic !== "chart" && m.list.some((o) => o.type === "bar")) err(0, "fig", `This short redraws the figure on ${ctx.fig}: draw it as the figure is drawn (a plot), not with bars.`);
   // formulas
   m.list.filter((o) => o.type === "eq").forEach((o) => {
     const f = String(o.keys[0].p.str || ""), n0 = o.beat + 1;
     if (!/[=≈]/.test(f)) warn(n0, "eq", `eq "${o.id}" has no "=": write the formula with its left side ("Q^* = …").`);
-    if (ctx.symbols && ctx.symbols.length) {
-      const known = new Set(ctx.symbols.map((x) => x.replace(/_\{([^}]*)\}/, "_$1"))), fam = new Set(ctx.symbols.filter((x) => /_\{?[a-z]\}?$/.test(x)).map((x) => x.replace(/_.*$/, "")));
-      eqSymbols(f).forEach((sy) => { if (/^[a-z]+$/.test(sy) && sy.length > 1) return; if (!known.has(sy) && !fam.has(sy.replace(/_.*$/, "")) && sy !== "x") err(n0, "sym", `eq "${o.id}" uses the symbol ${sy}, which is not in the series' SYMBOL list.`); });
-    }
+    if (ctx.symbols && ctx.symbols.length) unknownEqSymbols(f, ctx.symbols).forEach((sy) => err(n0, "sym", `eq "${o.id}" uses the symbol ${sy}, which is not in the series' SYMBOL list (a word such as Payoff or tv is a symbol too: add it to SYMBOL with its meaning).`));
     const sides = eqSides(f);
     let vals: Record<string, number> = dict(), prev: number | null = null, prevText = "";
     o.keys.forEach((k, j) => {
@@ -1411,6 +1429,13 @@ function lintV2(script: Script, m: Model, ctx: V2Ctx): Issue[] {
   return out;
 }
 const FN_NAMES = new Set(["sqrt", "ln", "log", "exp", "abs", "min", "max", "if", "clamp", "argmin", "N", "pi"]);
+/** The symbols of an eq formula that the series' SYMBOL list does not name. One rule for the writer lint ("sym") and the coverage check (C7):
+ *  a symbol is listed as itself (Q_i or Q_{i}), as a family (C_{i} covers C_1, C_2), or with the optimum mark (Q^* is Q); x is the plot variable. */
+export function unknownEqSymbols(f: string, symbols: string[]): string[] {
+  const norm = (x: string) => x.replace(/_\{([^}]*)\}/, "_$1").replace(/\^\*$/, "");
+  const known = new Set(symbols.map(norm)), fam = new Set(symbols.filter((x) => /_\{?[a-z]\}?$/.test(x)).map((x) => x.replace(/_.*$/, "")));
+  return eqSymbols(f).filter((sy) => { const k = norm(sy); return k !== "x" && !FN_NAMES.has(k) && k !== "sum" && !known.has(k) && !fam.has(k.replace(/_.*$/, "")); });
+}
 /** The tolerance of a typed answer, from the source's rounding: whole units ±1, two decimals ±0.005. */
 export function defaultTol(v: number, ans?: string): number {
   if (ans != null && isLiteral(ans)) { const d = decOf(ans); return d ? 0.5 * Math.pow(10, -d) : 1; }
@@ -1523,5 +1548,93 @@ export function lintStudy(script: Script, ctx: V2Ctx = {}): Issue[] {
       e.derive.forEach((d) => (d.match(/(?<![A-Za-z가-힣])[A-Z](?![A-Za-z])/g) || []).forEach((sy) => { if (!known.has(sy) && !seenS.has(sy)) { seenS.add(sy); err("sym", `EXPLAIN derive uses the symbol ${sy}, which is not in the series' SYMBOL list.`); } }));
     }
   }
+  return out.concat(lintTeach(script, ctx));
+}
+
+// ---------- v2: what the student needs to pass (dry runs on 인적자원관리 and 파생상품) ----------
+/** words a definition, a quiz or a misconception is compared by: letters and digits, two or more, a Korean word by its stem (particle dropped) */
+const STOP_W = new Set(["the", "and", "of", "to", "in", "for", "an", "is", "are", "be", "or", "by", "with", "on", "at", "as", "it", "its", "that", "this", "if", "when", "then", "그리고", "그래서", "하지만", "그런데", "있다", "없다", "된다", "한다", "이다", "하는", "되는", "있는", "것이", "것은", "것을", "경우", "때문", "때문에", "다른", "같은", "이런", "그런", "이것", "그것"]);
+const teachWords = (s: unknown): string[] => (String(s ?? "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[-'][\p{L}\p{N}]+)*/gu) || []).filter((w) => Array.from(w).length >= 2 && !STOP_W.has(w) && !/^\d+$/.test(w));
+const stemOf = (w: string): string => (/^[가-힣]/.test(w) ? Array.from(w).slice(0, 2).join("") : w); // 승진하는, 승진은 → 승진
+/** everything the viewer reads in the film: captions, tags, labels, table cells, the ask, hook, card and end line */
+export function screenText(script: Script): string {
+  const out: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.entries(v as Props).forEach(([k, x]) => { if (k !== "id" && k !== "type" && k !== "ref" && k !== "fx" && k !== "pts") walk(x); });
+  };
+  (script.beats || []).forEach((b) => { if (!b) return; if (b.say) out.push(b.say); walk(b.do); if (b.ask) { out.push(b.ask.q || "", ...b.ask.choices, b.ask.why || ""); } });
+  out.push(...(script.hook || []), ...(script.card || []), script.takeaway || "");
+  return out.join("\n").replace(/\*/g, "").normalize("NFKC").toLowerCase();
+}
+const explainText = (e?: Explain): string => !e ? "" : [e.core, ...e.legend.map((g) => `${g.sym} ${g.name}`), ...e.derive, ...(e.table ? [e.table.head.join(" "), ...e.table.rows.map((r) => r.join(" "))] : []), e.example || "", ...e.why].join("\n");
+const HEDGE = /수\s*(?:도\s*)?있|\bmay\b|\bmight\b|\bcan\b|\bcould\b|가능성|경향이|흔히|대체로|일\s*수/i;
+const ABSOLUTE = /아예|언제나|항상|반드시|무조건|결코|절대(?!값|가치|적|오차)|(?<![가-힣])늘(?=\s)|\balways\b|\bnever\b/i;
+const misBody = (x: Mis) => [x.text, x.whyWrong, x.fix, x.counter || ""].join(" ");
+/** The checks behind the dry-run judges' findings: a definition's own clause on screen, every wrong choice with its own reason, the material's
+ *  hedges kept, quiz terms that the short teaches, and slip values explained with the question's numbers. */
+export function lintTeach(script: Script, ctx: V2Ctx = {}): Issue[] {
+  const out: Issue[] = [], err = (code: string, msg: string) => out.push({ level: "error", beat: 0, code, msg }), warn = (code: string, msg: string) => out.push({ level: "warn", beat: 0, code, msg });
+  const screen = screenText(script), study = explainText(script.explain).normalize("NFKC").toLowerCase(), terms = ((script.plan && script.plan.terms) || []).map((t) => `${t.t} ${t.plain || ""}`).join("\n").toLowerCase();
+  const items = ctx.items || [];
+  // a definition is taught in the material's own words on screen; a metaphor may follow it but never replaces it
+  items.filter((it) => it.vital && it.kind === "def").forEach((it) => {
+    const body0 = it.text.split(/\s*(?:예:|예\)|예를 들어|e\.g\.|\(예)/)[0], colon = body0.search(/[:：]/);
+    const head = colon > 0 && colon < 60 ? body0.slice(0, colon) : "", body = colon > 0 && colon < 60 ? body0.slice(colon + 1) : body0;
+    const headW = new Set(teachWords(head).map(stemOf)), want = [...new Set(teachWords(body).map(stemOf))].filter((w) => !headW.has(w));
+    if (want.length < 3) return;
+    const got = want.filter((w) => screen.includes(w));
+    if (got.length / want.length < 0.3) {
+      const miss = want.filter((w) => !screen.includes(w)).slice(0, 6).join(", ");
+      (ctx.study ? err : warn)("define", `${it.id} is a definition the exam asks word for word, but the screen shows only ${got.length} of its ${want.length} key words (missing: ${miss}). Put its defining clause on screen in the material's terms (a caption or a note); a metaphor may follow it, never replace it.`);
+    }
+  });
+  // the material's hedges ("may", "~할 수 있다") are kept: no 아예, 항상, 늘 where the material says "can"
+  if (items.some((it) => HEDGE.test(it.text))) {
+    const plan = script.plan || {}, hits: string[] = [];
+    const look = (where: string, s?: string) => { const t = String(s || "").replace(/\*/g, ""); if (t && ABSOLUTE.test(t) && !HEDGE.test(t)) hits.push(`${where} "${t.slice(0, 30)}"`); };
+    look("GOAL", plan.goal);
+    (plan.steps || []).forEach((st, i) => look(`STEP ${i + 1}`, `${st.q || ""} ${st.idea || ""}`));
+    (script.beats || []).forEach((b, i) => { if (!b) return; look(`scene ${i + 1}`, b.say); if (b.ask) look(`the ask's answer`, b.ask.choices[b.ask.answer]); });
+    (script.quiz || []).forEach((q, i) => { if ((!q.kind || q.kind === "mcq") && q.choices[q.answer]) look(`QUIZ ${i + 1}'s answer`, q.choices[q.answer]); });
+    look("END", script.takeaway);
+    if (hits.length) warn("hedge", `The material says this can happen ("~할 수 있다", may), but ${hits.slice(0, 3).join("; ")} state${hits.length > 1 ? "" : "s"} it as certain. Keep the material's modality; write 아예, 항상, 늘, 반드시 only when the material does.`);
+  }
+  // wrong choices: each one tagged with the misconception that produces it, explained in that MIS line
+  const mine = new Map((script.mis || []).map((x) => [x.id, x] as [string, Mis]));
+  (script.quiz || []).forEach((q, i) => {
+    const where = `QUIZ ${i + 1} ("${String(q.q).slice(0, 24)}")`;
+    if (!q.kind || q.kind === "mcq") {
+      const tags = q.choices.map((_, k) => (q.mis && q.mis[k]) || null), wrong = q.choices.map((c, k) => ({ c, k, id: tags[k] })).filter((x) => x.k !== q.answer);
+      const bare = wrong.filter((x) => !x.id);
+      if (bare.length && (q.kind || q.ref || q.mis)) (ctx.study ? err : warn)("mis-tag", `${where}: the wrong choice${bare.length > 1 ? "s" : ""} ${bare.map((x) => `"${x.c}"`).join(", ")} carr${bare.length > 1 ? "y" : "ies"} no @M-id. Tag every wrong choice with the misconception that produces it (add a MIS line whose "why wrong" explains that choice).`);
+      const seen = new Map<string, string>();
+      wrong.forEach((x) => { if (!x.id) return; if (seen.has(x.id)) warn("mis-tag", `${where}: "${seen.get(x.id)}" and "${x.c}" share ${x.id}. Choices wrong for different reasons get their own MIS.`); seen.set(x.id, x.c); });
+      wrong.forEach((x) => {
+        const m = x.id ? mine.get(x.id) : undefined;
+        if (!m) return;
+        const body = misBody(m), nums = numsIn(x.c), bodyN = numsIn(body), bodyL = body.normalize("NFKC").toLowerCase();
+        const fits = nums.length ? nums.some((v) => bodyN.some((b) => Math.abs(b - v) <= 1e-9 * Math.max(1, v))) : teachWords(x.c).some((w) => bodyL.includes(stemOf(w)));
+        if (!fits) warn("mis-fit", `${where}: "${x.c}" points at ${x.id}, but that MIS line never mentions it ("${m.text.slice(0, 30)}"). The MIS a choice points at explains that choice's error.`);
+      });
+    } else if (q.kind === "num") {
+      (q.wrong || []).forEach((w) => {
+        const m = mine.get(w.mis), pool = numsIn(`${m ? misBody(m) : ""} ${q.why || ""}`);
+        if (!pool.some((b) => Math.abs(b - Math.abs(w.v)) <= Math.max(1e-6 * Math.abs(w.v), 0.005))) warn("mis-num", `${where}: the slip value ${fmtV(w.v)} (${w.mis}) is not worked out with this question's numbers. Show in why= or in its MIS line how a student gets ${fmtV(w.v)}.`);
+      });
+    }
+  });
+  // a quiz tests what the short taught: a term (Latin, or one of the material's own words in a right answer) shown or explained somewhere
+  const pool = `${screen}\n${study}\n${terms}`, itemText = items.map((it) => it.text).join("\n").normalize("NFKC").toLowerCase(), told = new Set<string>();
+  (script.quiz || []).forEach((q, i) => {
+    // a Latin phrase counts as taught when one of its words is ("Hold-up problem" after "Hold-up"); the untaught one is named
+    const latin = ([q.q, ...q.choices].join(" ").match(/[A-Za-z][A-Za-z]+(?:[- ][A-Za-z]+)*/g) || []).map((ph) => ph.split(" ").filter((w) => w.length >= 2 && !STOP_W.has(w.toLowerCase()))).filter((ws) => ws.length && !ws.some((w) => pool.includes(w.toLowerCase()))).map((ws) => ws.join(" "));
+    const right = (!q.kind || q.kind === "mcq") && q.choices[q.answer] ? q.choices[q.answer] : "";
+    const ko = teachWords(right).filter((w) => /^[가-힣]/.test(w) && Array.from(w).length >= 3 && itemText.includes(stemOf(w)) && !pool.includes(stemOf(w)));
+    const miss = [...new Set([...latin, ...ko])].filter((w) => !told.has(w));
+    miss.forEach((w) => told.add(w));
+    if (miss.length) warn("quiz-term", `QUIZ ${i + 1} uses ${miss.map((w) => `"${w}"`).join(", ")}, which the short never shows or explains. Teach it on screen or in EXPLAIN, or ask in the words the short used.`);
+  });
   return out;
 }

@@ -6,9 +6,9 @@
 // v2 (FILM_V2, design-final §2.3): 계획은 짧은 지도(Map)다. SHORT 줄에 pic/arc/lay/base/fig/open/covers/src가 붙고 STEP/ASK는 없다.
 // LOOK / ACCENT / BASE / SYNTH / TERM / EXAMSTYLE / APPENDIX 줄이 더해지고, 1단계 목록(ledger)은 따로 붙인다 (withLedger).
 // v1 계획(이런 줄이 없는 계획)은 예전과 똑같이 읽고 쓴다.
-import { lint, prep, PLOT_KITS } from "./core";
+import { lint, prep, PLOT_KITS, unknownEqSymbols } from "./core";
 import type { Issue, PlanStep, Script, V2Ctx } from "./core";
-import { linesFor, parseLedger, tidyLine, v2Context, type Box, type Ledger, type LedgerItem } from "./ledger";
+import { linesFor, parseLedger, symbolNames, tidyLine, v2Context, type Box, type Ledger, type LedgerItem } from "./ledger";
 import { lintBase, lowerBase, parseBase, parseScript, splitStudy, toText } from "./script";
 
 export interface PlanShort {
@@ -357,6 +357,8 @@ function briefV2(plan: SeriesPlan, L: Ledger, k: number, source: string): Brief 
   u += next ? `다음 편: "${next.title}"\n` : "이 편이 마지막 편입니다.\n";
   if (source) u += `\n아래는 학생이 올린 자료에서 이 편에 해당하는 부분입니다. 사실, 용어, 공식을 확인할 때만 쓰세요.\n<자료>\n${source}\n</자료>\n`;
   const out: Brief = { user: u, steps: s.steps, v2: v2Context(L, s) };
+  // the BASE's numbers are the material's too (its functions are copied into scene 1)
+  if (baseLine && out.v2) out.v2.nums = [...(out.v2.nums || []), ...(baseLine.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => parseFloat(x.replace(/,/g, ""))).filter((x) => isFinite(x))];
   if (baseLine) out.base = baseLine;
   return out;
 }
@@ -719,8 +721,6 @@ const decimals = (s: string) => { const m = /\.(\d+)/.exec(s); return m ? m[1].l
 const words = (s: string): string[] => (String(s || "").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
 const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
-/** 수식 속 이름이지 기호가 아닌 것 */
-const EQ_FUNCS = new Set(["sqrt", "ln", "log", "exp", "abs", "min", "max", "if", "clamp", "argmin", "N", "sum", "x"]);
 
 /**
  * 계획이 자료를 빠짐없이 덮는지 (§2.4). 계획이 끝나면 C1–C3, C8을, 대본까지 있으면(opt.shorts) C4–C7도 본다.
@@ -839,16 +839,14 @@ function coverScripts(plan: SeriesPlan, L: Ledger, shorts: Record<number, string
     if (!/^\s*PROB\s/m.test(st) && !/^\s*QUIZ\s*\|\s*kind\s*=\s*num\b/im.test(st)) warn("C6", `${n}편: ${sk.item}의 기술(${sk.skills.join(", ")})을 연습할 PROB나 계산 문제(kind=num)가 없습니다.`, { short: n, items: [sk.item] });
   }
   // C7: eq 식의 기호는 SYMBOL에 (lint "sym"과 같은 규칙. 오류)
-  const syms = new Set(L.symbols.filter((s) => !s.family).map((s) => s.sym));
-  const fams = L.symbols.filter((s) => s.family).map((s) => new RegExp("^" + s.sym.replace(/\{[a-z]\}/, "\\w+").replace(/[\^*]/g, "\\$&") + "$"));
-  const known = (t: string) => syms.has(t) || syms.has(t.replace(/\^\*$/, "")) || fams.some((re) => re.test(t)) || fams.some((re) => re.test(t.replace(/\^\*$/, "")));
+  const names = symbolNames(L);
   for (const s of plan.shorts) {
     if (!(s.n in shorts)) continue;
     const bad = new Set<string>();
     for (const line of splitStudy(textOf(s.n)).scenes.split("\n")) {
       const m = /^\s*eq\s+\S+\s+"([^"]*)"/.exec(line);
       if (!m) continue;
-      for (const t of m[1].match(/[A-Za-z][A-Za-z0-9]*(?:_\{?\w+\}?)?(?:\^\*)?/g) || []) if (!EQ_FUNCS.has(t) && !known(t)) bad.add(t);
+      for (const t of unknownEqSymbols(m[1], names)) bad.add(t);
     }
     if (bad.size) issues.push({ level: "error", code: "C7", short: s.n, msg: `${s.n}편: eq의 기호 ${[...bad].join(", ")}가 SYMBOL에 없습니다.` });
   }

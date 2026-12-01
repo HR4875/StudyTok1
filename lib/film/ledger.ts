@@ -561,6 +561,11 @@ export function v2Context(L: Ledger | null | undefined, short?: { pic?: string; 
     const pages = new Set(L.items.filter((x) => ids.has(x.id)).flatMap((x) => x.pages));
     const errata = L.errata.filter((x) => pages.has(x.page) && x.slide && x.fix).map((x) => ({ slide: x.slide, fix: x.fix }));
     if (errata.length) out.errata = errata;
+    const items = L.items.filter((x) => ids.has(x.id)).map((x) => ({ id: x.id, kind: x.kind, vital: !!x.vital, text: x.text }));
+    if (items.length) out.items = items;
+    // numbers the material gives for this short (its ITEM, FORMULA, EX lines): a plot function may use them without GIVEN
+    const nums = [...new Set((linesFor(L, short.covers || []).join("\n").match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => parseFloat(x.replace(/,/g, ""))).filter((x) => isFinite(x)))];
+    if (nums.length) out.nums = nums;
   }
   if (L.symbols.length) out.symbols = symbolNames(L);
   if (L.formulas.length) out.formulas = formulaMap(L);

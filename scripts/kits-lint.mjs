@@ -447,7 +447,7 @@ function lintKit(name, kit) {
         if (ch.length < 3 || ch.length > 4) E(where, "mcq needs 3 or 4 choices (the first is right)");
         if (/@M-/.test(ch[0] || "")) E(where, "the right choice carries a misconception tag");
         ch.forEach((c) => { const m = /@(M-[\w-]+)/.exec(c); if (m) misRef(m[1], where); if (c.replace(/@M-[\w-]+/, "").trim().length > 40) W(where, `choice "${c}" is longer than 40 characters`); });
-        if (!ch.slice(1).some((c) => /@M-/.test(c))) W(where, "no wrong choice names a misconception");
+        ch.slice(1).forEach((c) => { if (!/@M-/.test(c)) E(where, `wrong choice "${c}" names no misconception: every wrong choice carries its own @M-id`); });
       }
       if (kind === "num") {
         let a = NaN;
@@ -579,6 +579,9 @@ if (args.has("--engine")) {
       console.log(`engine ${name}: ${errs.length} error(s)`);
       for (const i of c.issues || []) console.log(`    ${i.level} #${i.beat} ${i.code}: ${i.msg}`);
       if (args.has("--strict")) errors += errs.length;
+      // the study section as a writer short's is checked (every wrong choice tagged, its MIS line fits it, slips worked out with the question's numbers)
+      const full = plan.checkScript(kit.script, null), study = (full.issues || []).filter((i) => /^(mis|quiz|define|hedge|tol|prob|teach|recall|path|study|exam|unit|errata)/.test(i.code));
+      for (const i of study) { console.log(`    study ${i.level} ${i.code}: ${i.msg}`); if (i.level === "error") { if (args.has("--strict")) errors++; } else warns++; }
     }
   } catch (e) {
     console.log(`engine check skipped: ${e.message}`);
