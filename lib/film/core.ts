@@ -568,10 +568,10 @@ export function prep(script: Script, opt: { speed?: number; hook?: boolean; open
   // A picture that has outgrown one frame is followed: the frame holds what the coming scenes are about and as much of the rest as fits.
   {
     type Cam = { x: number; y: number; zoom: number };
-    const B = m.beats, top = FRAME.y0, bot = FRAME.y1;
+    const B = m.beats, top = FRAME.y0, bot = FRAME.y1, rail = isV2(script); // only a v2 short has the right rail (원문 · 쉽게)
     const wipe = B.map(({ b }, k) => k > 0 && (b.do || []).some((x) => x && x.op === "clear"));
     const all = B.map((bm) => sceneBox(m, bm.i)), core = B.map((bm, k) => aboutBox(m, bm.i, refs[k], bm.b));
-    const sees = (c: Cam, r: Rect | null, hi = bot) => !r || (960 + (r.y0 - c.y) * c.zoom >= top - 4 && 960 + (r.y1 - c.y) * c.zoom <= hi + 4 && (r.x0 - c.x) * c.zoom >= -524 && (r.x1 - c.x) * c.zoom <= 524);
+    const sees = (c: Cam, r: Rect | null, hi = bot) => !r || (960 + (r.y0 - c.y) * c.zoom >= top - 4 && 960 + (r.y1 - c.y) * c.zoom <= hi + 4 && (r.x0 - c.x) * c.zoom >= -524 && (r.x1 - c.x) * c.zoom <= (rail && hi === bot ? RAIL_X - 540 + 4 : 524));
     const camOf = (f: Fit): Cam => ({ x: f.x, y: f.y, zoom: f.zoom });
     const same = (p: Cam, q: Cam) => Math.abs(p.x - q.x) < 1 && Math.abs(p.y - q.y) < 1 && Math.abs(p.zoom - q.zoom) < 0.005;
     /** a box grown with the nearest other things on screen in scene k, for as long as it still fits one frame */
@@ -594,14 +594,14 @@ export function prep(script: Script, opt: { speed?: number; hook?: boolean; open
       if (!here || roomy(here, false, ZMIN)) { // the whole picture, of as many coming scenes as one frame holds
         let u: Rect | null = null;
         for (let j = k; j < B.length && !(j > k && wipe[j]); j++) { const v = join(u, all[j]); if (v && !roomy(v, false, ZMIN)) break; u = v; }
-        return u ? camOf(fitBox(u, false, 1.25, ZMIN)) : null;
+        return u ? camOf(fitBox(u, false, 1.25, ZMIN, rail)) : null;
       }
       let c: Rect | null = null; // too big for one frame: follow what the coming scenes are about
       for (let j = k; j < B.length && !(j > k && wipe[j]); j++) { const v = join(c, core[j]); if (v && c && !roomy(v, false, ZMIN)) break; c = v; }
       if (!c) { for (let j = k - 1; j >= 0 && !c; j--) { c = core[j]; if (wipe[j]) break; } }
       if (!c) c = here;
       const z = clamp(needOf(c, false) - 1e-6, ZLOW, ZMIN); // a scene that only points at far ends of the picture is seen whole, even if that costs some size
-      return camOf(fitBox(grow(Object.assign({}, c, { wide: false }), k, false, z), false, 1, z));
+      return camOf(fitBox(grow(Object.assign({}, c, { wide: false }), k, false, z), false, 1, z, rail));
     };
     let cur: Cam = { x: 540, y: 960, zoom: 1 }, held: Cam | null = null, first = true; // held: the frame in force outside questions
     B.forEach(({ b, t0 }, k) => {
@@ -657,10 +657,17 @@ const join = (a: Rect | null, b: Rect | null): Rect | null => (!a ? b : !b ? a :
 const needOf = (r: { x0: number; y0: number; x1: number; y1: number }, ask: boolean) => Math.min(((ask ? ASK_Y - 70 : FRAME.y1) - FRAME.y0) / (r.y1 - r.y0 + 30), 1010 / (r.x1 - r.x0 + 30));
 const roomy = (r: Rect, ask: boolean, zmin: number) => needOf(r, ask) >= zmin - 1e-6;
 /** The camera that puts a box in the middle of the free part of the stage. A question may shrink the picture further: the buttons need the room. */
-function fitBox(bx: { x0: number; y0: number; x1: number; y1: number; wide: boolean }, ask: boolean, zmax = 1.16, lo = ask ? 0.5 : ZMIN): Fit {
+function fitBox(bx: { x0: number; y0: number; x1: number; y1: number; wide: boolean }, ask: boolean, zmax = 1.16, lo = ask ? 0.5 : ZMIN, rail = false): Fit {
   const top = FRAME.y0, bot = ask ? ASK_Y - 70 : FRAME.y1, need = needOf(bx, ask);
-  const zoom = clamp(need, lo, bx.wide ? 1 : zmax), cx = bx.wide ? 540 : (bx.x0 + bx.x1) / 2;
-  return { x: 540 + (cx - 540) * clamp((zoom - 1) / 0.1), y: (bx.y0 + bx.y1) / 2 - ((top + bot) / 2 - 960) / zoom, zoom, x0: bx.x0, y0: bx.y0, x1: bx.x1, y1: bx.y1, fits: need >= lo - 1e-6 };
+  let zoom = clamp(need, lo, bx.wide ? 1 : zmax), x = 540 + ((bx.wide ? 540 : (bx.x0 + bx.x1) / 2) - 540) * clamp((zoom - 1) / 0.1);
+  // v2 outside a question: the player's right rail (원문 · 쉽게) stands over screen x RAIL_X..1053, so the picture's right edge stays left of it.
+  // First the camera slides the picture left (as far as the left margin allows), then it zooms out, never under lo.
+  if (rail && !ask && 540 + (bx.x1 - x) * zoom > RAIL_X) {
+    const room = 540 + (bx.x0 - x) * zoom - ZONE.x0, over = 540 + (bx.x1 - x) * zoom - RAIL_X;
+    x += Math.max(0, Math.min(over, room)) / zoom;
+    if (540 + (bx.x1 - x) * zoom > RAIL_X + 0.5) { zoom = Math.max(lo, Math.min(zoom, (RAIL_X - ZONE.x0) / (bx.x1 - bx.x0 || 1))); x = bx.x1 - (RAIL_X - 540) / zoom; }
+  }
+  return { x, y: (bx.y0 + bx.y1) / 2 - ((top + bot) / 2 - 960) / zoom, zoom, x0: bx.x0, y0: bx.y0, x1: bx.x1, y1: bx.y1, fits: need >= lo - 1e-6 };
 }
 /** The box around what scene i is about: the things it adds, changes, points at or computes with. */
 function coreBox(m: Model, i: number, ids: Set<string>): Rect | null {
