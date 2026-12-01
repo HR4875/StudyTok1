@@ -97,12 +97,14 @@ export function MoreMenu({ onSettings, onReport, onClose }: { onSettings: () => 
       <div className="scrim" aria-hidden="true" onClick={onClose} />
       <div className="setsheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label="더 보기" tabIndex={-1}>
         <div className="grip" aria-hidden="true" />
-        <div className="rpt-list menu">
-          <button type="button" className="rpt-opt" onClick={onSettings}>
-            보기 설정
+        <div className="mlist">
+          <button type="button" className="mrow" onClick={onSettings}>
+            <span>보기 설정</span>
+            <small>속도 · 화면 · 소리 · 복습</small>
           </button>
-          <button type="button" className="rpt-opt" onClick={onReport}>
-            내용이 이상해요
+          <button type="button" className="mrow" onClick={onReport}>
+            <span>내용이 이상해요</span>
+            <small>신고</small>
           </button>
         </div>
       </div>
