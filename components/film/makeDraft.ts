@@ -4,7 +4,9 @@ import { useSyncExternalStore } from "react";
 import { pickPages, blocksOf, type SourcePage } from "@/lib/film/plan";
 import { FILM_LIMITS, type FilmImage } from "@/lib/film/types";
 import { readDocx } from "@/lib/film/docx";
-import { isScannedDoc, openPdf, readPdfPages } from "@/lib/pdf";
+import { hashBytes, isScannedDoc, openPdf, pageKinds, readPdfPages } from "@/lib/pdf";
+import { filmV2 } from "@/lib/film/flags";
+import { metaOf, needsImage, prerender, putMeta, setOpenDoc, type PageMeta } from "@/lib/film/pages";
 
 export interface MakeDraft {
   topic: string;
@@ -26,6 +28,9 @@ export interface MakeDraft {
   images: FilmImage[];
   /** 완주 화면의 "다음 범위 이어서 만들기": 이 파일을 다시 고르면 from쪽부터 읽는다 */
   resume?: { file: string; from: number } | null;
+  /** v2 (FILM_V2): PDF의 쪽 분류 (lib/pdf.ts pageKinds)와 파일 지문. v1이나 PDF가 아니면 없다 */
+  kinds?: PageMeta[] | null;
+  doc?: string;
 }
 
 let draft: MakeDraft = { topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", skin: "", images: [] };
@@ -90,7 +95,7 @@ async function takeImages(pics: File[]): Promise<void> {
   const seq = ++readSeq;
   const use = pics.slice(0, FILM_LIMITS.images);
   const name = use.length === 1 ? use[0].name : `사진 ${use.length}장`;
-  setDraft({ file: name, pages: null, images: [], range: "", reading: true, note: "사진 읽는 중", err: "" });
+  setDraft({ file: name, pages: null, images: [], range: "", reading: true, note: "사진 읽는 중", err: "", kinds: null, doc: "" });
   const images: FilmImage[] = [];
   let failed = 0;
   for (const f of use) {
@@ -110,12 +115,16 @@ async function takeImages(pics: File[]): Promise<void> {
 /** 파일을 이 기기에서 읽어 쪽으로 나눈다. 파일 자체는 어디에도 보내지 않는다. */
 export async function takeFile(f: File): Promise<void> {
   const seq = ++readSeq;
-  setDraft({ file: f.name, pages: null, images: [], range: "", reading: true, note: "읽는 중", err: "" });
+  setDraft({ file: f.name, pages: null, images: [], range: "", reading: true, note: "읽는 중", err: "", kinds: null, doc: "" });
   let pages: SourcePage[] | null = null;
   let note = "";
+  let v2: { kinds: PageMeta[]; doc: string } | null = null;
   try {
     if (isPdf(f)) {
-      const doc = await openPdf(await f.arrayBuffer());
+      const buf = await f.arrayBuffer();
+      const doc = await openPdf(buf);
+      // v2: 쪽 분류 뒤에도 파일을 열어 둔다 (쪽 그림을 쉬는 틈에 그리고, 원문 보기에서 글 쪽을 그린다)
+      let keep = false;
       try {
         const read = await readPdfPages(doc, (a, b) => {
           // 그사이 다른 파일을 골랐으면 이 파일은 그만 읽는다
@@ -127,10 +136,28 @@ export async function takeFile(f: File): Promise<void> {
           pages = read.map((p) => ({ n: p.n, text: p.text }));
           const chars = read.reduce((a, p) => a + p.chars, 0);
           const p = pickPages(pages, "", FILM_LIMITS.sourceChars);
-          note = `${read.length}쪽, 글자 ${chars.toLocaleString("ko-KR")}자를 읽었어요.` + (p.used.length < p.all ? ` 한 번에 ${p.used.length}쪽까지 쓸 수 있어서, 아래에 읽을 쪽을 적어 주세요.` : "");
+          if (filmV2()) {
+            // v2 (design-final §2.1): 쪽마다 빈 쪽·그림 쪽·수식 쪽·글 쪽을 가리고, 그림으로 보낼 쪽은 쉬는 틈에 미리 그린다
+            const hash = await hashBytes(buf);
+            const info = await pageKinds(doc, {
+              onPage: (a, b) => {
+                if (seq !== readSeq) throw new Error("superseded");
+                if (a % 5 === 0) setDraft({ note: `쪽 살펴보는 중 ${a}/${b}쪽` });
+              },
+            });
+            if (seq !== readSeq) throw new Error("superseded");
+            setOpenDoc(hash, doc);
+            keep = true;
+            await putMeta(hash, info);
+            void prerender(hash, info.filter(needsImage).map((x) => x.n));
+            v2 = { kinds: info.map(metaOf), doc: hash };
+            const fig = info.filter((x) => x.kind === "figure").length;
+            const eq = info.filter((x) => x.kind === "formula").length;
+            note = `${read.length}쪽, 글자 ${chars.toLocaleString("ko-KR")}자를 읽었어요.` + (fig || eq ? ` 그림 쪽 ${fig}개, 수식 쪽 ${eq}개는 그림으로도 읽어요.` : "");
+          } else note = `${read.length}쪽, 글자 ${chars.toLocaleString("ko-KR")}자를 읽었어요.` + (p.used.length < p.all ? ` 한 번에 ${p.used.length}쪽까지 쓸 수 있어서, 아래에 읽을 쪽을 적어 주세요.` : "");
         }
       } finally {
-        void doc.destroy();
+        if (!keep) void doc.destroy();
       }
     } else if (isImageFile(f)) {
       await takeImages([f]);
@@ -152,9 +179,11 @@ export async function takeFile(f: File): Promise<void> {
     }
   } catch {
     pages = null;
+    v2 = null;
     note = "이 파일은 열지 못했어요. 다른 파일로 해 보세요.";
   }
   if (seq !== readSeq) return;
+  if (v2) setDraft({ kinds: v2.kinds, doc: v2.doc });
   const r = draft.resume;
   if (pages && pages.length && r && r.file === f.name && r.from <= pages[pages.length - 1].n) {
     setDraft({ pages, reading: false, resume: null, range: `${r.from}-${pages[pages.length - 1].n}`, note: `${note} 지난번에 이어서 ${r.from}쪽부터 만들어요.` });

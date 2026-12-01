@@ -320,7 +320,7 @@ console.log("library");
   fs.mkdirSync(dir, { recursive: true });
   let head = null;
   try {
-    for (const f of ["script", "core", "ease", "icons", "expr", "library"]) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `HEAD:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
+    for (const f of execFileSync("git", ["ls-tree", "--name-only", "HEAD", "lib/film/"], { cwd: ROOT }).toString().split("\n").filter((x) => x.endsWith(".ts")).map((x) => path.basename(x, ".ts"))) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `HEAD:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
     const jh = createJiti(path.join(tmp, "x.mjs"));
     head = { S: await jh.import(path.join(dir, "script.ts")), C: await jh.import(path.join(dir, "core.ts")) };
   } catch (e) { ok(false, `could not read HEAD for the library comparison: ${e.message}`); }

@@ -49,6 +49,15 @@ export interface MadeSeries {
   start?: number;
   to?: number;
   last?: number;
+  // ----- v2 (FILM_V2): 1단계 목록과 원문 쪽 정보. v1 시리즈에는 이 칸이 없다 -----
+  /** 시리즈 블록 (1단계 목록, planText와 따로 둔다) */
+  ledgerText?: string;
+  /** 원문 PDF의 지문 (lib/pdf.ts hashBytes). 원문 보기의 쪽 그림을 lib/film/pages.ts에서 찾는다 */
+  doc?: string;
+  /** 쪽 분류 (lib/pdf.ts pageKinds): 이번에 쓴 쪽 수, 그림 쪽, 빈 쪽 */
+  pages?: number;
+  figures?: number[];
+  blank?: number[];
 }
 
 /** 내가 만든 한 편 */
@@ -64,6 +73,8 @@ export interface MadeShort {
   /** 대본을 쓴 모델 id. 예시 모드에서는 "mock" */
   model: string;
   at: number;
+  /** v2: "=== STUDY" 아래 공부 줄 (QUIZ / PROB / EXPLAIN …). 읽을 때 대본 뒤에 붙인다 (rawOf) */
+  study?: string;
 }
 
 export type ShortEntry =
@@ -176,15 +187,32 @@ function cleanMade(v: unknown): Made {
   for (const d of Array.isArray(v.series) ? (v.series as unknown[]) : []) {
     if (!isObj(d) || typeof d.id !== "string" || !SERIES_ID.test(d.id) || ids.has(d.id) || typeof d.planText !== "string") continue;
     ids.add(d.id);
-    out.series.push({ id: d.id, kicker: typeof d.kicker === "string" ? d.kicker.slice(0, 80) : "내 자료", planText: d.planText, secs: num(d.secs), cut: d.cut === true, usd: num(d.usd), at: num(d.at), design: cleanDesign(d.design), ...(typeof d.file === "string" && num(d.to) > 0 && num(d.last) > 0 ? { file: d.file.slice(0, 200), to: num(d.to), last: num(d.last), ...(num(d.start) > 0 ? { start: num(d.start) } : {}) } : {}) });
+    out.series.push({ id: d.id, kicker: typeof d.kicker === "string" ? d.kicker.slice(0, 80) : "내 자료", planText: d.planText, secs: num(d.secs), cut: d.cut === true, usd: num(d.usd), at: num(d.at), design: cleanDesign(d.design), ...(typeof d.file === "string" && num(d.to) > 0 && num(d.last) > 0 ? { file: d.file.slice(0, 200), to: num(d.to), last: num(d.last), ...(num(d.start) > 0 ? { start: num(d.start) } : {}) } : {}), ...cleanV2(d) });
   }
   if (isObj(v.shorts))
     for (const [key, m] of Object.entries(v.shorts)) {
       if (!SHORT_KEY.test(key) || !isObj(m) || typeof m.raw !== "string") continue;
-      out.shorts[key] = { raw: m.raw, secs: num(m.secs), calls: num(m.calls), fix: m.fix === "patch" || m.fix === "rewrite" ? m.fix : "", errs: num(m.errs), usd: num(m.usd), model: typeof m.model === "string" ? m.model : "", at: num(m.at) };
+      out.shorts[key] = { raw: m.raw, secs: num(m.secs), calls: num(m.calls), fix: m.fix === "patch" || m.fix === "rewrite" ? m.fix : "", errs: num(m.errs), usd: num(m.usd), model: typeof m.model === "string" ? m.model : "", at: num(m.at), ...(typeof m.study === "string" && m.study.trim() ? { study: m.study } : {}) };
     }
   return out;
 }
+
+const pageList = (v: unknown): number[] | undefined => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < 100000).slice(0, 2000) : undefined);
+/** v2 칸: 있는 것만 남긴다 (v1 시리즈는 아무 칸도 생기지 않는다) */
+function cleanV2(d: Record<string, unknown>): Partial<MadeSeries> {
+  const out: Partial<MadeSeries> = {};
+  if (typeof d.ledgerText === "string" && d.ledgerText.trim()) out.ledgerText = d.ledgerText.slice(0, FILM_LIMITS.ledgerChars);
+  if (typeof d.doc === "string" && /^[0-9a-f]{1,64}$/.test(d.doc)) out.doc = d.doc;
+  if (num(d.pages) > 0) out.pages = num(d.pages);
+  const figures = pageList(d.figures);
+  if (figures) out.figures = figures;
+  const blank = pageList(d.blank);
+  if (blank) out.blank = blank;
+  return out;
+}
+
+/** 대본과 공부 줄을 하나로: v2 편은 "=== STUDY" 아래를 따로 받아 두었다가 읽을 때 붙인다 (대본 쪽이 이미 STUDY를 품었으면 그대로) */
+export const rawOf = (m: MadeShort): string => (m.study && m.study.trim() && !/^[ \t]*===\s*STUDY\b/m.test(m.raw) ? m.raw.replace(/\s+$/, "") + "\n=== STUDY\n" + m.study.trim() + "\n" : m.raw);
 
 interface State {
   prefs: Prefs;
@@ -205,11 +233,12 @@ const emit = () => {
 };
 
 function mineSeries(d: MadeSeries, shorts: Record<string, MadeShort>): Series {
-  const plan = usablePlan(parsePlan(d.planText));
+  // v2: 1단계 목록을 계획에 붙인다 (briefOf가 v2 브리프를, 대본 점검이 v2 문맥을 쓴다)
+  const plan = usablePlan(parsePlan(d.planText, d.ledgerText));
   const out: Series = { id: d.id, kind: "mine", kicker: d.kicker, title: plan.series, plan, planText: d.planText, planShare: plan.shorts.length ? d.usd / plan.shorts.length : 0, cut: d.cut, shorts: {} };
   for (let k = 1; k <= plan.shorts.length; k++) {
     const m = shorts[keyOf(d.id, k)];
-    if (m) out.shorts[k] = { from: "mine", raw: m.raw, made: m };
+    if (m) out.shorts[k] = { from: "mine", raw: rawOf(m), made: m };
   }
   return out;
 }
@@ -235,7 +264,7 @@ function build(made: Made): Map<string, Series> {
     // 내장 시리즈에서 아직 없던 편을 이 기기에서 만들었으면 이어 붙인다
     for (let k = 1; k <= plan.shorts.length; k++) {
       const m = made.shorts[keyOf(b.id, k)];
-      if (!shorts[k] && m) shorts[k] = { from: "mine", raw: m.raw, made: m };
+      if (!shorts[k] && m) shorts[k] = { from: "mine", raw: rawOf(m), made: m };
     }
     series.set(b.id, { id: b.id, kind: "built", kicker: b.kicker, title: plan.series, plan, planText: b.planText, planShare: b.planShare, cut: false, shorts });
   }
@@ -480,6 +509,47 @@ export function addShort(sid: string, k: number, rec: Omit<MadeShort, "at">): vo
   if (!s.series.has(sid)) return; // 만드는 사이에 지워진 시리즈
   const m: MadeShort = { ...rec, at: Date.now() };
   s.made = { series: s.made.series, shorts: { ...s.made.shorts, [keyOf(sid, k)]: m } };
+  s.series = build(s.made);
+  write("made", s.made);
+  emit();
+}
+
+/** v2 시리즈의 원문 정보: 1단계 목록, 원문 PDF 지문, 쪽 분류. v1 시리즈면 null */
+export interface SourceInfo {
+  ledgerText: string;
+  doc: string;
+  pages: number;
+  figures: number[];
+  blank: number[];
+}
+export function sourceInfoOf(sid: string): SourceInfo | null {
+  const d = init().made.series.find((x) => x.id === sid);
+  if (!d || !d.ledgerText) return null;
+  return { ledgerText: d.ledgerText, doc: d.doc || "", pages: d.pages || 0, figures: d.figures || [], blank: d.blank || [] };
+}
+
+/**
+ * 계획을 바꾼다 (v2: 지도를 고친 뒤). 이미 만들기 시작한 편(frozen)의 SHORT 줄은 고친 계획에서도 그대로 둔다:
+ * 시작한 편은 얼려 두고, 아직 시작하지 않은 편만 바뀐다 (design-final §2.3).
+ */
+export function updatePlanText(sid: string, planText: string, frozen: number[] = []): void {
+  const s = init();
+  pull(s, "made");
+  const d = s.made.series.find((x) => x.id === sid);
+  if (!d) return;
+  let text = planText;
+  if (frozen.length) {
+    const oldLines = d.planText.split("\n");
+    const shortLine = (lines: string[], k: number) => lines.findIndex((l) => new RegExp(`^SHORT\\s+${k}\\b`).test(l));
+    const lines = planText.split("\n");
+    for (const k of frozen) {
+      const a = shortLine(oldLines, k);
+      const b = shortLine(lines, k);
+      if (a >= 0 && b >= 0) lines[b] = oldLines[a];
+    }
+    text = lines.join("\n");
+  }
+  s.made = { series: s.made.series.map((x) => (x.id === sid ? { ...x, planText: text } : x)), shorts: s.made.shorts };
   s.series = build(s.made);
   write("made", s.made);
   emit();

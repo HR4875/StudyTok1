@@ -96,6 +96,8 @@ export function inventoryUser(req: FilmInventoryRequest): string {
     else s += `[p.${p.n}] (글자 없음: 사진을 보세요)\n`;
   }
   s += "</자료>\n";
+  // chunks run in parallel and are merged later, so ITEM ids must not collide between chunks
+  s += "\nITEM id는 쪽 번호로 지으세요: p.15의 항목은 i15a, i15b, i15c… (다른 묶음과 겹치지 않게). FORMULA·SKILL·EX·MENTION도 같은 id를 씁니다.\n";
   return s;
 }
 

@@ -164,7 +164,7 @@ function write(name, md) {
 async function v1Identity() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cov-head-"));
   try {
-    for (const f of ["plan", "script", "core", "ease", "icons", "expr", "library"]) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `HEAD:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
+    for (const f of execFileSync("git", ["ls-tree", "--name-only", "HEAD", "lib/film/"], { cwd: ROOT }).toString().split("\n").filter((x) => x.endsWith(".ts")).map((x) => path.basename(x, ".ts"))) fs.writeFileSync(path.join(dir, f + ".ts"), execFileSync("git", ["show", `HEAD:lib/film/${f}.ts`], { cwd: ROOT, maxBuffer: 1 << 26 }));
   } catch (e) {
     return { ok: false, msg: `could not read HEAD: ${e.message}` };
   }

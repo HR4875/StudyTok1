@@ -1386,7 +1386,7 @@ export function lintStudy(script: Script, ctx: V2Ctx = {}): Issue[] {
       const gap = Math.min(...others.map((x) => Math.abs(x - v)));
       if (isFinite(gap) && tol >= gap / 2) err("tol", `${where}: tol=${tol} would accept ${fmtV(+others.find((x) => Math.abs(x - v) === gap)!.toPrecision(7))}; keep tol under half the gap (${fmtV(+(gap / 2).toPrecision(4))}).`);
       (q.wrong || []).forEach((w) => { if (Math.abs(w.v - v) < 2 * tol) err("tol", `${where}: the slip value ${fmtV(w.v)} is within 2·tol of the answer ${fmtV(+v.toPrecision(7))}.`); checkMis(w.mis, where); });
-      if (/%|퍼센트/.test(q.q) && q.unit !== "%" && q.unitKind !== "fraction" && q.unitKind !== "pct") err("unit", `${where}: a percent answer must say unit=% or unitKind=fraction.`);
+      if (/%|퍼센트/.test(q.q) && !q.unit && q.unitKind !== "fraction" && q.unitKind !== "pct") err("unit", `${where}: a percent answer must say unit=% or unitKind=fraction.`);
     } else if (q.kind === "recall") {
       if (!q.rubric || q.rubric.length < 2 || q.rubric.length > 4) warn("quiz", `${where}: a recall question checks 2 to 4 rubric points.`);
     } else if (!q.kind || q.kind === "mcq") {
