@@ -459,3 +459,18 @@ html:has(.film), body:has(.film) { background: #F2F4F6; }
 .film .mkalert.err .dot { background: var(--red-soft); color: var(--red); }
 .film .mkalert b { display: block; font: 700 16px/1.4 var(--f-body); color: var(--ink); }
 .film .mkalert span { display: block; margin-top: 2px; font: 500 14px/1.5 var(--f-body); color: var(--muted); }
+
+/* 12/1 요금제 (토스 원칙): 세 요금제를 한 화면에, 이름·가격 한 줄, 추천은 파란 테두리 */
+.film .phead { margin-top: 8px; }
+.film .phead h1 { font: 800 28px/1.35 var(--f-title); letter-spacing: -0.025em; }
+.film .phead p { margin-top: 6px; font: 500 15px/1.5 var(--f-body); color: var(--muted); }
+.film .pplans { margin-top: 24px; display: grid; gap: 12px; }
+.film .pplan { display: grid; gap: 4px; padding: 18px 20px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 2px transparent; }
+.film .pplan.best { box-shadow: inset 0 0 0 2px var(--ocean); }
+.film .pplan .rec { font: 700 13px/1.3 var(--f-body); color: var(--ocean); }
+.film .pplan .pr { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.film .pplan .pr b { font: 800 18px/1.3 var(--f-title); letter-spacing: -0.02em; }
+.film .pplan .won { font: 800 22px/1.2 var(--f-title); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.film .pplan .won small { font: 600 14px/1 var(--f-body); color: var(--muted); letter-spacing: 0; }
+.film .pplan .it { font: 500 14px/1.5 var(--f-body); color: var(--muted); }
+.film .pfine { margin-top: 24px; text-align: center; }

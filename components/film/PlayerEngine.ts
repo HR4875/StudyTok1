@@ -146,7 +146,9 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
     beat = i;
     if (fills.length === B.length) for (let i = 0; i < B.length; i++) { const [s0, s1] = spanOf(info, i); fills[i].style.width = (clamp((at - s0) / (s1 - s0), 0, 1) * 100).toFixed(1) + "%"; }
     const text = fmtT(at) + " / " + fmtT(info.dur);
-    if (els.time.textContent !== text) els.time.textContent = text;
+    // 보이는 글자는 남은 시간 하나만 (12/1 재생바 A안). 화면 낭독기는 전체 시간을 읽는다
+    const left = "-" + fmtT(Math.max(0, info.dur - at));
+    if (els.time.textContent !== left) els.time.textContent = left;
     els.segs.setAttribute("aria-valuenow", String(Math.round(at)));
     els.segs.setAttribute("aria-valuetext", text);
   }

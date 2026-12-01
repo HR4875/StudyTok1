@@ -273,7 +273,7 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
                 {m + 1}
               </span>
               <span className="t">{c}</span>
-              {done && m === q.answer ? <span className="ok">정답</span> : null}
+              {done && m === q.answer ? <span className="ok">정답</span> : done && m === pick ? <span className="mine">내 답</span> : null}
             </button>
           );
         })}
@@ -284,9 +284,14 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
             {ok ? (
               <span>맞았어요!</span>
             ) : (
-              <span>
-                아까워요. 정답은 <em>{q.choices[q.answer]}</em>이에요
-              </span>
+              <>
+                <span className="xx" aria-hidden="true">
+                  ✕
+                </span>
+                <span>
+                  아까워요. 정답은 <em>{q.choices[q.answer]}</em>이에요
+                </span>
+              </>
             )}
             {ok && streak >= 2 ? <span className="combo">{`${streak}문제 연속`}</span> : null}
           </div>
