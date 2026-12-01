@@ -130,10 +130,10 @@ function BackHome() {
             <b>{r.name}</b>
             {r.n > 1 ? (
               <span className="pb" aria-hidden="true">
-                <i style={{ width: Math.round((r.done / r.n) * 100) + "%" }} />
+                <i style={{ width: Math.round((Math.max(r.done, r.k - 1) / r.n) * 100) + "%" }} />
               </span>
             ) : null}
-            <span className="m">{r.n > 1 ? `${r.n}편 중 ${r.done}편 봤어요` : "보던 곳부터"}</span>
+            <span className="m">{r.n > 1 ? `${r.n}편 중 ${r.k}편 보는 중` : "보던 곳부터"}</span>
           </span>
           <span className="chev" aria-hidden="true">
             <Icon name="chev" />
