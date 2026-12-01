@@ -18,7 +18,7 @@ export const roundWon = (krw: number): number => Math.max(100, Math.round(krw / 
 export const COPY = {
   // Home
   homeHeroA: "오늘 복습할 문제",
-  homeHeroDone: "오늘 복습을 다 했어요",
+  homeHeroDone: "틀린 문제는 복습할 날에 여기로 모여요",
   homeHeroSub: (steps: string) => `${steps} 간격으로 다시 풀면 오래 기억해요`,
   homeReview: "복습하기",
   homeResume: "이어보기",
@@ -57,7 +57,6 @@ export const COPY = {
   waitGame: "기다리는 동안 한 판 해볼까요?",
   waitSteps: ["자료 읽기", "개념 찾기", "숏폼 나누기", "첫 숏폼 만들기", "나머지 숏폼 만들기"],
   waitToastFirst: "첫 숏폼 준비됐어요",
-  waitToastN: (k: number) => `${k}번째 숏폼 준비됐어요`,
   waitToastGo: "보기",
   waitSeries: "시리즈 보기",
   waitDisabled: "첫 숏폼이 준비되면 바로 볼 수 있어요",
@@ -103,9 +102,28 @@ export const COPY = {
  */
 export function wrongLine(answer: string, opts: { streak?: number; misHigh?: boolean; turn?: number } = {}): Rich {
   if (opts.misHigh) return { a: "괜찮아요, 여기서 많이 틀려요" };
-  if ((opts.streak ?? 0) >= 2 || (opts.turn ?? 0) % 3 === 2) return { a: "거의 다 왔어요. 정답은 ", b: answer, c: "예요" };
-  return { a: "아쉬워요. 정답은 ", b: answer, c: "예요" };
+  if ((opts.streak ?? 0) >= 2 || (opts.turn ?? 0) % 3 === 2) return { a: "거의 다 왔어요. 정답은 ", b: answer, c: copula(answer) };
+  return { a: "아쉬워요. 정답은 ", b: answer, c: copula(answer) };
 }
+
+// does the word, as read aloud, end in a final consonant (받침)? Digits and circled numerals are read in Sino-Korean
+// (일 이 삼 사 오 육 칠 팔 구 영), so ① → "일" (받침) but ② → "이" (none). Latin letters and symbols count as no 받침.
+const DIGIT_BATCHIM = [true, true, false, true, false, false, true, true, true, false]; // 영 일 이 삼 사 오 육 칠 팔 구
+function endsInBatchim(word: string): boolean {
+  const w = word.replace(/[\s.,!?)\]}"'’”]+$/u, "");
+  const ch = w.slice(-1);
+  if (!ch) return false;
+  const c = ch.charCodeAt(0);
+  if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28 !== 0;
+  if (c >= 0x2460 && c <= 0x2473) {
+    const n = c - 0x2460 + 1; // ①..⑳
+    return n % 10 === 0 ? true : DIGIT_BATCHIM[n % 10];
+  }
+  if (/[0-9]/.test(ch)) return DIGIT_BATCHIM[Number(ch)];
+  return false;
+}
+/** "예요" after a vowel, "이에요" after a final consonant: "②예요", "①이에요", "6년이에요". */
+export const copula = (word: string): string => (endsInBatchim(word) ? "이에요" : "예요");
 
 /** Circled numerals for an option index (0 → ①). */
 export const circled = (i: number): string => (i >= 0 && i < 20 ? String.fromCharCode(0x2460 + i) : String(i + 1));

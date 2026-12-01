@@ -136,14 +136,22 @@ export function confirmCheck(text = "정답이에요", from?: Element | null): v
   window.setTimeout(close, reducedMotion() ? 900 : 1300);
 }
 
-/** §8.3 wrong shake: translateX 0,-6,6,-4,4,0 over 320 ms (restarts if already shaking). */
+/**
+ * §8.3 wrong shake: translateX 0,-6,6,-4,4,0 over 320 ms. Runs on the Web Animations API, not a class: the rows are React
+ * elements whose className is rewritten on the same render that marks them wrong, which would strip a class at once.
+ */
 export function shake(el: Element | null | undefined): void {
   if (!el || reducedMotion()) return;
   const h = el as HTMLElement;
-  h.classList.remove("tshake");
-  void h.offsetWidth;
-  h.classList.add("tshake");
-  window.setTimeout(() => h.classList.remove("tshake"), DUR.shake + 40);
+  if (typeof h.animate !== "function") return;
+  h.getAnimations?.().forEach((a) => {
+    if ((a as Animation & { id?: string }).id === "tshake") a.cancel();
+  });
+  const a = h.animate(
+    [{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(-4px)" }, { transform: "translateX(4px)" }, { transform: "translateX(0)" }],
+    { duration: DUR.shake, easing: "linear" },
+  );
+  a.id = "tshake";
 }
 
 /**

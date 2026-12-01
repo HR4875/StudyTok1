@@ -11,6 +11,8 @@ import { bindOf, fmtNum, gradeSteps, solveSteps, variantChangesPicks, type StepI
 import { misOf } from "@/lib/film/mis9";
 import NumPad from "./NumPad";
 import { tossAnswer } from "@/components/toss/motion";
+import { tossOn } from "@/components/toss/ui";
+import { copula } from "@/lib/film/copy";
 import "./exam.css";
 
 // ---------- 오답 카드 ----------
@@ -40,6 +42,7 @@ export interface MisCardProps {
 export function MisCard({ mis, right, why, srcRef, count, onSource, onMore, next }: MisCardProps) {
   const ref = mis?.ref || srcRef || "";
   const fixSvg = useMemo(() => (mis && isFormula(mis.fix) ? eqSvg(mis.fix, { size: 30, pad: 4 }) : ""), [mis]);
+  const toss = tossOn();
   return (
     <div className="miscard" role="status">
       <div className="mh">
@@ -48,10 +51,24 @@ export function MisCard({ mis, right, why, srcRef, count, onSource, onMore, next
             <path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
           </svg>
         </span>
-        아깝다!
+        {toss ? (
+          // grey-ramp UI (§8.4): 해요체, the answer bold in the line; "괜찮아요" once this trap has caught the student before
+          count && count >= 2 ? (
+            "괜찮아요, 여기서 많이 틀려요"
+          ) : right ? (
+            <span>
+              아쉬워요. 정답은 <b>{right}</b>
+              {copula(right)}
+            </span>
+          ) : (
+            "아쉬워요"
+          )
+        ) : (
+          "아깝다!"
+        )}
         {count && count >= 2 ? <span className="mc">{`이 함정 ${count}번째`}</span> : null}
       </div>
-      {right ? <p className="ma">{`정답: ${right}`}</p> : null}
+      {right && !(toss && !(count && count >= 2)) ? <p className="ma">{`정답: ${right}`}</p> : null}
       {mis ? (
         <>
           <div className="mrow">
@@ -59,7 +76,7 @@ export function MisCard({ mis, right, why, srcRef, count, onSource, onMore, next
             <p>{mis.text}</p>
           </div>
           <div className="mrow">
-            <b>왜 틀렸나</b>
+            <b>{toss ? "틀린 이유" : "왜 틀렸나"}</b>
             <p>{mis.whyWrong}</p>
             {mis.counter ? <p className="mcounter">{mis.counter}</p> : null}
           </div>

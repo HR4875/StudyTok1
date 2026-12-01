@@ -75,7 +75,7 @@ export default function TossFinish({ sid, label, ks, active, onTop }: { sid: str
             </span>
           </div>
         ) : null}
-        <div className={"tchips tfade" + (stage >= 3 ? " on" : "")}>
+        <div className={"tfchips tfade" + (stage >= 3 ? " on" : "")}>
           {wrong ? (
             <a className="tchip" href={"#x-" + sid}>
               {COPY.finRetry(wrong)}

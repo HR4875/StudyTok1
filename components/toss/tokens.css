@@ -18,7 +18,9 @@
 }
 /* dark mode values are estimates [E] (§8.2) */
 @media (prefers-color-scheme: dark) {
-  .toss { --t-bg: #17171C; --t-card: #202027; --t-text: #E4E4E5; --t-sub: #9E9EA4; --t-line: #2C2C35; --t-press: rgba(255, 255, 255, .08); --sh1: none; --sh2: 0 8px 24px rgba(0, 0, 0, .4); --b50: #1B2A42; --err-bg: #3A1F24; --ok-bg: #18322A; }
+  .toss { --t-bg: #17171C; --t-card: #202027; --t-text: #E4E4E5; --t-sub: #9E9EA4; --t-line: #2C2C35; --t-press: rgba(255, 255, 255, .08); --sh1: none; --sh2: 0 8px 24px rgba(0, 0, 0, .4); --b50: #1B2A42; --err-bg: #3A1F24; --ok-bg: #18322A;
+    /* the light end of the grey ramp is used for fills (icon tiles, tracks, skeleton, keypad unit row): darken it [E] */
+    --g50: #1E1E24; --g100: #2C2C35; --g200: #3A3A45; --g300: #4D4D59; --g700: #C3C8CF; }
 }
 html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg, #F2F4F6); }
 @media (prefers-color-scheme: dark) { html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: #17171C; } }
@@ -76,7 +78,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tib svg { width: 24px; height: 24px; }
 .toss .film .thead { margin: 8px 0 24px; }
 .toss .film .thead b { color: var(--b500); }
-.toss .film .tcard { margin-top: 12px; padding: 8px 0; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); overflow: hidden; }
+.toss .film .tgcard { margin-top: 12px; padding: 8px 0; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); overflow: hidden; }
 .toss .film .tsec { padding: 16px 20px 4px; font: 700 17px/25.5px var(--t-font); }
 .toss .film .trow { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 20px; color: var(--t-text); text-decoration: none; border-radius: 16px; }
 .toss .film .trow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -201,7 +203,8 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tsheet-wrap { position: fixed; inset: 0; z-index: 40; }
 .toss .film .tscrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .32); animation: t-fade 280ms var(--e-std) both; }
 .toss .film .tsheet-wrap.out .tscrim { animation: t-fade-out 220ms var(--e-std) both; }
-.toss .film .tsheet { position: absolute; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; border-radius: 24px 24px 0 0; background: var(--t-card); color: var(--t-text); box-shadow: var(--sh2); animation: t-sheet-in 420ms var(--spring) both; will-change: transform; }
+.toss .film .tsheet { position: absolute; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; border-radius: 24px 24px 0 0; background: var(--t-card); color: var(--t-text); box-shadow: var(--sh2); animation: t-sheet-in 420ms var(--spring) backwards; will-change: transform; }
+/* backwards, not both: a filled animation would outrank the inline drag/leave transform and freeze the sheet */
 .toss .film .tgrab { flex: none; display: grid; place-items: center; height: 28px; cursor: grab; touch-action: none; }
 .toss .film .tgrab span { width: 40px; height: 4px; border-radius: 999px; background: var(--g300); }
 .toss .film .tsheet-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
@@ -281,7 +284,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tscore { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 12px; padding: 16px 32px; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); }
 .toss .film .tscore .t1 { display: inline-flex; align-items: baseline; font-size: 40px; line-height: 1.2; color: var(--b500); }
 .toss .film .tscore .t1 .tsub { font-size: 22px; font-weight: 600; color: var(--t-sub); }
-.toss .film .tchips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.toss .film .tfchips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .toss .film .ttime { width: 100%; margin-top: 16px; padding: 16px 20px; border-radius: 24px; background: var(--t-card); text-align: left; }
 .toss .film .ttime ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: relative; }
 .toss .film .ttime ol::before { content: ""; position: absolute; left: 12px; right: 12px; top: 5px; height: 2px; background: var(--b100); }
@@ -299,6 +302,23 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 /* the other existing screens, recoloured */
 .toss .film .hcard, .toss .film .scard, .toss .film .way { border-radius: 24px; box-shadow: var(--sh1); }
 .toss .film .fend .fdone { background: var(--b500); }
+
+/* (the state rules below double a class to outrank the :is() list, whose specificity is its most specific entry)
+   the exam and end-of-short cards (exam.css, player.css) draw 2.5 px ink outlines; the grey ramp uses flat white cards on grey-100,
+   hairline dividers, and colour only where it means something (red = wrong, blue = the right form) */
+.toss .film :is(.numgot, .pcard, .rcard .rtext, .rcard .rrub, .rcard .rgrade button, .terms, .why:not(:empty), .stats div, .wnote, .pill) { border: 0; background: var(--t-card); box-shadow: var(--sh1); }
+.toss .film .pcard { border-radius: 24px; }
+.toss .film .numgot.numgot.ok { background: var(--b50); box-shadow: inset 0 0 0 2px var(--b500); }
+.toss .film .numgot.numgot.no { background: var(--err-bg); box-shadow: inset 0 0 0 2px var(--danger); }
+.toss .film .stats div.hi { box-shadow: inset 0 0 0 2px var(--b500); }
+.toss .film :is(.pcard .pstep, .pcard .pdone, .terms div + div, .wnote .wr) { border-top: 1px solid var(--t-line); }
+.toss .film .miscard { border: 0; background: var(--err-bg); }
+.toss .film .miscard .mh { font: 700 20px/1.4 var(--t-font); color: var(--t-text); }
+.toss .film .miscard .mh b { color: var(--b500); }
+.toss .film .miscard .mx { background: var(--danger); }
+.toss .film .miscard :is(.msrc, .mmore) { border: 0; background: var(--b50); color: var(--b700); font: 600 14px/1 var(--t-font); }
+.toss .film .miscard .mrow.fix { border: 0; box-shadow: inset 0 0 0 2px var(--b500); }
+.toss .film .rcard .rtext:focus { box-shadow: inset 0 0 0 2px var(--b500); }
 
 /* ---------- reduced motion: no scale, roll or confetti; fades ≤120 ms ---------- */
 @media (prefers-reduced-motion: reduce) {

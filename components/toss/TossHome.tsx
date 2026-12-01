@@ -38,7 +38,7 @@ export default function TossHome() {
       </section>
 
       {r ? (
-        <section className="tcard tstag" style={stag(row++)}>
+        <section className="tgcard tstag" style={stag(row++)}>
           <h2 className="tsec">{COPY.homeResume}</h2>
           <a className="trow" href={r.href}>
             <span className="tth">
@@ -61,7 +61,7 @@ export default function TossHome() {
       ) : null}
 
       {mine.length ? (
-        <section className="tcard tstag" style={stag(row++)}>
+        <section className="tgcard tstag" style={stag(row++)}>
           <h2 className="tsec">{COPY.homeMine}</h2>
           {mine.map((s, i) => {
             const n = totalOf(s);
@@ -82,7 +82,7 @@ export default function TossHome() {
         </section>
       ) : null}
 
-      <section className="tcard tstag" style={stag(row + mine.length)}>
+      <section className="tgcard tstag" style={stag(row + mine.length)}>
         <a className="trow" href="#make">
           <span className="tic blue" aria-hidden="true">
             <Icon name="up" />

@@ -63,20 +63,23 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
       : at >= 3
         ? { a: COPY.waitAlmost }
         : at === 2
-          ? { a: COPY.waitMap }
+          ? items
+            ? COPY.waitFound(items)
+            : { a: COPY.waitMap }
           : items
             ? COPY.waitFound(items)
             : { a: COPY.waitRead };
 
-  // toast: "첫 숏폼 준비됐어요 · 보기", later shorts "N번째 숏폼 준비됐어요"
-  const [toast, setToast] = useState<{ k: number; n: number } | null>(null);
+  // toast: "첫 숏폼 준비됐어요 · 보기", once, for the first short. Shorts finish in parallel (up to 3 jobs), so a toast per short
+  // replaced the first one within a few hundred ms and the user only ever saw "N번째 …"; the heading already counts the rest.
+  const [toast, setToast] = useState<{ k: number } | null>(null);
+  const toasted = useRef(false);
   useEffect(() => {
     if (!sid) return;
-    let n = 0;
     return onShortReady((s, k) => {
-      if (s !== sid) return;
-      n += 1;
-      setToast({ k, n });
+      if (s !== sid || toasted.current) return;
+      toasted.current = true;
+      setToast({ k });
     });
   }, [sid]);
 
@@ -149,7 +152,7 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
       {toast ? (
         <Toast
           key={toast.k}
-          text={toast.n === 1 ? COPY.waitToastFirst : COPY.waitToastN(toast.k)}
+          text={COPY.waitToastFirst}
           action={{ label: COPY.waitToastGo, href: `#w-${sid}-${toast.k}` }}
           onDone={() => setToast(null)}
         />

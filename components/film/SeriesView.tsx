@@ -14,6 +14,7 @@ import { MoreBox } from "./MoreQuiz";
 import { Icon } from "./icons";
 import { Back, Check, busyLine, useNow } from "./parts";
 import SourceSheet from "./SourceSheet";
+import { tossOn } from "@/components/toss/ui";
 
 function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: boolean; gen: GenState; now: number }) {
   const sid = s.id;
@@ -248,7 +249,8 @@ function DeleteSeries({ id }: { id: string }) {
             지우기
           </button>
           <button className="btn ghost small" type="button" onClick={() => setAsking(false)}>
-            취소
+            {/* the grey-ramp UI never says 취소 (§8.4) */}
+            {tossOn() ? "닫기" : "취소"}
           </button>
         </>
       ) : (

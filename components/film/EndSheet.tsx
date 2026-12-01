@@ -12,6 +12,9 @@ import { misOf } from "@/lib/film/mis9";
 import { bumpMis, relearn } from "@/lib/film/study";
 import NumPad from "./NumPad";
 import { tossAnswer } from "@/components/toss/motion";
+import { tossOn } from "@/components/toss/ui";
+/** grey-ramp UI (§8.4) keeps to 해요체: the short exclamations get polite forms there; the default UI is unchanged */
+const say = (base: string, toss: string): string => (tossOn() ? toss : base);
 import ProblemCard, { MisCard } from "./ProblemCard";
 import RecallCard from "./RecallCard";
 import { blocking, makeShort, initGen, useGen } from "@/lib/film/gen";
@@ -32,6 +35,11 @@ const reduced = () => {
 
 /** 이 편을 누가 어떻게 썼고 AI 비용이 얼마였는지 */
 export function costLine(e: ShortEntry, s: Series | null): string {
+  const t = costLineBase(e, s);
+  // grey-ramp UI (§8.4): 해요체 throughout
+  return tossOn() ? t.replace(/였습니다/g, "였어요").replace(/않았습니다/g, "않았어요").replace(/왔습니다/g, "왔어요") : t;
+}
+function costLineBase(e: ShortEntry, s: Series | null): string {
   const share = s ? s.planShare : 0;
   if (e.from === "ex") return e.note || "사람이 직접 쓴 본보기 대본이에요. AI 비용은 들지 않았습니다.";
   if (e.from === "built") {
@@ -351,7 +359,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: 
                 <div className={"why" + (open === i ? " sr" : "")} role="status">
                   {done ? (
                     <>
-                      <b className={ok ? "ok" : "no"}>{ok ? "정답!" : "아깝다!"}</b>
+                      <b className={ok ? "ok" : "no"}>{ok ? say("정답!", "정답이에요") : say("아깝다!", "아쉬워요")}</b>
                       {(ok ? "" : `정답은 ${q.choices[q.answer]}. `) + (q.why || "")}
                     </>
                   ) : (
@@ -364,7 +372,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: 
                       <span className="xi">
                         <Mark ok={ok} />
                       </span>
-                      {ok ? "정답이에요!" : "아깝다!"}
+                      {ok ? say("정답이에요!", "정답이에요") : say("아깝다!", "아쉬워요")}
                     </div>
                     {!ok ? (
                       <p className="xa" aria-hidden="true">
@@ -400,7 +408,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: 
         <p className="sub">{(s && s.kind !== "ex" ? (s.title || "") + " · " + k + "편" : "맛보기") + (s && s.kind !== "ex" && n ? ` / ${n}편` : "")}</p>
         <div className="stats">
           <div>
-            <b>{askOk === true ? "맞힘" : askOk === false ? "아깝다" : "-"}</b>
+            <b>{askOk === true ? "맞힘" : askOk === false ? say("아깝다", "아쉬워요") : "-"}</b>
             <span>영상 속 질문</span>
           </div>
           <div className="hi">
@@ -611,7 +619,7 @@ function ExamQuiz({ list, script, onSource, onFirst, onFinish }: { list: Quiz[];
             ) : null}
             {a.done && (a.ok || kind === "recall") ? (
               <div className="why" role="status">
-                <b className={a.ok ? "ok" : "no"}>{a.ok ? "정답!" : a.self === "partial" ? "절반은 왔어요" : "다음엔 꼭!"}</b>
+                <b className={a.ok ? "ok" : "no"}>{a.ok ? say("정답!", "정답이에요") : a.self === "partial" ? "절반은 왔어요" : say("다음엔 꼭!", "다음엔 맞힐 수 있어요")}</b>
                 {kind === "recall" ? "" : q.why || ""}
               </div>
             ) : null}
