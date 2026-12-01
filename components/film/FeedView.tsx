@@ -4,6 +4,8 @@
 // 지금 화면에 있는 편 하나만 재생 엔진을 띄우고, 나머지는 멈춘 그림으로 둔다.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { H, W, type Script } from "@/lib/film";
+import { filmV2 } from "@/lib/film/flags";
+import { initGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import { getPrefs, getSeries, listSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
 import { dueReviews, finishProgress, introSeen, progressOf, recordReview, reviewSteps, saveProgress, seeIntro, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
@@ -14,10 +16,14 @@ import { MoreButton } from "./MoreQuiz";
 import { burstFrom } from "./fx";
 import { Icon } from "./icons";
 import { blip } from "./PlayerAudio";
+import EndSheet, { hasExam } from "./EndSheet";
+import ExplainSheet, { StageRail, beatRefs, explainAuto, refAt, shortRef, sourceAt, takeAuto, type SourceAt } from "./ExplainSheet";
 import { Ahead, Settings } from "./Player";
 import { EMPTY_VIEW, createPlayer, spanOf, type PlayerApi, type PlayerView } from "./PlayerEngine";
 import ReportSheet, { isReported, MoreMenu } from "./ReportSheet";
+import SourceSheet from "./SourceSheet";
 import Still from "./Still";
+import { sourceInfoOf } from "@/lib/film/store";
 
 /** 퀴즈 장의 꼬리표: review는 간격 복습으로 다시 나온 것, wrong은 틀린 문제 다시 풀기 */
 type Tag = "" | "review" | "wrong" | "more";
@@ -41,6 +47,14 @@ const reduced = () => {
   }
 };
 const closeHref = (sid: string) => (sid !== "ex" ? "#s-" + sid : "#home");
+/** v2: 편이 끝난 뒤 문제 장에 끝 화면(EndSheet)의 시험 문제를 띄울 대본인지 (EndSheet의 hasExam 그대로) */
+const hasStudy = (script: Script | undefined): boolean => !!script && hasExam(script);
+
+/** v2 재생기의 원문·쉽게 풀어보기 칩이 부르는 것 */
+interface StudyHooks {
+  onSource: (ref: string) => void;
+  onExplain: (after?: () => void) => void;
+}
 
 /**
  * 영상 위의 손짓 (유튜브처럼): 길게 누르면 누르는 동안 멈추고 떼면 이어서 튼다.
@@ -60,7 +74,8 @@ function useStageGestures(apiRef: { current: PlayerApi | null }, boxRef: { curre
     const r = boxRef.current?.getBoundingClientRect();
     return !!r && (x - r.left) / r.width < 0.36;
   };
-  const onAsk = (e: { target: EventTarget }) => !!(e.target as HTMLElement).closest(".askbtn");
+  // 영상 속 보기 단추와 v2 칩(data-nostage)의 누름은 무대의 손짓이 아니다
+  const onAsk = (e: { target: EventTarget }) => !!(e.target as HTMLElement).closest(".askbtn, [data-nostage]");
   return {
     onPointerDown: (e: React.PointerEvent) => {
       if (onAsk(e) || e.button > 0) return;
@@ -112,7 +127,7 @@ function useStageGestures(apiRef: { current: PlayerApi | null }, boxRef: { curre
 }
 
 /** 지금 화면에 있는 편: 재생 엔진을 띄워 바로 틀고, 끝나면 onEnded */
-function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe }: { sid: string; k: number; script: Script; swipe: boolean; apiRef: { current: PlayerApi | null }; onView: (v: PlayerView) => void; onEnded: () => void }) {
+function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { sid: string; k: number; script: Script; swipe: boolean; apiRef: { current: PlayerApi | null }; onView: (v: PlayerView) => void; onEnded: () => void; study?: StudyHooks | null }) {
   const [view, setView] = useState<PlayerView>(EMPTY_VIEW);
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -167,6 +182,12 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe }: { sid: st
   }, []);
   const [rew, setRew] = useState({ n: 0, secs: 0 });
   const gestures = useStageGestures(apiRef, boxRef, (secs) => setRew((r) => ({ n: r.n + 1, secs })));
+  // v2: 지금 장면의 원문 자리(자막 줄의 p.N 칩)와 오른쪽 줄의 원문 칩이 열 쪽
+  const on = !!study;
+  const refs = useMemo(() => (on ? beatRefs(script) : []), [on, script]);
+  const playingNow = view.started && !view.ended && view.beat >= 0;
+  const capRef = study && playingNow ? refs[view.beat] : undefined;
+  const railRef = study ? (refAt(refs, view.beat) ?? (refs.some(Boolean) || sourceInfoOf(sid) ? shortRef(sid, k, script) : undefined)) : undefined;
   return (
     <div className="fstage">
       <div className="fbox" ref={wrapRef}>
@@ -188,6 +209,7 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe }: { sid: st
         <div key={view.flash ? view.flash.n : 0} className={view.flash ? "flash on" : "flash"}>
           {view.flash && <Icon name={view.flash.name} />}
         </div>
+        {study && !ask ? <StageRail capRef={capRef} railRef={railRef} explain={!!script.explain} onSource={study.onSource} onExplain={() => study.onExplain()} /> : null}
         {ask && (
           <div className="askbtns" role="group" aria-label="답을 골라 주세요">
             {ask.choices.map((c, i) => {
@@ -483,6 +505,18 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
 
 export default function FeedView({ sid, k, drill = "" }: { sid: string; k: number; drill?: Drill }) {
   useFilmStore();
+  const gen = useGen();
+  useEffect(() => {
+    initGen();
+  }, []);
+  // v2 스위치는 브라우저에서만 읽힌다 (서버 그림과 어긋나지 않게 마운트한 뒤에)
+  const [v2, setV2] = useState(false);
+  useEffect(() => {
+    setV2(filmV2());
+  }, []);
+  // v2: 원문 시트와 쉽게 풀어보기 시트. 떠 있는 동안 영상은 멈추고 넘김도 막는다
+  const [src, setSrc] = useState<SourceAt | null>(null);
+  const [xp, setXp] = useState<{ k: number; after?: () => void } | null>(null);
   // 새 문제(more)는 k가 묶음 번호다. 연 순간의 문제 수로 장을 고정한다
   const [moreN] = useState(() => (drill === "more" ? moreSet(sid, k)?.qs.length || 0 : 0));
   useStudy();
@@ -510,7 +544,9 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
       const sh = loadShort(sid, n);
       if (!sh || !sh.scenes) continue;
       out.push({ kind: "short", k: n, key: "s" + n });
-      if (sh.script.quiz && sh.script.quiz.length) out.push({ kind: "quiz", sid, k: n, key: "q" + n, tag: "" });
+      // 보기가 없는 첫 문제(숫자·서술형)는 객관식 장으로 못 띄운다: v2 시험 문제(EndSheet)가 있을 때만 장을 둔다
+      const q0 = sh.script.quiz?.[0];
+      if (q0 && ((q0.choices?.length ?? 0) >= 2 || hasStudy(sh.script))) out.push({ kind: "quiz", sid, k: n, key: "q" + n, tag: "" });
       // 오늘 복습할 문제는 처음 연 편 바로 뒤에 '복습' 꼬리표를 달고 나온다
       if (n === k) reviews.forEach((r) => out.push({ kind: "quiz", sid, k: r.k, key: "r" + r.k, tag: "review" }));
     }
@@ -527,6 +563,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const [report, setReport] = useState(0);
   const [menu, setMenu] = useState(false);
   const [streak, setStreak] = useState(0);
+  const sheet = !!src || !!xp;
   const prefs = getPrefs();
   const cur = items[Math.min(index, items.length - 1)];
   const curK = cur && cur.kind !== "end" && !isMoreKey(cur.k) ? cur.k : ks[ks.length - 1] || k;
@@ -600,7 +637,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   // 아래·위 글쇠로도 넘긴다 (영상의 글쇠는 엔진이 받는다)
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (sets || menu || report) return;
+      if (sets || menu || report || sheet) return;
       if (["ArrowDown", "PageDown", "j"].includes(e.key)) {
         e.preventDefault();
         scrollTo(index + 1);
@@ -611,7 +648,25 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [index, scrollTo, sets, menu, report]);
+  }, [index, scrollTo, sets, menu, report, sheet]);
+
+  // 시트가 떠 있는 동안 재생기는 멈추고 글쇠를 받지 않는다 (닫히면 돌던 경우만 이어서)
+  useEffect(() => {
+    api.current?.suspend(sheet);
+  }, [sheet, index]);
+  const openSource = useCallback(
+    (sk: number, ref: string) => {
+      const at = sourceAt(sid, sk, ref);
+      if (at) setSrc(at);
+    },
+    [sid],
+  );
+  const closeSource = useCallback(() => setSrc(null), []);
+  const closeExplain = useCallback(() => {
+    const after = xp?.after;
+    setXp(null);
+    if (after) after();
+  }, [xp]);
 
   // 주소는 지금 보는 편을 따라간다 (뒤로 가기 기록은 남기지 않는다)
   useEffect(() => {
@@ -639,7 +694,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   return (
     <div className="watch feed" role="dialog" aria-modal="true" aria-label={label}>
       <div className="wcol">
-        <div className="fscroll" ref={scroller} onScroll={onScroll} inert={sets || menu || !!report}>
+        <div className="fscroll" ref={scroller} onScroll={onScroll} inert={sets || menu || !!report || sheet}>
           {items.map((it, i) => (
             <section key={it.key} className="fitem" style={{ zIndex: items.length - i }} aria-label={it.kind === "short" ? titleOf(sid, it.k) : it.kind === "quiz" ? "퀴즈" : "끝"}>
               <div
@@ -650,7 +705,21 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
               >
                 {it.kind === "short" ? (
                   i === index ? (
-                    <LiveShort sid={sid} k={it.k} script={loadShort(sid, it.k)!.script} apiRef={api} onView={setView} swipe={i === startAt} onEnded={() => setTimeout(() => scrollTo(i + 1), 700)} />
+                    <LiveShort
+                      sid={sid}
+                      k={it.k}
+                      script={loadShort(sid, it.k)!.script}
+                      apiRef={api}
+                      onView={setView}
+                      swipe={i === startAt}
+                      study={v2 ? { onSource: (ref) => openSource(it.k, ref), onExplain: (after) => setXp({ k: it.k, after }) } : null}
+                      onEnded={() => {
+                        const sc = loadShort(sid, it.k)?.script;
+                        // v2: 식의 유도가 두 줄 이상인 편은 끝에서 쉽게 풀어보기를 한 번 열고, 닫으면 다음 장으로 간다
+                        if (v2 && sc && explainAuto(sc) && takeAuto(sid, it.k)) setXp({ k: it.k, after: () => scrollTo(i + 1) });
+                        else setTimeout(() => scrollTo(i + 1), 700);
+                      }}
+                    />
                   ) : (
                     <div className="fstage">
                       <div className="fbox">
@@ -659,6 +728,22 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
                       <div className="fprog"><div className="fsegs" /></div>
                     </div>
                   )
+                ) : it.kind === "quiz" && v2 && !drill && it.tag === "" && hasStudy(loadShort(it.sid, it.k)?.script) ? (
+                  // v2 시험 STUDY가 있는 편: 문제 장에 끝 화면(개념 카드 → 숫자·서술형·오개념 카드 → 기말형 연습)을 띄운다
+                  i === index ? (
+                    <div
+                      className="fstudy"
+                      onClickCapture={(e) => {
+                        // 끝 화면의 "다음 편 보기"는 이 피드 안에서 다음 장으로 넘긴다
+                        const a = (e.target as HTMLElement).closest("a[href^='#w-']");
+                        if (!a) return;
+                        e.preventDefault();
+                        scrollTo(i + 1);
+                      }}
+                    >
+                      <EndSheet sid={it.sid} k={it.k} script={loadShort(it.sid, it.k)!.script} entry={loadShort(it.sid, it.k)!.entry} onReplay={() => scrollTo(i - 1)} onSource={(ref) => openSource(it.k, ref)} />
+                    </div>
+                  ) : null
                 ) : it.kind === "quiz" ? (
                   <QuizItem
                     sid={it.sid}
@@ -676,7 +761,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
           ))}
         </div>
         {/* 위쪽 줄: 뒤로 · 제목(아래 작은 줄에 몇 편째·쪽) · 소리 · ⋯ */}
-        <div className="fbar" inert={sets || menu || !!report}>
+        <div className="fbar" inert={sets || menu || !!report || sheet}>
           <a className="ib" href={close} aria-label="닫기">
             <Icon name="back" />
           </a>
@@ -715,6 +800,13 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
           />
         ) : null}
         {report ? <ReportSheet sid={sid} k={report} onClose={() => setReport(0)} /> : null}
+        {gen.mock ? (
+          <p className="mockban" role="status">
+            예시 모드예요 · AI를 부르지 않고 준비된 대본을 보여 드려요
+          </p>
+        ) : null}
+        {xp && loadShort(sid, xp.k)?.script.explain ? <ExplainSheet sid={sid} k={xp.k} script={loadShort(sid, xp.k)!.script} onSource={(ref) => openSource(xp.k, ref)} covered={!!src} onClose={closeExplain} /> : null}
+        {src ? <SourceSheet sid={sid} page={src.page} item={src.item} onClose={closeSource} /> : null}
       </div>
     </div>
   );

@@ -54,6 +54,8 @@ export interface PlayerApi {
   onStage(clientX: number, clientY: number): void;
   /** 화면을 길게 누르는 동안 멈추고, 떼면 이어서 튼다 */
   pressHold(on: boolean): void;
+  /** v2: 원문·쉽게 풀어보기 시트가 떠 있는 동안 멈추고 글쇠도 받지 않는다. 닫히면 멈추기 전에 돌던 경우만 이어서 튼다 */
+  suspend(on: boolean): void;
   /** 몇 초 앞(-)이나 뒤(+)로 옮긴다 (왼쪽 두 번 탭: 5초 전) */
   skip(sec: number, quiet?: boolean): void;
   /** 기다리는 질문 n에 choice(0부터)로 답한다 */
@@ -112,6 +114,9 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
   let fills: HTMLElement[] = [];
   let endScrub: (() => void) | null = null;
   let view = EMPTY_VIEW;
+  // 시트(원문·쉽게 풀어보기)가 떠 있는 동안: 입력을 받지 않고, 닫히면 돌던 경우만 이어서 튼다
+  let suspended = false;
+  let suspendResume = false;
 
   /** 답을 기다리는 질문. 같은 질문이면 같은 것을 돌려준다 (화면을 다시 그리지 않게) */
   function askNow(): AskView | null {
@@ -298,7 +303,7 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
   }
   let heldPause = false;
   function pressHold(on: boolean) {
-    if (!info || loading || ended) return;
+    if (!info || loading || ended || suspended) return;
     if (on) {
       if (!playing) return;
       heldPause = true;
@@ -339,7 +344,7 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
 
   // ---------- 입력 ----------
   function onStage(clientX: number, clientY: number) {
-    if (!info || loading) return;
+    if (!info || loading || suspended) return;
     if (menu) {
       menu = null;
       emit();
@@ -408,6 +413,7 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
     mv(e);
   }
   function onKey(e: KeyboardEvent) {
+    if (suspended) return; // 글쇠는 위에 뜬 시트의 것이다 (Escape로 재생기 전체가 닫히지 않게)
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
     if (e.key === "Escape") {
       if (menu) {
@@ -437,6 +443,18 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
       const c = Number(e.key);
       if (p && c <= p.rects.length) answerAsk({ n: p.n, choice: c - 1 });
     }
+  }
+  function suspend(on: boolean) {
+    if (on === suspended) return;
+    suspended = on;
+    if (on) {
+      suspendResume = playing;
+      if (playing) pause(false);
+      return;
+    }
+    const again = suspendResume;
+    suspendResume = false;
+    if (again && info && !loading && !ended && !userPaused && !(hold && waiting())) play();
   }
   function onVis() {
     if (document.hidden && playing) pause(false);
@@ -511,6 +529,7 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
     },
     onStage,
     pressHold,
+    suspend,
     skip,
     answer(n, choice) {
       if (!info || loading || ended) return;

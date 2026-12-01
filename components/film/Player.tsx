@@ -2,14 +2,17 @@
 // 재생기: 한 편을 9:16 무대에 틀고, 영상 속 질문에서 멈춰 답을 받고, 끝나면 끝 화면을 올린다.
 // 모양은 확정안의 위쪽 줄 "C"(뒤로 · 라벨 · 쪽수 · 칩 한 줄 · 설정 시트)와 아래 얇은 진행 막대.
 // 편마다 새로 마운트된다 (FilmApp이 sid-k를 key로 준다).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { H, SKINS, SKIN_LIST, W } from "@/lib/film";
+import { filmV2 } from "@/lib/film/flags";
 import { makeShort, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
-import { SPEEDS, getPrefs, getSeries, loadShort, titleOf, totalOf, skinFor, useFilmStore, type LoadedShort } from "@/lib/film/store";
+import { SPEEDS, getPrefs, getSeries, loadShort, sourceInfoOf, titleOf, totalOf, skinFor, useFilmStore, type LoadedShort } from "@/lib/film/store";
 import { isDemo, demoDaysLabel } from "@/lib/demo";
 import { REVIEW_COUNTS, clockDays, reviewCount, setClockDays, setReviewCount, setSpaced, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import EndSheet from "./EndSheet";
+import ExplainSheet, { StageRail, beatRefs, explainAuto, refAt, shortRef, sourceAt, takeAuto, type SourceAt } from "./ExplainSheet";
+import SourceSheet from "./SourceSheet";
 import { secs } from "./format";
 import { Icon } from "./icons";
 import { EMPTY_VIEW, createPlayer, spanOf, type PlayerApi, type PlayerMenu, type PlayerView } from "./PlayerEngine";
@@ -66,6 +69,26 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
   // 보기 설정 시트가 열려 있는지 (재생 엔진 밖에서 이 화면이 다룬다)
   const [sets, setSets] = useState(false);
   const script = sh.script;
+  // v2 (FILM_V2): 원문 칩(오른쪽 줄 "원문", 자막 줄 "p.N")과 쉽게 풀어보기. 스위치는 마운트한 뒤에 읽는다
+  const [v2, setV2] = useState(false);
+  useEffect(() => {
+    setV2(filmV2());
+  }, []);
+  const [src, setSrc] = useState<SourceAt | null>(null);
+  const [xp, setXp] = useState(false);
+  const sheet = !!src || xp;
+  const openSource = useCallback(
+    (ref: string) => {
+      const at = sourceAt(sid, k, ref);
+      if (at) setSrc(at);
+    },
+    [sid, k],
+  );
+  const closeSource = useCallback(() => setSrc(null), []);
+  const closeExplain = useCallback(() => setXp(false), []);
+  useEffect(() => {
+    api.current?.suspend(sheet);
+  }, [sheet]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -180,6 +203,14 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
   // 그림은 화면 낭독기에 보이지 않으니, 지금 장면의 문장을 글로도 알린다
   const caption = info && view.started && !view.ended && view.beat >= 0 ? (info.beats[view.beat]?.say ?? "") : "";
   const ask = view.ask;
+  const refs = useMemo(() => (v2 ? beatRefs(script) : []), [v2, script]);
+  const capRef = v2 && view.started && !view.ended && view.beat >= 0 ? refs[view.beat] : undefined;
+  const railRef = v2 ? (refAt(refs, view.beat) ?? (refs.some(Boolean) || sourceInfoOf(sid) ? shortRef(sid, k, script) : undefined)) : undefined;
+  // 식의 유도가 두 줄 이상인 편은 끝에서 쉽게 풀어보기를 한 번 연다
+  const ended = view.ended;
+  useEffect(() => {
+    if (v2 && ended && explainAuto(script) && takeAuto(sid, k)) setXp(true);
+  }, [v2, ended, script, sid, k]);
   // 고르기 칸은 그것을 연 칩 바로 아래에 편다
   const popLeft = (view.menu === "skin" ? skinRef : speedRef).current?.offsetLeft ?? 16;
   const chipsRef = useRef<HTMLDivElement>(null);
@@ -194,7 +225,7 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
     <div className="watch" ref={rootRef} role="dialog" aria-modal="true" aria-label={ttl} tabIndex={-1}>
       <div className="wcol">
         {/* 위쪽 줄 (확정안 C): 뒤로 · 라벨 · 몇 편째 · 소리 */}
-        <div className="wbar" inert={sets}>
+        <div className="wbar" inert={sets || sheet}>
           <a className="ib" href={closeHref(sid)} aria-label="닫기">
             <Icon name="back" />
           </a>
@@ -209,7 +240,7 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
           </button>
         </div>
         {/* 그 아래 한 줄짜리 칩: 디자인, 속도, 보기 설정 */}
-        <div className="wchips" ref={chipsRef} inert={sets}>
+        <div className="wchips" ref={chipsRef} inert={sets || sheet}>
           <button type="button" className="pill" ref={skinRef} aria-haspopup="true" aria-expanded={view.menu === "skin"} aria-label={`디자인 바꾸기, 지금 ${sk.name}`} onClick={() => api.current?.toggleMenu("skin")}>
             <span className="sw" style={{ background: sk.bg }}>
               <i style={{ background: sk.primary }} />
@@ -254,7 +285,7 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
         <p className="sr" aria-live="polite">
           {caption}
         </p>
-        <div className="stagewrap" ref={wrapRef} inert={view.ended || sets}>
+        <div className="stagewrap" ref={wrapRef} inert={view.ended || sets || sheet}>
           <div className="stagebox" ref={boxRef} onClick={(e) => api.current?.onStage(e.clientX, e.clientY)}>
             <svg className="st" aria-hidden="true" ref={svgRef} />
             {!view.started && (
@@ -278,6 +309,7 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
             <div key={view.flash ? view.flash.n : 0} className={view.flash ? "flash on" : "flash"}>
               {view.flash && <Icon name={view.flash.name} />}
             </div>
+            {v2 && view.started && !ask ? <StageRail capRef={capRef} railRef={railRef} explain={!!script.explain} onSource={openSource} onExplain={() => setXp(true)} /> : null}
             {ask && (
               <div className="askbtns" ref={askRef} role="group" aria-label="답을 골라 주세요">
                 {ask.choices.map((c, i) => {
@@ -303,7 +335,7 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
           </div>
         </div>
         {/* 영상 아래: 얇은 오션 블루 진행 막대와 재생 단추 */}
-        <div className="wctl" inert={view.ended || sets}>
+        <div className="wctl" inert={view.ended || sets || sheet}>
           <div
             className="segs"
             ref={segsRef}
@@ -332,7 +364,9 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
         </div>
         <Ahead sid={sid} k={k} due={due} />
         {sets && <Settings api={api} onClose={() => setSets(false)} />}
-        {view.ended && <EndSheet sid={sid} k={k} script={script} entry={sh.entry} onReplay={() => api.current?.replay()} />}
+        {view.ended && <EndSheet sid={sid} k={k} script={script} entry={sh.entry} onReplay={() => api.current?.replay()} onSource={v2 ? openSource : undefined} />}
+        {xp && script.explain ? <ExplainSheet sid={sid} k={k} script={script} onSource={openSource} covered={!!src} onClose={closeExplain} /> : null}
+        {src ? <SourceSheet sid={sid} page={src.page} item={src.item} onClose={closeSource} /> : null}
       </div>
     </div>
   );

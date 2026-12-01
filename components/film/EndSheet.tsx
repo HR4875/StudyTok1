@@ -443,7 +443,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: 
 
 // ---------- v2 시험 퀴즈 (design-final §3.4) ----------
 /** 대본에 시험용 STUDY가 있는지: 숫자·서술형 문제, 오개념이 달린 보기, 시험형 문제, 기말형 연습 */
-function hasExam(script: Script): boolean {
+export function hasExam(script: Script): boolean {
   return !!(script.probs && script.probs.length) || (script.quiz ?? []).some((q) => (q.kind && q.kind !== "mcq") || !!q.exam || (q.mis ?? []).some(Boolean));
 }
 /** 이 화면에서 풀 수 있는 문제들 (최대 5개): 객관식은 보기 2개 이상, 숫자는 ans, 서술형은 채점 기준이 있어야 한다 */

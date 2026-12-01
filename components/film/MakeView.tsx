@@ -13,6 +13,7 @@ import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
 import { FILE_ACCEPT, getDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
+import { GameShell } from "./games/GameShell";
 
 type Way = "" | "pdf" | "topic" | "paste";
 const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
@@ -175,7 +176,7 @@ function MakingV2({ run, file }: { run: V2Run; file: string }) {
     return undefined;
   };
   // ▼ WP9 RUNNER MOUNT: 기다리는 동안의 게임은 이 한 줄만 바꿔 넣는다 (예: <GameShell />). 게임은 lib/film/progress.ts만 읽는다. null이면 카드 더미가 보인다 ▼
-  const game: ReactNode = null;
+  const game: ReactNode = <GameShell />;
   return (
     <div className="load">
       <div className="xtop">
