@@ -148,7 +148,7 @@ const S: Record<string, CSSProperties> = {
   head: { display: "flex", alignItems: "center", gap: 8, padding: "4px 16px 8px" },
   title: { fontSize: 17, fontWeight: 700 },
   kind: { fontSize: 12, color: "#6b7684", background: "#f2f4f6", borderRadius: 999, padding: "2px 8px" },
-  chip: { fontSize: 13, fontWeight: 600, color: "#3182f6", background: "#e8f3ff", border: "none", borderRadius: 999, padding: "6px 12px", cursor: "pointer" },
+  chip: { fontSize: 13, fontWeight: 600, color: "#0A5FC4", background: "#e8f3ff", border: "none", borderRadius: 999, padding: "6px 12px", cursor: "pointer" },
   close: { width: 36, height: 36, border: "none", borderRadius: 18, background: "#f2f4f6", color: "#4e5968", fontSize: 16, cursor: "pointer" },
   note: { margin: "0 16px 8px", fontSize: 13, color: "#6b7684", lineHeight: 1.45 },
   view: { flex: 1, overflow: "auto", background: "#f2f4f6", touchAction: "pan-x pan-y pinch-zoom", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" } as CSSProperties,

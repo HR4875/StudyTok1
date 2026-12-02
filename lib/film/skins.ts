@@ -53,11 +53,11 @@ export const SKINS: Record<string, Skin> = Object.assign(Object.create(null) as 
     primary: "#E3256B", soft: "#FFD3E2", accent: "#FFD43B", good: "#0FA36B", bad: "#E5484D", white: "#FFFFFF",
     font: FONT, radius: 40, stroke: 9, deco: "none", bars: "pillar", audio: { bpm: 112, root: 65, mode: "major", lead: "pluck", drums: "full" },
   },
-  // v2 (design-final §1.9, §8.2): white, the grey ramp (50 #F9FAFB … 900 #191F28), one blue #3182F6, red only for a loss, Pretendard, flat bars.
+  // v2 (design-final §1.9, §8.2): white, the grey ramp (50 #F9FAFB … 900 #191F28), one blue #0A5FC4 (the app's answer blue), red only for a loss, Pretendard, flat bars.
   // Forced under data-ui=toss; hidden from the pickers (not in SKIN_LIST), so v1 screens offer the same six designs as before.
   toss: {
     id: "toss", name: "그레이", dark: false, bg: "#FFFFFF", card: "#F2F4F6", ink: "#191F28", sub: "#4E5968", grey: "#B0B8C1", line: "#E5E8EB",
-    primary: "#3182F6", soft: "#E8F3FF", accent: "#C9E2FF", good: "#3182F6", bad: "#F04452", white: "#FFFFFF",
+    primary: "#0A5FC4", soft: "#E8F3FF", accent: "#C9E2FF", good: "#0A5FC4", bad: "#F04452", white: "#FFFFFF",
     font: FONT_PRETENDARD, radius: 8, stroke: 6, deco: "none", bars: "flat", audio: { bpm: 104, root: 62, mode: "major", lead: "sine", drums: "soft" },
   },
 });

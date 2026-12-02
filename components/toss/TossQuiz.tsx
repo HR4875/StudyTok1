@@ -94,7 +94,10 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
     <div className="tquiz">
       <div className="tqcard">
         <p className="t7 tblue">{kick}</p>
-        <p className="t3">{q.q}</p>
+        {/* the question shows once: in the sheet while it is up, on the card otherwise */}
+        <p className="t3" style={open ? { visibility: "hidden" } : undefined} aria-hidden={open || undefined}>
+          {q.q}
+        </p>
         {done ? (
           <p className={"t6 " + (ok ? "tblue" : "tred")}>{ok ? COPY.quizRight : COPY.quizNote}</p>
         ) : (
@@ -122,14 +125,10 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
               return (
                 <button key={m} type="button" className={"opt" + st} aria-disabled={done} onClick={(e) => choose(m, e.currentTarget)}>
                   <span className="n" aria-hidden="true">
-                    {circled(m)}
+                    {m + 1}
                   </span>
                   <span className="t">{c}</span>
-                  {done && lit && m === q.answer ? (
-                    <svg className="tok" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 12.5l4.5 4.5L19 7.5" />
-                    </svg>
-                  ) : null}
+                  {done && lit && m === q.answer ? <span className="ok">정답</span> : done && m === pick && m !== q.answer ? <span className="mine">내 답</span> : null}
                 </button>
               );
             })}

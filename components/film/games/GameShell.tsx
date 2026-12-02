@@ -100,6 +100,13 @@ export function GameShell() {
 
   const [phase, setPhase] = useState<Phase>("wait");
   const [round, setRound] = useState(0);
+  // phones get "탭해서 점프"; a keyboard gets the keys
+  const [touch, setTouch] = useState(true);
+  useEffect(() => {
+    try {
+      setTouch(window.matchMedia("(pointer: coarse)").matches);
+    } catch {}
+  }, []);
   const [rest, setRest] = useState(false);
   const [coins, setCoins] = useState(0);
   const [best, setBest] = useState(0);
@@ -285,7 +292,7 @@ export function GameShell() {
         </div>
         {veil ? <div className="runner-veil">{veil}</div> : null}
       </div>
-      <p className="runner-hint">탭이나 스페이스로 점프 · 위아래로 밀어 답이 있는 줄로 가요</p>
+      <p className="runner-hint">{touch ? "탭해서 점프 · 위아래로 밀어 답이 있는 줄로 가요" : "스페이스로 점프 · ↑↓로 답이 있는 줄로 가요"}</p>
     </div>
   );
 }

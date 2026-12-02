@@ -5,7 +5,7 @@
 
 .toss {
   /* colour */
-  --b50: #E8F3FF; --b100: #C9E2FF; --b200: #90C2FF; --b500: #3182F6; --b600: #2272EB; --b700: #1B64DA;
+  --b50: #E8F3FF; --b100: #C9E2FF; --b200: #90C2FF; --b500: #0A5FC4; --b600: #0852AB; --b700: #074A99; /* one blue with the default app and the in-video answer colour (white text 6.1:1) */
   --g50: #F9FAFB; --g100: #F2F4F6; --g200: #E5E8EB; --g300: #D1D6DB; --g400: #B0B8C1; --g500: #8B95A1; --g600: #6B7684; --g700: #4E5968; --g800: #333D4B; --g900: #191F28;
   --danger: #F04452; --err-ink: #D22030; --err-bg: #FFEEEE; --ok-ink: #029359; --ok-bg: #F0FAF6;
   --t-bg: var(--g100); --t-card: #FFFFFF; --t-text: var(--g900); --t-sub: var(--g600); --t-line: var(--g200); --t-press: rgba(0, 0, 0, .06);
@@ -135,7 +135,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 /* floating 4-tab pill bar */
 .toss .film .tabs { display: none; }
 .toss .film .tpill { position: fixed; z-index: 30; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--t-card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--sh2), 0 0 0 1px var(--t-line); }
-.toss .film .tpill a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; border-radius: 999px; color: var(--g400); font: 600 11px/1 var(--t-font); text-decoration: none; }
+.toss .film .tpill a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; border-radius: 999px; color: var(--g600); font: 600 13px/1 var(--t-font); text-decoration: none; }
 .toss .film .tpill a[aria-current="page"] { color: var(--t-text); background: var(--g100); }
 @media (prefers-color-scheme: dark) { .toss .film .tpill a[aria-current="page"] { background: #2C2C35; } }
 .toss .film .tpill .ti { position: relative; display: block; width: 22px; height: 22px; }
@@ -172,19 +172,26 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 @keyframes t-spin { to { transform: rotate(360deg); } }
 @keyframes t-pop { 0% { transform: scale(.4); } 100% { transform: scale(1); } }
 @keyframes t-draw { to { stroke-dashoffset: 0; } }
-/* runner card: the game keeps its own white-on-blue look inside a blue card */
-.toss .film .trun { margin-top: 20px; padding: 16px; border-radius: 24px; background: var(--b500); color: #fff; box-shadow: var(--sh2); }
+/* runner card: a pale-blue card (not a second blue block above the blue button); the stage keeps its dark-blue look */
+.toss .film .trun { margin: 20px 0 8px; padding: 16px; border-radius: 24px; background: var(--b50); color: var(--g900); box-shadow: none; }
+.toss .film .trun .runner { color: var(--g900); }
+.toss .film .trun .runner-meter { background: rgba(0, 23, 51, .1); }
+.toss .film .trun .runner-meter i { background: var(--b500); }
+.toss .film .trun .runner-flag { background: var(--b700); }
+.toss .film .trun .runner-stat.dim { color: var(--g600); }
+.toss .film .trun .runner-rest { border-color: var(--g300); color: var(--g800); }
+.toss .film .trun .runner-hint { color: var(--g600); font: 500 13px/1.4 var(--t-font); }
 .toss .film .trun > .t6 { margin-bottom: 12px; font-weight: 600; }
 .toss .film .trun .runner { --ocean-deep: var(--b700); --ocean: var(--b500); --white: #fff; --ink: #191F28; }
 .toss .film .trun .runner-stage { border-radius: 16px; }
 
 /* toast: springPop in, hold 2 s, out 160 ms */
-.toss .film .ttoast { position: fixed; z-index: 60; left: 50%; top: calc(16px + env(safe-area-inset-top, 0px)); width: min(440px, calc(100% - 32px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 20px; border-radius: 16px; background: rgba(25, 31, 40, .94); color: #fff; font: 600 15px/1.4 var(--t-font); box-shadow: var(--sh2); animation: t-toast-in 360ms var(--spring) both; }
+.toss .film .ttoast { position: fixed; z-index: 60; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); width: min(440px, calc(100% - 32px)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 20px; border-radius: 16px; background: rgba(25, 31, 40, .94); color: #fff; font: 600 15px/1.4 var(--t-font); box-shadow: var(--sh2); animation: t-toast-in 360ms var(--spring) both; }
 .toss .film .ttoast > span { flex: 1; }
 .toss .film .ttoast .tta { flex: none; padding: 8px 12px; border-radius: 10px; color: var(--b200); font-weight: 700; text-decoration: none; }
 .toss .film .ttoast.out { animation: t-toast-out 160ms var(--e-std) both; }
-@keyframes t-toast-in { from { opacity: 0; transform: translate(-50%, -16px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0); } }
-@keyframes t-toast-out { to { opacity: 0; transform: translate(-50%, -8px); } }
+@keyframes t-toast-in { from { opacity: 0; transform: translate(-50%, 16px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes t-toast-out { to { opacity: 0; transform: translate(-50%, 8px); } }
 
 /* ---------- Player: a radius-24 card on grey-100 under a top nav bar ---------- */
 .toss .film .watch { background: var(--t-bg); }
@@ -217,13 +224,17 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .topts { display: grid; gap: 8px; }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { min-height: 56px; margin: 0; padding: 14px 16px; gap: 12px; border: 0; border-radius: 16px; background: var(--g50); box-shadow: inset 0 0 0 1px var(--t-line); color: var(--t-text); font: 500 17px/1.45 var(--t-font); text-align: left; }
 @media (prefers-color-scheme: dark) { .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { background: #2A2A32; } }
-.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt .n { width: 24px; height: 24px; border-radius: 0; background: none; color: var(--g500); font: 600 18px/1 var(--t-font); }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt .n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: var(--g200); color: var(--g800); font: 700 14px/1 var(--t-font); }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right { background: var(--b50); box-shadow: inset 0 0 0 2px var(--b500); color: var(--t-text); animation: t-pop-row 360ms var(--spring) both; }
-.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right .n { color: var(--b500); background: none; }
-.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong { background: var(--err-bg); box-shadow: inset 0 0 0 2px var(--danger); color: var(--err-ink); animation: none; }
-.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong .n { color: var(--danger); background: none; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right .n { color: #fff; background: var(--b500); }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong { background: var(--t-card); box-shadow: inset 0 0 0 2px var(--danger); color: var(--err-ink); animation: none; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong .n { color: #fff; background: var(--danger); }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong .t { text-decoration: none; }
-.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.dim { opacity: .5; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.dim { opacity: 1; color: var(--t-text); }
+/* 12/1 A안: 정답 / 내 답 written at the row end */
+.toss .film :is(.topts, .fquiz .opts) .opt :is(.ok, .mine) { margin-left: auto; flex: none; font: 700 15px/1 var(--t-font); }
+.toss .film :is(.topts, .fquiz .opts) .opt .ok { color: var(--b500); }
+.toss .film :is(.topts, .fquiz .opts) .opt .mine { color: var(--danger); }
 /* the shared exam quiz: the right row lights up 400 ms after a wrong pick */
 .toss .film .qz .opts:has(.opt.wrong) .opt.right { animation: t-late-hl 400ms steps(1, end) both, t-pop-row 360ms 400ms var(--spring) both; }
 @keyframes t-late-hl { from { background: var(--g50); box-shadow: inset 0 0 0 1px var(--t-line); } }
