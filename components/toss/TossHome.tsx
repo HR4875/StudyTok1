@@ -1,14 +1,54 @@
 "use client";
-// design-final §8.5 Home: hero "오늘 복습할 문제 N개" (RollingNumber), an 이어보기 row, my series as list rows (stagger in),
-// and the floating 4-tab pill bar (rendered by FilmApp). Data comes from the same stores as HomeView.
-import { listSeries, madeKs, seenOf, totalOf, useFilmStore } from "@/lib/film/store";
-import { dueReviews, progressOf, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
+// design-final §8.5 Home: hero "오늘 복습할 문제 N개" (RollingNumber), an 이어보기 row, and the floating 4-tab pill bar (rendered by FilmApp).
+// 디자인팀장 12/2 피드백 8: 홈에는 이어보기만 두고, 내 시리즈는 탭으로, 새 자료 만들기는 탭 바 '만들기'로 (같은 것이 두 번 나오지 않게).
+// 오른쪽 위 톱니: 화면 색 설정 (기기 설정 따르기 · 밝게 · 어둡게). Data comes from the same stores as HomeView.
+import { useState } from "react";
+import { listSeries, useFilmStore } from "@/lib/film/store";
+import { dueReviews, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import { COPY } from "@/lib/film/copy";
 import { Icon } from "@/components/film/icons";
 import { resumeInfo } from "@/components/film/HomeView";
 import Still from "@/components/film/Still";
 import RollingNumber from "./RollingNumber";
 import { listVideos, usePdfm } from "@/lib/pdfm/store";
+import Sheet from "./Sheet";
+import { getTheme, setTheme, type Theme } from "./theme";
+
+const THEMES: { id: Theme; label: string; sub: string }[] = [
+  { id: "system", label: "기기 설정 따르기", sub: "휴대폰이 어두운 화면이면 어둡게" },
+  { id: "light", label: "밝게", sub: "항상 흰 바탕" },
+  { id: "dark", label: "어둡게", sub: "항상 어두운 바탕" },
+];
+
+/** 화면 색 설정 시트 */
+function ThemeSheet({ onClose }: { onClose: () => void }) {
+  const [t, setT] = useState<Theme>(getTheme);
+  return (
+    <Sheet label="화면 색" onClose={onClose} height="70%">
+      <h2 className="t4">화면 색</h2>
+      <div className="topts tthemes" role="radiogroup" aria-label="화면 색">
+        {THEMES.map((x) => (
+          <button
+            key={x.id}
+            type="button"
+            role="radio"
+            aria-checked={t === x.id}
+            className={"opt" + (t === x.id ? " right" : "")}
+            onClick={() => {
+              setTheme(x.id);
+              setT(x.id);
+            }}
+          >
+            <span className="t">
+              <b>{x.label}</b>
+              <span>{x.sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
 
 /** STUDY T@K 워드마크 (디자인팀장 11/16 C안, 12/2 결정으로 유지) */
 export const Wordmark = ({ big }: { big?: boolean }) => (
@@ -26,12 +66,19 @@ export default function TossHome() {
   const vids = listVideos().slice(0, 5);
   const due = spacedOn() ? dueReviews().length : 0;
   const r = resumeInfo();
-  const mine = listSeries("mine").slice(0, 5);
+  const mine = listSeries("mine");
+  const [themeOpen, setThemeOpen] = useState(false);
   let row = 0;
   const fresh = !due && !r && !mine.length && !vids.length;
   return (
     <div className="thome">
-      <header className="tnav">{fresh ? null : <Wordmark />}</header>
+      <header className="tnav">
+        {fresh ? null : <Wordmark />}
+        <button type="button" className="tib tset" aria-label="화면 색 설정" onClick={() => setThemeOpen(true)}>
+          <Icon name="gear" />
+        </button>
+      </header>
+      {themeOpen ? <ThemeSheet onClose={() => setThemeOpen(false)} /> : null}
       {fresh ? (
         <section className="tbrand tstag" style={stag(row++)}>
           <p className="tq">Our semester&apos;s best study?</p>
@@ -101,41 +148,7 @@ export default function TossHome() {
         </section>
       ) : null}
 
-      {mine.length ? (
-        <section className="tgcard tstag" style={stag(row++)}>
-          <h2 className="tsec">{COPY.homeMine}</h2>
-          {mine.map((s, i) => {
-            const n = totalOf(s);
-            const done = madeKs(s).filter((k) => seenOf(s.id, k)?.done).length;
-            const p = progressOf(s.id);
-            return (
-              <a key={s.id} className="trow tstag" style={stag(row + i)} href={"#s-" + s.id}>
-                <span className="tx">
-                  <b>{s.title || "이름 없는 시리즈"}</b>
-                  <span>{p?.done ? `${n}편 다 봤어요` : `${n}편 중 ${done}편 봤어요`}</span>
-                </span>
-                <span className="tchev" aria-hidden="true">
-                  <Icon name="chev" />
-                </span>
-              </a>
-            );
-          })}
-        </section>
-      ) : null}
-
-      <section className="tgcard tstag" style={stag(row + mine.length)}>
-        <a className="trow" href="#make">
-          <span className="tic blue" aria-hidden="true">
-            <Icon name="up" />
-          </span>
-          <span className="tx">
-            <b>{COPY.homeMake}</b>
-            <span>{COPY.makeDropHint}</span>
-          </span>
-          <span className="tchev" aria-hidden="true">
-            <Icon name="chev" />
-          </span>
-        </a>
+      <section className="tgcard tstag" style={stag(row)}>
         <a className="trow" href="#m-ex">
           <span className="tic" aria-hidden="true">
             <Icon name="play" />

@@ -159,6 +159,15 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
         </section>
       ) : null}
       <div className="tdock">
+        {/* 알림은 아래 버튼 바로 위에 (디자인팀장 12/2 피드백 3: 제목이나 단계 목록을 가리지 않게) */}
+        {toast ? (
+          <Toast
+            key={toast.k}
+            text={COPY.waitToastFirst}
+            action={{ label: COPY.waitToastGo, href: `#w-${sid}-${toast.k}` }}
+            onDone={() => setToast(null)}
+          />
+        ) : null}
         {sid && ready ? (
           <a className="btn primary" href={`#s-${sid}`}>
             {COPY.waitSeries}
@@ -174,14 +183,6 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
           </button>
         ) : null}
       </div>
-      {toast ? (
-        <Toast
-          key={toast.k}
-          text={COPY.waitToastFirst}
-          action={{ label: COPY.waitToastGo, href: `#w-${sid}-${toast.k}` }}
-          onDone={() => setToast(null)}
-        />
-      ) : null}
     </div>
   );
 }

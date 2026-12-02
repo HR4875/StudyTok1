@@ -8,7 +8,7 @@
   --b50: #E8F3FF; --b100: #C9E2FF; --b200: #90C2FF; --b500: #0A5FC4; --b600: #0852AB; --b700: #074A99; /* one blue with the default app and the in-video answer colour (white text 6.1:1) */
   --g50: #F9FAFB; --g100: #F2F4F6; --g200: #E5E8EB; --g300: #D1D6DB; --g400: #B0B8C1; --g500: #8B95A1; --g600: #6B7684; --g700: #4E5968; --g800: #333D4B; --g900: #191F28;
   --danger: #F04452; --err-ink: #D22030; --err-bg: #FFEEEE; --ok-ink: #029359; --ok-bg: #F0FAF6;
-  --t-bg: var(--g100); --t-card: #FFFFFF; --t-text: var(--g900); --t-sub: var(--g600); --t-line: var(--g200); --t-press: rgba(0, 0, 0, .06);
+  --t-bg: var(--g100); --t-card: #FFFFFF; --t-blue-ink: var(--b500); --t-blue-deep: var(--b700); /* blue as text; in dark a lighter blue so it reads on dark cards */ --t-text: var(--g900); --t-sub: var(--g600); --t-line: var(--g200); --t-press: rgba(0, 0, 0, .06);
   --sh1: 0 2px 6px rgba(0, 23, 51, .04); --sh2: 0 8px 24px rgba(0, 23, 51, .08);
   /* motion */
   --spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 20.9%, 1.033 24.8%, 1.014 33.8%, 0.999 44.3%, 1);
@@ -16,14 +16,18 @@
   --t-font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
   --gut-t: 20px;
 }
-/* dark mode values are estimates [E] (§8.2) */
+/* dark mode values are estimates [E] (§8.2). 화면 색 설정(components/toss/theme.ts): 기기 설정을 따르거나(기본), html[data-theme] 로 밝게/어둡게 고정 */
 @media (prefers-color-scheme: dark) {
-  .toss { --t-bg: #17171C; --t-card: #202027; --t-text: #E4E4E5; --t-sub: #9E9EA4; --t-line: #2C2C35; --t-press: rgba(255, 255, 255, .08); --sh1: none; --sh2: 0 8px 24px rgba(0, 0, 0, .4); --b50: #1B2A42; --err-bg: #3A1F24; --ok-bg: #18322A;
+  html:not([data-theme="light"]) .toss { --t-bg: #17171C; --t-card: #202027; --t-text: #E4E4E5; --t-sub: #9E9EA4; --t-line: #2C2C35; --t-press: rgba(255, 255, 255, .08); --sh1: none; --sh2: 0 8px 24px rgba(0, 0, 0, .4); --b50: #1B2A42; --t-blue-ink: #64A8FF; --t-blue-deep: #90C2FF; --err-bg: #3A1F24; --ok-bg: #18322A;
     /* the light end of the grey ramp is used for fills (icon tiles, tracks, skeleton, keypad unit row): darken it [E] */
     --g50: #1E1E24; --g100: #2C2C35; --g200: #3A3A45; --g300: #4D4D59; --g700: #C3C8CF; }
 }
+html[data-theme="dark"] .toss { --t-bg: #17171C; --t-card: #202027; --t-text: #E4E4E5; --t-sub: #9E9EA4; --t-line: #2C2C35; --t-press: rgba(255, 255, 255, .08); --sh1: none; --sh2: 0 8px 24px rgba(0, 0, 0, .4); --b50: #1B2A42; --t-blue-ink: #64A8FF; --t-blue-deep: #90C2FF; --err-bg: #3A1F24; --ok-bg: #18322A;
+    /* the light end of the grey ramp is used for fills (icon tiles, tracks, skeleton, keypad unit row): darken it [E] */
+    --g50: #1E1E24; --g100: #2C2C35; --g200: #3A3A45; --g300: #4D4D59; --g700: #C3C8CF; }
 html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg, #F2F4F6); }
-@media (prefers-color-scheme: dark) { html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: #17171C; } }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]):has([data-ui="toss"]), html:not([data-theme="light"]) body:has([data-ui="toss"]) { background: #17171C; } }
+html[data-theme="dark"]:has([data-ui="toss"]), html[data-theme="dark"] body:has([data-ui="toss"]) { background: #17171C; }
 
 /* The existing screens read these variables: re-point them at the grey ramp, one blue, Pretendard for titles too. */
 .toss .film {
@@ -33,6 +37,8 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
   color-scheme: light dark;
   font-feature-settings: "tnum" 0;
 }
+html[data-theme="light"] .toss .film { color-scheme: light; }
+html[data-theme="dark"] .toss .film { color-scheme: dark; }
 .toss .film h1, .toss .film h2, .toss .film h3 { font-weight: 700; letter-spacing: -0.02em; }
 .toss .film .wrap { padding-bottom: 120px; }
 
@@ -45,7 +51,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .t6 { font: 400 15px/22.5px var(--t-font); }
 .toss .t7 { font: 400 13px/19.5px var(--t-font); }
 .toss .film b, .toss .film strong { font-weight: 700; }
-.toss .tblue { color: var(--b500); }
+.toss .tblue { color: var(--t-blue-ink); }
 .toss .tred { color: var(--danger); }
 .toss .tsub { color: var(--t-sub); }
 .toss .tcenter { text-align: center; }
@@ -54,10 +60,10 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .btn { min-height: 56px; border-radius: 16px; border: 0; box-shadow: none; font: 600 17px/1.2 var(--t-font); letter-spacing: -0.01em; transition: transform var(--dur-r, 180ms) var(--spring), background-color .1s; }
 .toss .film .btn.primary { background: var(--b500); color: #fff; }
 .toss .film .btn.primary:active:not([disabled]) { background: var(--b600); }
-.toss .film .btn.ghost, .toss .film .btn.onblue { background: var(--b50); color: var(--b700); border: 0; }
+.toss .film .btn.ghost, .toss .film .btn.onblue { background: var(--b50); color: var(--t-blue-deep); border: 0; }
 .toss .film .btn.red { background: var(--danger); color: #fff; }
 .toss .film .btn[disabled] { background: var(--b500); color: #fff; opacity: .4; }
-.toss .film .btn.ghost[disabled], .toss .film .btn.onblue[disabled] { background: var(--b50); color: var(--b700); }
+.toss .film .btn.ghost[disabled], .toss .film .btn.onblue[disabled] { background: var(--b50); color: var(--t-blue-deep); }
 .toss .film .btn:active:not([disabled]) { transform: none; }
 .toss .film .btn.small { min-height: 40px; border-radius: 12px; font: 600 14px/1 var(--t-font); background: var(--t-line); color: var(--t-text); }
 .toss .film .textbtn { font: 500 15px/1 var(--t-font); color: var(--t-sub); }
@@ -77,7 +83,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tib { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--t-text); }
 .toss .film .tib svg { width: 24px; height: 24px; }
 .toss .film .thead { margin: 8px 0 24px; }
-.toss .film .thead b { color: var(--b500); }
+.toss .film .thead b { color: var(--t-blue-ink); }
 .toss .film .tgcard { margin-top: 12px; padding: 8px 0; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); overflow: hidden; }
 .toss .film .tsec { padding: 16px 20px 4px; font: 700 17px/25.5px var(--t-font); }
 .toss .film .trow { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 20px; color: var(--t-text); text-decoration: none; border-radius: 16px; }
@@ -87,14 +93,14 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tth { flex: none; width: 54px; height: 72px; border-radius: 12px; overflow: hidden; background: var(--g100); }
 .toss .film .tth canvas, .toss .film .tth svg, .toss .film .tth img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .toss .film .tic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--g100); color: var(--g700); }
-.toss .film .tic.blue { background: var(--b50); color: var(--b500); }
+.toss .film .tic.blue { background: var(--b50); color: var(--t-blue-ink); }
 .toss .film .tic svg { width: 22px; height: 22px; }
 .toss .film .tchev { flex: none; color: var(--g400); }
 .toss .film .tchev svg { width: 18px; height: 18px; display: block; }
 .toss .film .tbar { display: block; height: 4px; margin-top: 6px; border-radius: 999px; background: var(--g200); overflow: hidden; }
 .toss .film .tbar i { display: block; height: 100%; border-radius: 999px; background: var(--b500); }
-.toss .film .tchip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--b50); color: var(--b700); font: 600 14px/1 var(--t-font); text-decoration: none; }
-.toss .film .tchip b { color: var(--b500); }
+.toss .film .tchip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--b50); color: var(--t-blue-deep); font: 600 14px/1 var(--t-font); text-decoration: none; }
+.toss .film .tchip b { color: var(--t-blue-ink); }
 .toss .film .tdock { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 8px; margin: 24px calc(-1 * var(--gut-t)) 0; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--t-bg) 24px); }
 .toss .film .terr { margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: var(--err-bg); color: var(--err-ink); font: 500 14px/1.5 var(--t-font); }
 .toss .film .tlink { margin: 8px auto 0; }
@@ -137,7 +143,8 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tpill { position: fixed; z-index: 30; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--t-card) 92%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: var(--sh2), 0 0 0 1px var(--t-line); }
 .toss .film .tpill a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; border-radius: 999px; color: var(--g600); font: 600 13px/1 var(--t-font); text-decoration: none; }
 .toss .film .tpill a[aria-current="page"] { color: var(--t-text); background: var(--g100); }
-@media (prefers-color-scheme: dark) { .toss .film .tpill a[aria-current="page"] { background: #2C2C35; } }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .toss .film .tpill a[aria-current="page"] { background: #2C2C35; } }
+html[data-theme="dark"] .toss .film .tpill a[aria-current="page"] { background: #2C2C35; }
 .toss .film .tpill .ti { position: relative; display: block; width: 22px; height: 22px; }
 .toss .film .tpill svg { width: 22px; height: 22px; display: block; }
 .toss .film .tpill .tdot { position: absolute; top: -2px; right: -4px; width: 7px; height: 7px; border-radius: 999px; background: var(--danger); }
@@ -153,7 +160,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tdrop:focus-within { box-shadow: inset 0 0 0 2px var(--b500), 0 0 0 4px var(--b100); }
 .toss .film .tinfo { margin-top: 16px; padding: 16px 20px; border-radius: 16px; background: var(--t-card); animation: t-rise 320ms var(--e-enter) both; }
 .toss .film .tchip-pages { font: 500 17px/1.5 var(--t-font); }
-.toss .film .tchip-pages b { color: var(--b500); font-weight: 700; }
+.toss .film .tchip-pages b { color: var(--t-blue-ink); font-weight: 700; }
 .toss .film .tinfo .tsub { margin-top: 4px; }
 .toss .film .tmake .tdock .t7 { color: var(--t-sub); }
 
@@ -163,7 +170,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tstep { list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 4px; }
 .toss .film .tstep li { display: flex; align-items: center; gap: 12px; min-height: 40px; font: 500 15px/1.4 var(--t-font); color: var(--t-text); }
 .toss .film .tstep li.todo { color: var(--g400); }
-.toss .film .tstep li em { margin-left: auto; font-style: normal; font: 600 13px/1 var(--t-font); color: var(--b500); font-variant-numeric: tabular-nums; }
+.toss .film .tstep li em { margin-left: auto; font-style: normal; font: 600 13px/1 var(--t-font); color: var(--t-blue-ink); font-variant-numeric: tabular-nums; }
 .toss .film .tdotc { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: var(--g200); }
 .toss .film .tstep li.doing .tdotc { background: transparent; box-shadow: inset 0 0 0 2px var(--b100); }
 .toss .film .tstep li.doing .tdotc::after { content: ""; position: absolute; inset: 0; border-radius: 999px; border: 2px solid var(--b500); border-right-color: transparent; border-bottom-color: transparent; animation: t-spin .9s linear infinite; }
@@ -173,16 +180,16 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 @keyframes t-pop { 0% { transform: scale(.4); } 100% { transform: scale(1); } }
 @keyframes t-draw { to { stroke-dashoffset: 0; } }
 /* runner card: a pale-blue card (not a second blue block above the blue button); the stage keeps its dark-blue look */
-.toss .film .trun { margin: 20px 0 8px; padding: 16px; border-radius: 24px; background: var(--b50); color: var(--g900); box-shadow: none; }
-.toss .film .trun .runner { color: var(--g900); }
+.toss .film .trun { margin: 20px 0 8px; padding: 16px; border-radius: 24px; background: var(--b50); color: var(--t-text); box-shadow: none; }
+.toss .film .trun .runner { color: var(--t-text); }
 .toss .film .trun .runner-meter { background: rgba(0, 23, 51, .1); }
 .toss .film .trun .runner-meter i { background: var(--b500); }
 .toss .film .trun .runner-flag { background: var(--b700); }
 .toss .film .trun .runner-stat.dim { color: var(--g600); }
-.toss .film .trun .runner-rest { border-color: var(--g300); color: var(--g800); }
+.toss .film .trun .runner-rest { border-color: var(--g300); color: var(--t-text); }
 .toss .film .trun .runner-hint { color: var(--g600); font: 500 13px/1.4 var(--t-font); }
 .toss .film .trun > .t6 { margin-bottom: 12px; font-weight: 600; }
-.toss .film .trun .runner { --ocean-deep: var(--b700); --ocean: var(--b500); --white: #fff; --ink: #191F28; }
+.toss .film .trun .runner { --ocean-deep: var(--b700); --ocean: var(--b500); --white: #fff; --ink: var(--t-text); }
 .toss .film .trun .runner-stage { border-radius: 16px; }
 
 /* toast: springPop in, hold 2 s, out 160 ms */
@@ -223,8 +230,9 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 /* option rows: 56 px, flat, circled number */
 .toss .film .topts { display: grid; gap: 8px; }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { min-height: 56px; margin: 0; padding: 14px 16px; gap: 12px; border: 0; border-radius: 16px; background: var(--g50); box-shadow: inset 0 0 0 1px var(--t-line); color: var(--t-text); font: 500 17px/1.45 var(--t-font); text-align: left; }
-@media (prefers-color-scheme: dark) { .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { background: #2A2A32; } }
-.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt .n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: var(--g200); color: var(--g800); font: 700 14px/1 var(--t-font); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { background: #2A2A32; } }
+html[data-theme="dark"] .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt { background: #2A2A32; }
+.toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt .n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: var(--g200); color: var(--t-text); font: 700 14px/1 var(--t-font); }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right { background: var(--b50); box-shadow: inset 0 0 0 2px var(--b500); color: var(--t-text); animation: t-pop-row 360ms var(--spring) both; }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.right .n { color: #fff; background: var(--b500); }
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.wrong { background: var(--t-card); box-shadow: inset 0 0 0 2px var(--danger); color: var(--err-ink); animation: none; }
@@ -233,7 +241,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film :is(.topts, .fquiz .opts, .qz .opts) .opt.dim { opacity: 1; color: var(--t-text); }
 /* 12/1 A안: 정답 / 내 답 written at the row end */
 .toss .film :is(.topts, .fquiz .opts) .opt :is(.ok, .mine) { margin-left: auto; flex: none; font: 700 15px/1 var(--t-font); }
-.toss .film :is(.topts, .fquiz .opts) .opt .ok { color: var(--b500); }
+.toss .film :is(.topts, .fquiz .opts) .opt .ok { color: var(--t-blue-ink); }
 .toss .film :is(.topts, .fquiz .opts) .opt .mine { color: var(--danger); }
 /* the shared exam quiz: the right row lights up 400 ms after a wrong pick */
 .toss .film .qz .opts:has(.opt.wrong) .opt.right { animation: t-late-hl 400ms steps(1, end) both, t-pop-row 360ms 400ms var(--spring) both; }
@@ -241,11 +249,12 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 @keyframes t-pop-row { 0% { transform: scale(.98); } 60% { transform: scale(1.01); } 100% { transform: scale(1); } }
 .toss .film .opt .tok { margin-left: auto; flex: none; width: 22px; height: 22px; fill: none; stroke: var(--b500); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 24; stroke-dashoffset: 24; animation: t-draw 240ms var(--e-std) forwards; }
 .toss .film .tres { margin-top: 16px; display: grid; gap: 8px; animation: t-rise 320ms var(--e-enter) both; }
-.toss .film .tres.ok .t4 { color: var(--b500); }
-.toss .film .tres.no .t4 b { color: var(--b500); }
+.toss .film .tres.ok .t4 { color: var(--t-blue-ink); }
+.toss .film .tres.no .t4 b { color: var(--t-blue-ink); }
 .toss .film .tres .tchip { justify-self: start; }
 .toss .film .twhy { padding: 14px 16px; border-radius: 16px; background: var(--g50); color: var(--t-text); animation: t-rise 280ms var(--e-enter) both; }
-@media (prefers-color-scheme: dark) { .toss .film .twhy { background: #2A2A32; } }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .toss .film .twhy { background: #2A2A32; } }
+html[data-theme="dark"] .toss .film .twhy { background: #2A2A32; }
 .toss .film .tres .btn { margin-top: 8px; }
 
 /* wrong shake: 0,-6,6,-4,4,0 over 320 ms */
@@ -258,7 +267,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .xsheet .xt { font: 700 22px/1.4 var(--t-font); }
 .toss .film .xpsheet, .toss .film .setsheet { border-radius: 24px 24px 0 0; animation: t-sheet-in 420ms var(--spring) both; }
 .toss .film .miscard { border-radius: 24px; }
-.toss .film .label { border-radius: 8px; background: var(--b50); color: var(--b700); font: 600 13px/1 var(--t-font); }
+.toss .film .label { border-radius: 8px; background: var(--b50); color: var(--t-blue-deep); font: 600 13px/1 var(--t-font); }
 .toss .film .label.ink, .toss .film .label.soft { background: var(--g100); color: var(--g700); }
 .toss .film .label.red { background: var(--err-bg); color: var(--err-ink); font-weight: 600; }
 
@@ -293,7 +302,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .tfade { opacity: 0; transform: translateY(12px); transition: opacity 320ms var(--e-enter), transform 320ms var(--e-enter); }
 .toss .film .tfade.on { opacity: 1; transform: none; }
 .toss .film .tscore { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: 12px; padding: 16px 32px; border-radius: 24px; background: var(--t-card); box-shadow: var(--sh1); }
-.toss .film .tscore .t1 { display: inline-flex; align-items: baseline; font-size: 40px; line-height: 1.2; color: var(--b500); }
+.toss .film .tscore .t1 { display: inline-flex; align-items: baseline; font-size: 40px; line-height: 1.2; color: var(--t-blue-ink); }
 .toss .film .tscore .t1 .tsub { font-size: 22px; font-weight: 600; color: var(--t-sub); }
 .toss .film .tfchips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .toss .film .ttime { width: 100%; margin-top: 16px; padding: 16px 20px; border-radius: 24px; background: var(--t-card); text-align: left; }
@@ -325,9 +334,9 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film :is(.pcard .pstep, .pcard .pdone, .terms div + div, .wnote .wr) { border-top: 1px solid var(--t-line); }
 .toss .film .miscard { border: 0; background: var(--err-bg); }
 .toss .film .miscard .mh { font: 700 20px/1.4 var(--t-font); color: var(--t-text); }
-.toss .film .miscard .mh b { color: var(--b500); }
+.toss .film .miscard .mh b { color: var(--t-blue-ink); }
 .toss .film .miscard .mx { background: var(--danger); }
-.toss .film .miscard :is(.msrc, .mmore) { border: 0; background: var(--b50); color: var(--b700); font: 600 14px/1 var(--t-font); }
+.toss .film .miscard :is(.msrc, .mmore) { border: 0; background: var(--b50); color: var(--t-blue-deep); font: 600 14px/1 var(--t-font); }
 .toss .film .miscard .mrow.fix { border: 0; box-shadow: inset 0 0 0 2px var(--b500); }
 .toss .film .rcard .rtext:focus { box-shadow: inset 0 0 0 2px var(--b500); }
 
@@ -345,7 +354,7 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 }
 
 /* 1202_최신: STUDY T@K 워드마크 (디자인 결정 12/2: 로고 유지) */
-.toss .film .tnav > b.twm { padding-left: 12px; font: 900 20px/1 var(--t-font); letter-spacing: -0.02em; color: var(--b500); }
+.toss .film .tnav > b.twm { padding-left: 12px; font: 900 20px/1 var(--t-font); letter-spacing: -0.02em; color: var(--t-blue-ink); }
 .toss .film b.twm span { display: inline-block; transform: translateY(-1px); }
 .toss .film .tbrand { margin: 8px 0 12px; padding: 28px 24px 24px; border-radius: 24px; background: var(--b500); color: #fff; }
 .toss .film .tbrand .tq { margin: 0; font: 500 14px/1.3 var(--t-font); opacity: .85; }
@@ -359,3 +368,15 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
 .toss .film .twaitnote p { margin: 0; color: var(--t-sub); }
 .toss .film .twaitnote b { color: var(--t-text); }
 .toss .film .tdock .textbtn.tcenter { display: block; width: 100%; text-align: center; }
+
+/* 화면 색 설정 (홈 오른쪽 위 톱니, components/toss/theme.ts) */
+.toss .film .tnav .tset { margin-left: auto; color: var(--t-sub); }
+.toss .film .tthemes { display: grid; gap: 10px; margin: 16px 0 4px; }
+.toss .film .tthemes .opt .t { display: grid; gap: 2px; }
+.toss .film .tthemes .opt .t b { font: 600 17px/1.4 var(--t-font); color: var(--t-text); }
+.toss .film .tthemes .opt .t span { font: 400 14px/1.4 var(--t-font); color: var(--t-sub); }
+/* 생성 대기 알림은 아래 버튼 위 줄에 놓는다 (디자인팀장 12/2 피드백 3) */
+.toss .film .tdock .ttoast { position: static; width: auto; transform: none; animation-name: t-toast-in-dock; }
+.toss .film .tdock .ttoast.out { animation-name: t-toast-out-dock; }
+@keyframes t-toast-in-dock { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes t-toast-out-dock { to { opacity: 0; transform: translateY(8px); } }

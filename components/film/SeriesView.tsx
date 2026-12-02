@@ -1,5 +1,6 @@
 "use client";
 // 시리즈 한 개: 트랙 라벨, 제목, 편 목록. 있는 편은 바로 보고, 없는 편은 그 자리에서 만든다.
+import MockBan from "./MockBan";
 import { useEffect, useMemo, useState } from "react";
 import { blocking, initGen, makeShort, stopGen, useGen, type GenState } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
@@ -380,11 +381,7 @@ export default function SeriesView({ id }: { id: string }) {
         </div>
         <b>{`${done}편 봤어요`}</b>
       </div>
-      {gen.mock ? (
-        <p className="mockban" role="status">
-          예시 모드예요 · AI를 부르지 않고 준비된 대본을 보여 드려요
-        </p>
-      ) : null}
+      {gen.mock ? <MockBan /> : null}
       {cov ? <CoverageHead sid={id} cov={cov} done={have.length >= n} /> : null}
       <CoverBox id={id} />
       {s.plan.after ? (

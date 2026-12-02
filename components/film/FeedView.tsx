@@ -2,6 +2,7 @@
 // 보는 화면 (기존 앱의 피드 그대로): 한 화면에 한 편씩, 위로 넘기면 다음 편. 편이 끝나면 저절로 넘어가고,
 // 넘기다 보면 그 편의 퀴즈가 한 장 올라온다 (답하면 해설 시트, "다음 →"으로 다음 편). 넘김은 카드 더미 움직임(11/23 확정).
 // 지금 화면에 있는 편 하나만 재생 엔진을 띄우고, 나머지는 멈춘 그림으로 둔다.
+import MockBan from "./MockBan";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { H, W, type Script } from "@/lib/film";
 import { filmV2 } from "@/lib/film/flags";
@@ -816,11 +817,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
           />
         ) : null}
         {report ? <ReportSheet sid={sid} k={report} onClose={() => setReport(0)} /> : null}
-        {gen.mock ? (
-          <p className="mockban" role="status">
-            예시 모드예요 · AI를 부르지 않고 준비된 대본을 보여 드려요
-          </p>
-        ) : null}
+        {gen.mock ? <MockBan /> : null}
         {xp && loadShort(sid, xp.k)?.script.explain ? <ExplainSheet sid={sid} k={xp.k} script={loadShort(sid, xp.k)!.script} onSource={(ref) => openSource(xp.k, ref)} covered={!!src} onClose={closeExplain} /> : null}
         {src ? <SourceSheet sid={sid} page={src.page} item={src.item} onClose={closeSource} /> : null}
       </div>
