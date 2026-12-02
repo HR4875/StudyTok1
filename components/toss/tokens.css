@@ -354,7 +354,8 @@ html[data-theme="dark"] .toss .film .twhy { background: #2A2A32; }
 }
 
 /* 1202_최신: STUDY T@K 워드마크 (디자인 결정 12/2: 로고 유지) */
-.toss .film .tnav > b.twm { padding-left: 12px; font: 900 20px/1 var(--t-font); letter-spacing: -0.02em; color: var(--t-blue-ink); }
+.toss .film .tnav > b.twm { padding-left: 12px; font: 900 20px/1 var(--t-font); letter-spacing: -0.02em; color: var(--t-text); }
+.toss .film .tnav > b.twm span { color: var(--t-blue-ink); }
 .toss .film b.twm span { display: inline-block; transform: translateY(-1px); }
 .toss .film .tbrand { margin: 8px 0 12px; padding: 28px 24px 24px; border-radius: 24px; background: var(--b500); color: #fff; }
 .toss .film .tbrand .tq { margin: 0; font: 500 14px/1.3 var(--t-font); opacity: .85; }

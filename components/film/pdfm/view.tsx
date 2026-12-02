@@ -5,6 +5,7 @@ import { entryOf, pdfmOf } from "@/lib/film/store";
 import { hiresUrl, pageTextsOf } from "@/lib/film/pages";
 import { wordsOf, type PdfmShort } from "@/lib/film/pdfm";
 import { boxOf, pickWords } from "./stage";
+import { Icon } from "../icons";
 import "./pdfm.css";
 
 /** 이 편이 원본 PDF 모션그래픽이면 그 대본 */
@@ -17,15 +18,23 @@ export function PdfmPoster({ sid, k }: { sid: string; k: number }) {
   const sh = pdfmShortOf(sid, k);
   const doc = pdfmOf(sid)?.doc || "";
   const first = sh ? sh.pages[0] : 0;
+  // "": 아직 불러오는 중, "none": 그림을 못 구함 (회색 바탕 + 재생 아이콘)
   const [url, setUrl] = useState("");
   useEffect(() => {
     let live = true;
-    if (doc && first) void hiresUrl(doc, first).then((r) => live && r && setUrl(r.url));
+    if (!doc || !first) setUrl("none");
+    else void hiresUrl(doc, first).then((r) => live && setUrl(r ? r.url : "none"), () => live && setUrl("none"));
     return () => {
       live = false;
     };
   }, [doc, first]);
-  return <div className="pm-poster">{url ? <img src={url} alt="" draggable={false} /> : null}</div>;
+  if (url === "none")
+    return (
+      <div className="pm-poster none" aria-hidden="true">
+        <Icon name="play" />
+      </div>
+    );
+  return <div className="pm-poster">{url ? <img src={url} alt="" draggable={false} onError={() => setUrl("none")} /> : null}</div>;
 }
 
 /** 퀴즈를 풀 때 위쪽에 띄우는 공식 (대본의 quiz.hint 자리를 쪽 그림에서 잘라 온다) */

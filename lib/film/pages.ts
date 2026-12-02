@@ -122,6 +122,19 @@ export function setOpenDoc(doc: string, pdf: PdfDoc): void {
 export const openDocId = (): string => open?.doc ?? "";
 
 /** 쪽 분류를 남긴다 (시리즈를 다시 열었을 때 원문 보기의 글 찾기에 쓴다) */
+/** IndexedDB에서 꺼낸 그림을 쓸 수 있는 Blob으로. 아이폰 Safari는 저장해 둔 Blob이 다시 열면 읽히지 않을 때가 있어
+ *  (그러면 그 주소의 그림이 물음표로 깨진다), 바이트를 한 번 읽어 새 Blob으로 만든다. 읽지 못하면 없는 것으로 본다. */
+async function liveImg(v: PageImg | undefined | null): Promise<PageImg | null> {
+  if (!v || !(v.blob instanceof Blob)) return null;
+  try {
+    const buf = await v.blob.arrayBuffer();
+    if (!buf.byteLength) return null;
+    return { ...v, blob: new Blob([buf], { type: v.blob.type || "image/jpeg" }) };
+  } catch {
+    return null;
+  }
+}
+
 export async function putMeta(doc: string, pages: PageInfo[]): Promise<void> {
   const meta: DocMeta = { doc, pages: pages.map(metaOf), texts: Object.fromEntries(pages.map((p) => [p.n, p.texts])), at: Date.now() };
   metas.set(doc, meta);
@@ -148,8 +161,8 @@ async function getImg(doc: string, n: number): Promise<PageImg | null> {
   const key = imgKey(doc, n);
   const hit = mem.get(key);
   if (hit) return hit;
-  const v = await idbGet<PageImg>(IMG, key);
-  if (v && v.blob instanceof Blob) {
+  const v = await liveImg(await idbGet<PageImg>(IMG, key));
+  if (v) {
     mem.set(key, v);
     return v;
   }
@@ -193,8 +206,7 @@ export async function hiresUrl(doc: string, n: number): Promise<{ url: string; w
   if (u && m0) return { url: u, w: m0.w, h: m0.h };
   let img = m0 ?? null;
   if (!img) {
-    const v = await idbGet<PageImg>(IMG, key);
-    if (v && v.blob instanceof Blob) img = v;
+    img = await liveImg(await idbGet<PageImg>(IMG, key));
   }
   if (!img && open && open.doc === doc && n >= 1 && n <= open.pdf.numPages) {
     try {
