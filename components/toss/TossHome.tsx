@@ -1,7 +1,7 @@
 "use client";
 // design-final §8.5 Home: hero "오늘 복습할 문제 N개" (RollingNumber), an 이어보기 row, and the floating 4-tab pill bar (rendered by FilmApp).
 // 디자인팀장 12/2 피드백 8: 홈에는 이어보기만 두고, 내 시리즈는 탭으로, 새 자료 만들기는 탭 바 '만들기'로 (같은 것이 두 번 나오지 않게).
-// 오른쪽 위 톱니: 화면 색 설정 (기기 설정 따르기 · 밝게 · 어둡게). Data comes from the same stores as HomeView.
+// 오른쪽 위 톱니: 화면 색 설정 (기기 설정 따르기 · 라이트모드 · 다크모드). Data comes from the same stores as HomeView.
 import { useState } from "react";
 import { listSeries, useFilmStore } from "@/lib/film/store";
 import { dueReviews, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
@@ -15,9 +15,9 @@ import Sheet from "./Sheet";
 import { getTheme, setTheme, type Theme } from "./theme";
 
 const THEMES: { id: Theme; label: string; sub: string }[] = [
-  { id: "system", label: "기기 설정 따르기", sub: "휴대폰이 어두운 화면이면 어둡게" },
-  { id: "light", label: "밝게", sub: "항상 흰 바탕" },
-  { id: "dark", label: "어둡게", sub: "항상 어두운 바탕" },
+  { id: "system", label: "기기 설정 따르기", sub: "휴대폰이 다크모드면 다크모드로" },
+  { id: "light", label: "라이트모드", sub: "항상 밝은 화면" },
+  { id: "dark", label: "다크모드", sub: "항상 어두운 화면" },
 ];
 
 /** 화면 색 설정 시트 */

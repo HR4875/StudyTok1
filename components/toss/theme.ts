@@ -1,5 +1,5 @@
 "use client";
-// 화면 색 설정 (홈 오른쪽 위 톱니): 기기 설정 따르기(기본) · 밝게 · 어둡게.
+// 화면 색 설정 (홈 오른쪽 위 톱니): 기기 설정 따르기(기본) · 라이트모드 · 다크모드.
 // 고르면 <html data-theme="light|dark"> 로 고정하고, 기기 설정을 따를 때는 속성을 지운다 (components/toss/tokens.css 가 읽는다).
 export type Theme = "system" | "light" | "dark";
 const KEY = "film.theme";
