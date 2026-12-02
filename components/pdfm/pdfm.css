@@ -92,12 +92,18 @@
 @media (prefers-reduced-motion: reduce) { .pdfm .quiz button.no { animation: none; } .pdfm .pfin { animation: none; } }
 
 /* 디버그 창 (?debug=1) */
-.stdbg { position: fixed; right: 8px; top: 8px; z-index: 80; width: min(360px, calc(100vw - 16px)); font: 500 12.5px/1.55 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
-.stdbg-t { display: block; margin-left: auto; height: 30px; padding: 0 12px; border: 1px dashed #8B95A1; border-radius: 999px; background: #FFF8DB; color: #4E5968; font-weight: 700; font-size: 12px; font-family: inherit; cursor: pointer; }
+/* 홈 오른쪽 위 화면 색 톱니(높이 56px)를 가리지 않게 그 아래에 둔다 */
+.stdbg { position: fixed; right: 8px; top: 64px; z-index: 80; width: min(360px, calc(100vw - 16px)); font: 500 12.5px/1.55 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
+.stdbg .stdbg-t { display: block; margin-left: auto; height: 30px; padding: 0 12px; border: 1px dashed #8B95A1; border-radius: 999px; background: #FFF8DB; color: #4E5968; font-weight: 700; font-size: 12px; font-family: inherit; cursor: pointer; }
 .stdbg-b { margin-top: 6px; max-height: 70vh; overflow: auto; background: #fff; border: 1px dashed #8B95A1; border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
 .stdbg-h { margin: 0 0 6px; font-weight: 700; color: #8B95A1; }
 .stdbg pre { margin: 0 0 8px; white-space: pre-wrap; word-break: break-all; font: inherit; background: #F2F4F6; border-radius: 10px; padding: 8px 10px; }
 .stdbg pre.warn { background: #FDE7E4; }
 .stdbg details { margin-top: 6px; }
+.stdbg-reset { margin: 6px 0 2px; padding: 8px 10px; border: 1px dashed #F04452; border-radius: 10px; }
+.stdbg-reset p { margin: 0 0 6px; color: #4E5968; }
+.stdbg .stdbg-reset button { height: 30px; margin-right: 6px; padding: 0 12px; border: 1px solid #D1D6DB; border-radius: 8px; background: #fff; color: #333D4B; font: 700 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.stdbg .stdbg-reset button.danger { border-color: #F04452; background: #F04452; color: #fff; }
+.stdbg .stdbg-reset button:disabled { opacity: .6; cursor: default; }
 .stdbg summary { cursor: pointer; font-weight: 700; }
 .stdbg-a { display: inline-block; margin: 2px 0 4px; color: #0A5FC4; font-weight: 700; }
