@@ -380,3 +380,21 @@ html[data-theme="dark"] .toss .film .twhy { background: #2A2A32; }
 .toss .film .tdock .ttoast.out { animation-name: t-toast-out-dock; }
 @keyframes t-toast-in-dock { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes t-toast-out-dock { to { opacity: 0; transform: translateY(8px); } }
+
+/* 어두운 화면 다듬기 (디자인팀장 12/3): 만들기 자료 줄, 기다리는 동안 게임 카드, 재생 화면 바깥 여백. 영상 카드(PDF 쪽)는 흰 바탕 그대로 */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .toss .film .tinfo, html:not([data-theme="light"]) .toss .film .tinfo .tchip-pages { color: #F2F4F6; }
+  html:not([data-theme="light"]) .toss .film .tinfo b, html:not([data-theme="light"]) .toss .film .tinfo .tchip-pages b { color: #4C8EF0; }
+  html:not([data-theme="light"]) .toss .film .trun { background: #1B2A44; }
+  html:not([data-theme="light"]) .toss .film .trun > .t6 { color: #F2F4F6; }
+  html:not([data-theme="light"]) .toss .film .trun .runner-rest { border-color: #B0B8C1; color: #B0B8C1; }
+  html:not([data-theme="light"]) .toss .film :is(.watch, .flayer, .fbar) { background: #101215; }
+  html:not([data-theme="light"]) .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
+}
+html[data-theme="dark"] .toss .film .tinfo, html[data-theme="dark"] .toss .film .tinfo .tchip-pages { color: #F2F4F6; }
+html[data-theme="dark"] .toss .film .tinfo b, html[data-theme="dark"] .toss .film .tinfo .tchip-pages b { color: #4C8EF0; }
+html[data-theme="dark"] .toss .film .trun { background: #1B2A44; }
+html[data-theme="dark"] .toss .film .trun > .t6 { color: #F2F4F6; }
+html[data-theme="dark"] .toss .film .trun .runner-rest { border-color: #B0B8C1; color: #B0B8C1; }
+html[data-theme="dark"] .toss .film :is(.watch, .flayer, .fbar) { background: #101215; }
+html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
