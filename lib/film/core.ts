@@ -3,6 +3,8 @@
 // No DOM here, so the server and the browser share it.
 import { clamp, lerp, E, dict } from "./ease";
 import { ICONS, ICON_KO } from "./icons";
+import { tryEval } from "./expr";
+import { layoutEq, eqSides, eqSymbols, type EqOpts } from "./eqlayout";
 
 export const W = 1080, H = 1920;
 export const LEAD = 0.3, TAIL = 0.9, TWEEN = 0.55;
@@ -11,6 +13,9 @@ export const LEAD = 0.3, TAIL = 0.9, TWEEN = 0.55;
 export const HOOK_SLOW = 1.6, HOOK = 2.0 * HOOK_SLOW, CARD = 2.6;
 /** Where pictures may sit: the sentence owns the top of the stage, the app's controls the bottom. */
 export const ZONE = { x0: 36, x1: 1044, y0: 500, y1: 1800 };
+/** The player's right rail (원문 · 쉽게) covers x 904..1053 from about y 880 to 1270. A textbook plot (v2 only, so the library
+ *  series draws as before) keeps its card, x-axis arrow, ticks and line names left of RAIL_X so nothing sits under the buttons. */
+export const RAIL_X = 880;
 /** While a question is on screen its answer buttons own everything below this line. */
 export const ASK_Y = 1290;
 /** The part of the screen the camera keeps the picture in (the sentence sits above it). */
@@ -22,17 +27,61 @@ export const ROWS = [640, 890, 1140, 1390, 1640];
 export type Props = Record<string, any>;
 export interface Action extends Props { op?: string; id?: string; type?: string; at?: number }
 export interface Ask { q?: string; choices: string[]; answer: number; why?: string }
-export interface Beat { dur?: number; say?: string; step?: number; hard?: boolean; cam?: { x?: number; y?: number; zoom?: number }; focus?: string[]; do?: Action[]; ask?: Ask }
+/** ref (v2): the source spot this scene shows, such as "p.16" or "p.18-19" (the caption's 원문 chip). */
+export interface Beat { dur?: number; say?: string; step?: number; hard?: boolean; cam?: { x?: number; y?: number; zoom?: number }; focus?: string[]; do?: Action[]; ask?: Ask; ref?: string }
 export interface PlanStep { q?: string; idea?: string; why?: string; show?: string; new?: { v: number | string; from?: string }[]; hard?: boolean }
 export interface Plan {
   viewer?: string; goal?: string; known?: string[]; route?: string; needs?: string; picture?: string; grid?: string;
   given?: { v: number | string; is?: string }[]; steps?: PlanStep[]; terms?: { t: string; plain?: string }[]; trap?: string;
   part?: { n: number; of: number; next?: string };
 }
-export interface Quiz { q: string; choices: string[]; answer: number; why?: string }
+/** A study question. v1 quizzes are multiple choice and use only q/choices/answer/why; every other field is v2 (FILM_V2).
+ *  kind: mcq (default) | num (typed number, graded by code against ans) | order | recall (self-graded against rubric) | sign (STRETCH).
+ *  mis: per choice, the misconception id (Mis.id) that choice stands for, or null.
+ *  ans: an expression (lib/film/expr.ts) whose value is the answer; tol is absolute; unitKind time lets the grader convert 일/주/월/년.
+ *  wrong: known slip values (recomputed by expr.ts) and the misconception each one shows.
+ *  ref: source spot ("p.17"); item: the inventory ITEM id it tests; exam: written in exam style (q ≤120, choices ≤40). */
+export interface Quiz {
+  q: string; choices: string[]; answer: number; why?: string;
+  kind?: QuizKind;
+  mis?: (string | null)[];
+  ans?: string; tol?: number; unit?: string; unitKind?: UnitKind;
+  wrong?: { v: number; mis: string }[];
+  rubric?: string[];
+  ref?: string; item?: string; exam?: boolean;
+}
+export type QuizKind = "mcq" | "num" | "order" | "recall" | "sign";
+export type UnitKind = "time" | "count" | "money" | "pct" | "fraction";
+/** A misconception: what the student thinks, why it is wrong, the right idea; counter is a concrete counterexample. */
+export interface Mis { id: string; text: string; whyWrong: string; fix: string; ref?: string; counter?: string }
+/** One step of an exam-style problem. num: the student types the value of expr (evaluated over the problem's vars and the earlier
+ *  steps' labels). pick: the student picks one of options; answerExpr evaluates to the 0-based index of the right one. */
+export type ProbStep =
+  | { kind: "num"; label: string; expr: string; unit?: string; tol?: number; why?: string; mis?: string }
+  | { kind: "pick"; label: string; options: string[]; answerExpr: string; why?: string; mis?: string };
+/** A multi-step exam problem (PROB/PSTEP/PICK/PVAR lines). k: the short it belongs to; variants: other bindings for a retry. */
+export interface Problem {
+  id: string; k: number; text: string; vars: Record<string, number>; steps: ProbStep[];
+  variants: Record<string, number>[]; ref?: string;
+}
+/** The "쉽게 풀어보기" sheet (EXPLAIN lines). whatIf is STRETCH. */
+export interface Explain {
+  core: string; legend: { sym: string; name: string; unit?: string }[]; derive: string[];
+  table?: { head: string[]; rows: string[][] }; example?: string; why: string[]; traps: string[];
+  whatIf?: { sym: string; expr: string; range: [number, number] }[];
+}
+/** The opener (v2): start the short from source page p, zooming to the crop of item, landing on object to. */
+export interface Open { p: number; item?: string; to?: string; box?: number[] }
+/** Short aliases used by the spec's work packages. */
+export type Prob = Problem;
+export type PStep = ProbStep;
 /** hook: the 3 or 4 chunks of type that open the film; card: the end card (big title, highlighted part, rest); time: the stage labels of a picture
- *  that runs left to right over a time axis; vname: the name of its vertical axis. All four are optional. */
-export interface Script { title?: string; skin?: string; speed?: number; plan?: Plan; beats: Beat[]; quiz?: Quiz[]; takeaway?: string; hook?: string[]; card?: string[]; time?: string[]; vname?: string }
+ *  that runs left to right over a time axis; vname: the name of its vertical axis. All four are optional.
+ *  v2 (FILM_V2) adds the study section written after "=== STUDY": explain, probs, mis (the misconceptions its quizzes point at), and open. */
+export interface Script {
+  title?: string; skin?: string; speed?: number; plan?: Plan; beats: Beat[]; quiz?: Quiz[]; takeaway?: string; hook?: string[]; card?: string[]; time?: string[]; vname?: string;
+  explain?: Explain; probs?: Problem[]; mis?: Mis[]; open?: Open;
+}
 
 export interface MObj { id: string; type: string; tAdd: number; tDel: number; keys: { t: number; p: Props }[]; pulses: number[]; order: number; beat: number; auto?: boolean }
 export interface Send { from: string; to: string; icon?: string; str?: string; color?: string; t0: number; dur: number; i: number }
@@ -51,15 +100,18 @@ export interface Model {
   /** the title as kinetic type before scene 1 (len 0: none), and the end card after the last scene, on the script's clock */
   hook: { t0: number; len: number; chunks: string[] };
   end: { t0: number; len: number };
+  /** v2: the opener from the source page, after the hook (zoom: page → crop → seat of the first object; split: crop card over the redraw;
+   *  card: a short "이 쪽" card when the landing object is not in scene 1). Absent when there is no opener. */
+  open?: { t0: number; len: number; kind: "zoom" | "split" | "card"; p: number; item?: string; to?: string; box?: number[] };
 }
 export interface Issue { level: "error" | "warn"; beat: number; code: string; msg: string }
 
-export const TYPES = ["node", "box", "text", "num", "bar", "icon", "arrow", "line", "brace", "calc", "note", "plot", "dot", "table", "sign", "scale", "dots", "axis"];
+export const TYPES = ["node", "box", "text", "num", "bar", "icon", "arrow", "line", "brace", "calc", "note", "plot", "dot", "table", "sign", "scale", "dots", "axis", "eq", "page"];
 // The time axis ("axis", added by the parser for a TIME line) is the floor of the picture, not a thing in it: it is in none of the sets below,
 // so it never counts as a thing on screen, never overlaps anything and is never seated. Only the camera's whole-picture box, the calculation
 // line and the tags look at it, through axisBox().
-const SOLID = new Set(["node", "box", "text", "num", "icon", "bar", "calc", "plot", "table", "scale", "dots"]);
-const PLACED = new Set(["node", "box", "text", "num", "bar", "icon", "plot", "table", "scale", "dots"]);
+const SOLID = new Set(["node", "box", "text", "num", "icon", "bar", "calc", "plot", "table", "scale", "dots", "eq", "page"]);
+const PLACED = new Set(["node", "box", "text", "num", "bar", "icon", "plot", "table", "scale", "dots", "eq", "page"]);
 const NUMK = ["x", "y", "w", "h", "r", "size", "value", "x2", "y2", "opacity", "frac", "px", "py", "show", "scale", "tilt", "hi", "hi2"];
 /** the size of a grid of dots */
 export function dotsDims(p: Props) {
@@ -72,7 +124,35 @@ export function hangOf(type: string, p: Props): number | null {
   if (type === "table") return tableDims(p).h / 2;
   if (type === "scale") return 110;
   if (type === "dots") return dotsDims(p).h / 2;
+  if (type === "page") return pageDims(p).h / 2;
   return null;
+}
+/** The size of a source page on the stage: landscape A4 by default, or the shape of its crop. */
+export function pageDims(p: Props): { w: number; h: number } {
+  const w = Number(p.w) || 900, bx = Array.isArray(p.box) && p.box.length === 4 ? p.box.map(Number) : null, aspect = Number(p.aspect) || 1.414;
+  const a = p.crop && bx && bx[2] > bx[0] && bx[3] > bx[1] ? ((bx[2] - bx[0]) * aspect) / (bx[3] - bx[1]) : aspect;
+  return { w, h: Math.min(1000, w / Math.max(0.3, a)) };
+}
+
+// ---------- the formula object (eq) ----------
+/** The colours a formula's symbols wear: the series' fixed symbol colours. */
+export const EQ_COLORS: Record<string, string> = dict({ Q: "#7B4FD6", S: "#F08A24", H: "#2F6FDB" });
+/** What an eq shows now: the formula, the formula with numbers in (sub=), or a step (step=, with res= its rounded result). */
+export function eqView(p: Props): { src: string; opts: EqOpts } {
+  const f = String(p.str ?? ""), vals: Record<string, string> = dict();
+  String(p.sub ?? "").split(/[,;]\s*/).forEach((b) => { const k = b.indexOf("="); if (k > 0) vals[b.slice(0, k).trim().replace(/_\{([^}]*)\}/, "_$1")] = b.slice(k + 1).trim(); });
+  let src = f;
+  if (p.step != null && p.step !== "") { const sd = eqSides(f), lhs = (/^(.*?)(=|≈)/.exec(f) || [])[1]; src = `${lhs != null ? lhs.trim() : sd.lhs} = ${p.step}`; }
+  if (p.res != null && p.res !== "") src += ` ≈ ${p.res}`;
+  const hi = typeof p.hi === "string" && p.hi.trim() ? p.hi.split(/[,;\s]+/).filter(Boolean) : undefined;
+  return { src, opts: { size: Number(p.size) || 72, colors: EQ_COLORS, vals: Object.keys(vals).length ? vals : undefined, hi } };
+}
+/** The laid-out formula at the size it is drawn: a formula wider than the stage is drawn smaller. */
+export function eqLaid(p: Props, ink?: string) {
+  const v = eqView(p), o = ink ? Object.assign({}, v.opts, { ink }) : v.opts, L = layoutEq(v.src, o);
+  if (L.w <= 960) return { L, size: o.size as number };
+  const size = Math.max(36, ((o.size as number) * 960) / L.w);
+  return { L: layoutEq(v.src, Object.assign({}, o, { size })), size };
 }
 
 // ---------- numbers and text ----------
@@ -82,6 +162,7 @@ export function fmtV(v: number, dec?: number): string {
   if (dec != null) s = v.toFixed(dec);
   else if (Math.abs(v - Math.round(v)) < 1e-9) s = String(Math.round(v));
   else s = String(+v.toFixed(4));
+  if (/^-[0.]+$/.test(s)) s = s.slice(1); // −0 and −0.0 (a line sampled a hair below zero) read 0
   const [a, b] = s.split(".");
   return a.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (b ? "." + b : "");
 }
@@ -175,6 +256,8 @@ export function animLen(a: Action): number {
     if (a.type === "calc") return 0.5 + 0.32 * (Array.isArray(a.terms) ? a.terms.length : 3);
     if (a.type === "plot") return 0.9 + 0.3 * (Array.isArray(a.lines) ? a.lines.length : 0);
     if (a.type === "table") return 0.5 + 0.16 * (Array.isArray(a.rows) ? a.rows.length : 0);
+    if (a.type === "dot" && Number(a.trace) > 0) return Number(a.trace);
+    if (a.type === "eq" || a.type === "page") return 0.6;
     return 0.5;
   }
   return op === "set" ? TWEEN : 0.3;
@@ -276,13 +359,25 @@ export function hookChunks(title: string): string[] {
 }
 
 // ---------- timeline ----------
-export function prep(script: Script, opt: { speed?: number; hook?: boolean } = {}): Model {
+/** The opener's length on the script's clock (design-final §1.5): 0.4 s full page, 0.8 s zoom to the crop, 0.6 s into the first seat. */
+export const OPEN_LEN = 1.8, OPEN_CARD = 1.2;
+export function prep(script: Script, opt: { speed?: number; hook?: boolean; opener?: boolean | { variant?: number } } = {}): Model {
   const speed = clamp(Number(opt.speed ?? script.speed ?? 1.1) || 1.1, 0.5, 2);
   const m: Model = { script, speed, beats: [], objs: new Map(), list: [], cams: [{ t: 0, c: { x: 540, y: 960, zoom: 1 } }], says: [], cues: [], sends: [], focus: [], asks: [], DUR: 0, dur: 0, warn: [], seated: [], hook: { t0: 0, len: 0, chunks: [] }, end: { t0: 0, len: CARD } };
   // the hook comes first and everything else simply starts later, so no scene needs to know about it
   const given = (script as Props).hook, chunks = opt.hook === false ? [] : Array.isArray(given) && given.length >= 3 && given.length <= 4 && given.every((x: unknown) => typeof x === "string" && x.trim()) ? given.map((x: string) => x.trim()) : hookChunks(String(script.title || ""));
   if (chunks.length) { m.hook = { t0: 0, len: HOOK, chunks }; chunks.forEach((_, k) => m.cues.push({ k: "pop", t: 0.5 * HOOK_SLOW * k, step: [0, 2, 4, 7][k % 4], v: 0.08 })); }
   let t = (m.hook.len ? 0.05 : LEAD) + m.hook.len; // after a hook scene 1 starts at once: the dot that survives the title is already on its way
+  // v2: the opener from the source page goes after the hook in the same way. It runs only when the caller has the page image.
+  const op = script.open;
+  if (op && opt.opener && Number(op.p) > 0) {
+    const first = Array.isArray(script.beats) && script.beats[0] ? script.beats[0].do || [] : [];
+    const lands = !op.to || first.some((a) => a && String(a.id) === String(op.to) && !!a.type && (a.op || "add") === "add");
+    const v = typeof opt.opener === "object" ? Number(opt.opener.variant) || 0 : 0, kind = !lands ? "card" : v % 2 === 1 ? "split" : "zoom";
+    m.open = { t0: t, len: kind === "card" ? OPEN_CARD : OPEN_LEN, kind, p: Number(op.p), item: op.item, to: lands ? op.to : undefined, box: Array.isArray(op.box) ? op.box : undefined };
+    m.cues.push({ k: "whoosh", t0: t + 0.4, t1: t + 1.2, v: 0.06 });
+    t += m.open.len;
+  }
   (Array.isArray(script.beats) ? script.beats : []).forEach((b, i) => {
     if (!b || typeof b !== "object") return;
     const { dur, ats } = beatTiming(b, i), t0 = t;
@@ -315,6 +410,7 @@ export function prep(script: Script, opt: { speed?: number; hook?: boolean } = {
         const old = m.objs.get(id);
         if (old && old.tDel > at) old.tDel = at; // the same id again: the old one leaves
         const p0: Props = Object.assign({}, a);
+        if (a.type === "dot" && Number(a.trace) > 0) p0._t0 = at; // a tracing dot runs along its line from the moment it appears
         if (a.type === "calc") {
           if (typeof p0.x !== "number") p0.x = 540;
           if (typeof p0.y !== "number") { p0.y = 1700; p0._autoY = true; }
@@ -473,10 +569,10 @@ export function prep(script: Script, opt: { speed?: number; hook?: boolean } = {
   // A picture that has outgrown one frame is followed: the frame holds what the coming scenes are about and as much of the rest as fits.
   {
     type Cam = { x: number; y: number; zoom: number };
-    const B = m.beats, top = FRAME.y0, bot = FRAME.y1;
+    const B = m.beats, top = FRAME.y0, bot = FRAME.y1, rail = isV2(script); // only a v2 short has the right rail (원문 · 쉽게)
     const wipe = B.map(({ b }, k) => k > 0 && (b.do || []).some((x) => x && x.op === "clear"));
     const all = B.map((bm) => sceneBox(m, bm.i)), core = B.map((bm, k) => aboutBox(m, bm.i, refs[k], bm.b));
-    const sees = (c: Cam, r: Rect | null, hi = bot) => !r || (960 + (r.y0 - c.y) * c.zoom >= top - 4 && 960 + (r.y1 - c.y) * c.zoom <= hi + 4 && (r.x0 - c.x) * c.zoom >= -524 && (r.x1 - c.x) * c.zoom <= 524);
+    const sees = (c: Cam, r: Rect | null, hi = bot) => !r || (960 + (r.y0 - c.y) * c.zoom >= top - 4 && 960 + (r.y1 - c.y) * c.zoom <= hi + 4 && (r.x0 - c.x) * c.zoom >= -524 && (r.x1 - c.x) * c.zoom <= (rail && hi === bot ? RAIL_X - 540 + 4 : 524));
     const camOf = (f: Fit): Cam => ({ x: f.x, y: f.y, zoom: f.zoom });
     const same = (p: Cam, q: Cam) => Math.abs(p.x - q.x) < 1 && Math.abs(p.y - q.y) < 1 && Math.abs(p.zoom - q.zoom) < 0.005;
     /** a box grown with the nearest other things on screen in scene k, for as long as it still fits one frame */
@@ -499,14 +595,14 @@ export function prep(script: Script, opt: { speed?: number; hook?: boolean } = {
       if (!here || roomy(here, false, ZMIN)) { // the whole picture, of as many coming scenes as one frame holds
         let u: Rect | null = null;
         for (let j = k; j < B.length && !(j > k && wipe[j]); j++) { const v = join(u, all[j]); if (v && !roomy(v, false, ZMIN)) break; u = v; }
-        return u ? camOf(fitBox(u, false, 1.25, ZMIN)) : null;
+        return u ? camOf(fitBox(u, false, 1.25, ZMIN, rail)) : null;
       }
       let c: Rect | null = null; // too big for one frame: follow what the coming scenes are about
       for (let j = k; j < B.length && !(j > k && wipe[j]); j++) { const v = join(c, core[j]); if (v && c && !roomy(v, false, ZMIN)) break; c = v; }
       if (!c) { for (let j = k - 1; j >= 0 && !c; j--) { c = core[j]; if (wipe[j]) break; } }
       if (!c) c = here;
       const z = clamp(needOf(c, false) - 1e-6, ZLOW, ZMIN); // a scene that only points at far ends of the picture is seen whole, even if that costs some size
-      return camOf(fitBox(grow(Object.assign({}, c, { wide: false }), k, false, z), false, 1, z));
+      return camOf(fitBox(grow(Object.assign({}, c, { wide: false }), k, false, z), false, 1, z, rail));
     };
     let cur: Cam = { x: 540, y: 960, zoom: 1 }, held: Cam | null = null, first = true; // held: the frame in force outside questions
     B.forEach(({ b, t0 }, k) => {
@@ -562,10 +658,17 @@ const join = (a: Rect | null, b: Rect | null): Rect | null => (!a ? b : !b ? a :
 const needOf = (r: { x0: number; y0: number; x1: number; y1: number }, ask: boolean) => Math.min(((ask ? ASK_Y - 70 : FRAME.y1) - FRAME.y0) / (r.y1 - r.y0 + 30), 1010 / (r.x1 - r.x0 + 30));
 const roomy = (r: Rect, ask: boolean, zmin: number) => needOf(r, ask) >= zmin - 1e-6;
 /** The camera that puts a box in the middle of the free part of the stage. A question may shrink the picture further: the buttons need the room. */
-function fitBox(bx: { x0: number; y0: number; x1: number; y1: number; wide: boolean }, ask: boolean, zmax = 1.16, lo = ask ? 0.5 : ZMIN): Fit {
+function fitBox(bx: { x0: number; y0: number; x1: number; y1: number; wide: boolean }, ask: boolean, zmax = 1.16, lo = ask ? 0.5 : ZMIN, rail = false): Fit {
   const top = FRAME.y0, bot = ask ? ASK_Y - 70 : FRAME.y1, need = needOf(bx, ask);
-  const zoom = clamp(need, lo, bx.wide ? 1 : zmax), cx = bx.wide ? 540 : (bx.x0 + bx.x1) / 2;
-  return { x: 540 + (cx - 540) * clamp((zoom - 1) / 0.1), y: (bx.y0 + bx.y1) / 2 - ((top + bot) / 2 - 960) / zoom, zoom, x0: bx.x0, y0: bx.y0, x1: bx.x1, y1: bx.y1, fits: need >= lo - 1e-6 };
+  let zoom = clamp(need, lo, bx.wide ? 1 : zmax), x = 540 + ((bx.wide ? 540 : (bx.x0 + bx.x1) / 2) - 540) * clamp((zoom - 1) / 0.1);
+  // v2 outside a question: the player's right rail (원문 · 쉽게) stands over screen x RAIL_X..1053, so the picture's right edge stays left of it.
+  // First the camera slides the picture left (as far as the left margin allows), then it zooms out, never under lo.
+  if (rail && !ask && 540 + (bx.x1 - x) * zoom > RAIL_X) {
+    const room = 540 + (bx.x0 - x) * zoom - ZONE.x0, over = 540 + (bx.x1 - x) * zoom - RAIL_X;
+    x += Math.max(0, Math.min(over, room)) / zoom;
+    if (540 + (bx.x1 - x) * zoom > RAIL_X + 0.5) { zoom = Math.max(lo, Math.min(zoom, (RAIL_X - ZONE.x0) / (bx.x1 - bx.x0 || 1))); x = bx.x1 - (RAIL_X - 540) / zoom; }
+  }
+  return { x, y: (bx.y0 + bx.y1) / 2 - ((top + bot) / 2 - 960) / zoom, zoom, x0: bx.x0, y0: bx.y0, x1: bx.x1, y1: bx.y1, fits: need >= lo - 1e-6 };
 }
 /** The box around what scene i is about: the things it adds, changes, points at or computes with. */
 function coreBox(m: Model, i: number, ids: Set<string>): Rect | null {
@@ -614,6 +717,8 @@ export function stateOf(o: MObj, t: number): Props {
     if (u >= 1) { p = k.p; continue; }
     const q: Props = Object.assign({}, k.p);
     for (const n of NUMK) if (typeof from[n] === "number" && typeof k.p[n] === "number") q[n] = lerp(from[n], k.p[n], u);
+    // a plot that zooms (set p xr=… yr=…) glides to its new ranges
+    for (const n of ["xr", "yr"]) { const a = from[n], b = k.p[n]; if (Array.isArray(a) && Array.isArray(b) && a.length === 2 && b.length === 2 && (a[0] !== b[0] || a[1] !== b[1])) q[n] = [lerp(a[0], b[0], u), lerp(a[1], b[1], u)]; }
     q._prev = from; q._u = u;
     p = q;
   }
@@ -638,11 +743,23 @@ export const plotMap = (p: Props) => {
   let w = p.w || 800, x0 = (p.x || 540) - w / 2;
   const h = p.h || 560, y1 = (p.y || 1100) + h / 2;
   // the numbers of the vertical axis stand left of it ("20,000" is 120 wide): the plot gives up that much of its width so they stay on screen
-  const lab = Math.min(150, Math.max(0, ...(Array.isArray(p.yt) ? p.yt : []).map((v: unknown) => approxW(fmtV(Number(v)), 36)))), need = ZONE.x0 + lab + 20;
+  const lab = p.textbook ? plotLeft(p) - 20 : Math.min(150, Math.max(0, ...(Array.isArray(p.yt) ? p.yt : []).map((v: unknown) => approxW(fmtV(Number(v)), 36)))), need = ZONE.x0 + lab + 20; // a textbook plot also writes its lowest point's value there
   if (lab > 0 && x0 < need && w - (need - x0) > 300) { w -= need - x0; x0 = need; }
+  if (p.textbook && x0 + w + 20 > RAIL_X) w = Math.max(300, RAIL_X - 20 - x0); // the card ends at x0 + w + 20
   const xr = Array.isArray(p.xr) && p.xr.length === 2 ? p.xr : [0, 1], yr = Array.isArray(p.yr) && p.yr.length === 2 ? p.yr : [0, 1];
+  // a flat line far above the data (pflat … ybreak) sits in a band at the top, over a ≈ break of the vertical axis: the data takes the rest
+  if (Array.isArray(p.lines) && p.lines.some((l: Props) => l && l.ybreak)) {
+    const hd = h * 0.84;
+    return { x0, y1, w, h, xr, yr, hd, yBreak: y1 - h * 0.95, sx: (v: number) => x0 + ((v - xr[0]) / (xr[1] - xr[0] || 1)) * w, sy: (v: number) => y1 - ((v - yr[0]) / (yr[1] - yr[0] || 1)) * hd };
+  }
   return { x0, y1, w, h, xr, yr, sx: (v: number) => x0 + ((v - xr[0]) / (xr[1] - xr[0] || 1)) * w, sy: (v: number) => y1 - ((v - yr[0]) / (yr[1] - yr[0] || 1)) * h };
 };
+/** How far a textbook plot reaches left of its vertical axis: the widest number written there (ticks and the lowest point's value). */
+export function plotLeft(p: Props): number {
+  const ys: number[] = (Array.isArray(p.yt) ? p.yt : []).map(Number);
+  (Array.isArray(p.marks) ? p.marks : []).forEach((k: Props) => { if (k && k.min && typeof k.y === "number") ys.push(Math.abs(k.y) >= 100 ? Math.round(k.y) : +k.y.toFixed(2)); });
+  return Math.max(70, ...ys.map((v) => approxW(fmtV(v), 34) + 36));
+}
 /** y of a plot line at data x (straight segments between its points) */
 export function lineY(pts: number[][], x: number): number {
   if (!Array.isArray(pts) || !pts.length) return 0;
@@ -660,8 +777,9 @@ export function tableDims(p: Props) {
 export function dotPos(m: Model, p: Props, t: number): [number, number] | null {
   const po = m.objs.get(String(p.plot));
   if (!po) return null;
-  const pp = stateOf(po, t), map = plotMap(pp), px = Number(p.px) || 0;
-  let py = Number(p.py) || 0;
+  const pp = stateOf(po, t), map = plotMap(pp);
+  let px = Number(p.px) || 0, py = Number(p.py) || 0;
+  if (Number(p.trace) > 0 && typeof p._t0 === "number" && typeof p.px2 === "number") px = lerp(px, p.px2, E.inOut(clamp((t - p._t0) / Number(p.trace)))); // ptrace
   if (p.line != null) { const ln = (Array.isArray(pp.lines) ? pp.lines : []).find((l: Props) => String(l.id) === String(p.line)); if (ln) py = lineY(ln.pts, px); }
   return [map.sx(px), map.sy(py)];
 }
@@ -760,7 +878,7 @@ export function boxOf(m: Model, o: MObj, p: Props, t: number): Box | null {
     case "icon": { const s = p.size || 160, capW = p.cap ? Math.min(340, approxW(p.cap, 42)) / 2 : 0, hw = Math.max(s / 2, capW); return { x0: x - hw, y0: y - s / 2, x1: x + hw, y1: y + s / 2 + (p.cap ? 62 : 0) }; }
     case "bar": { const w = p.w || 120, h = Math.abs(barSlot(o, p)); return { x0: x - w / 2, y0: y - h - (p.value != null ? 95 : 0), x1: x + w / 2, y1: y + (p.str ? 82 : 44) }; } // a pillar: its number's pill rides 95 px over the top, its floor and name reach 82 px under the seat
     case "calc": { const s = calcSize(p), ts = normTerms(p), w = ts.reduce((a, q) => a + approxW(q.text, s), 0) + Math.max(0, ts.length - 1) * s * 0.34; return { x0: x - w / 2, y0: y - s * 0.7, x1: x + w / 2, y1: y + s * 0.7 }; }
-    case "plot": { const map = plotMap(p); return { x0: map.x0 - 70, y0: map.y1 - map.h - 50, x1: map.x0 + map.w + 20, y1: map.y1 + 70 }; }
+    case "plot": { const map = plotMap(p), left = p.textbook ? plotLeft(p) : 70; return { x0: map.x0 - left, y0: map.y1 - map.h - 50, x1: map.x0 + map.w + 20, y1: map.y1 + 70 }; }
     case "table": { const d = tableDims(p); return { x0: d.x0, y0: d.y0, x1: d.x0 + d.w, y1: d.y0 + d.h }; }
     case "dot": { const c = dotPos(m, p, t); return c ? { x0: c[0] - 20, y0: c[1] - 20, x1: c[0] + 20, y1: c[1] + 20 } : null; }
     case "scale": { const hw = (p.w || 700) / 2; return { x0: x - hw - 150, y0: y - 110, x1: x + hw + 150, y1: y + 270 }; }
@@ -771,6 +889,8 @@ export function boxOf(m: Model, o: MObj, p: Props, t: number): Box | null {
       const s = p.size || 96, w = Math.max(s * 0.6, approxW(p.str || "=", s));
       return { x0: sx - w / 2, y0: sy - s * 0.5, x1: sx + w / 2, y1: sy + s * 0.5 };
     }
+    case "eq": { const { L } = eqLaid(p), hh = L.asc + L.desc; return { x0: x - L.w / 2, y0: y - hh / 2, x1: x + L.w / 2, y1: y + hh / 2 + (p.why ? 70 : 0) }; }
+    case "page": { const d = pageDims(p); return { x0: x - d.w / 2, y0: y - d.h / 2, x1: x + d.w / 2, y1: y + d.h / 2 }; }
     case "axis": return null; // the floor of the picture: nothing collides with it, and it is never cut at the edges of the frame (see axisBox)
     default: return null;
   }
@@ -830,7 +950,9 @@ function nameOf(m: Model, o: MObj, p: Props): string {
     case "brace": return `구간 표시(${p.from != null ? ref(p.from) : "한 점"} ~ ${p.to != null ? ref(p.to) : "한 점"}) ${q(p.str)}`;
     case "calc": return `계산식 ${q(normTerms(p).map((x) => x.text).join(" "))}`;
     case "note": return `${ref(p.to)}에 붙은 쪽지 ${q(p.str)}`;
-    case "plot": return `그래프(가로축 ${q(p.xl || "")}, 세로축 ${q(p.yl || "")}, 선: ${(Array.isArray(p.lines) ? p.lines : []).map((l: Props) => (l.str || l.id) + " " + JSON.stringify(l.pts)).join("; ") || "없음"}${Array.isArray(p.marks) && p.marks.length ? `, 표시선: ${p.marks.map((k: Props) => (k.str || "") + (k.x != null ? ` x=${k.x}` : ` y=${k.y}`)).join("; ")}` : ""})`;
+    case "plot": return `그래프(가로축 ${q(p.xl || "")}, 세로축 ${q(p.yl || "")}, 선: ${(Array.isArray(p.lines) ? p.lines : []).map((l: Props) => (l.str || l.id) + " " + linePts(l)).join("; ") || "없음"}${Array.isArray(p.marks) && p.marks.length ? `, 표시선: ${p.marks.map((k: Props) => (k.str || "") + (k.min ? ` 최저점 (${fmtV(+Number(k.x).toPrecision(5))}, ${fmtV(+Number(k.y).toPrecision(6))})` : k.x != null ? ` x=${k.x}` : ` y=${k.y}`)).join("; ")}` : ""}${p.note ? `, 표시 ${q(p.note)}` : ""})`;
+    case "eq": { const v = eqView(p); return `수식 ${q(v.src)}${v.opts.hi ? ` (${v.opts.hi.join(", ")} 강조)` : ""}${p.why ? ` 아래 설명 ${q(p.why)}` : ""}`; }
+    case "page": return `원문 p.${p.p ?? "?"}${p.crop ? " (잘라낸 부분)" : ""}`;
     case "dot": return `그래프 위의 점(가로 ${fmtV(Number(p.px) || 0)})${p.str ? ` ${q(p.str)}` : ""}`;
     case "table": return `표(머리: ${(p.cols || []).join(" | ")}; 행: ${(p.rows || []).slice(0, p.show == null ? undefined : Math.round(p.show)).map((r: unknown[]) => r.join(" | ")).join(" / ")})`;
     case "sign": return `큰 기호 ${q(p.str)}${Array.isArray(p.between) ? ` (${ref(p.between[0])} 과 ${ref(p.between[1])} 사이)` : ""}`;
@@ -853,7 +975,16 @@ function shortName(m: Model, o: MObj, t?: number): string {
   if (o.type === "plot") return `그래프 ${q([p.yl, p.xl].filter(Boolean).join(" / ") || o.id)}`;
   if (o.type === "table") return `표 ${q((p.rows || []).map((r: unknown[]) => r[0]).join(", ") || o.id)}`;
   if (o.type === "dot") return "그래프 위의 점";
+  if (o.type === "eq") return `수식 ${q(eqView(p).src)}`;
+  if (o.type === "page") return `원문 p.${p.p ?? "?"}`;
   return `${kind[o.type] || o.type} ${q(val)}`;
+}
+/** A line's points for the reviewer: a line the code sampled (120 points) is cut to 8 and keeps its function. */
+function linePts(l: Props): string {
+  const pts: number[][] = Array.isArray(l.pts) ? l.pts : [];
+  if (pts.length <= 8) return JSON.stringify(l.pts);
+  const pick = Array.from({ length: 8 }, (_, k) => pts[Math.round((k * (pts.length - 1)) / 7)].map((v) => +Number(v).toPrecision(4)));
+  return (l.fx ? `y=${l.fx} ` : "") + JSON.stringify(pick);
 }
 /** the last properties set at or before t, without the glide */
 function stateOfEnd(o: MObj, t: number): Props { let p = o.keys[0].p; for (const k of o.keys) if (k.t <= t) p = k.p; return p; }
@@ -935,7 +1066,7 @@ function textsOf(type: string, p: Props, prev?: Props): unknown[] {
   return out;
 }
 /** Problems a script must not ship with. Errors go back to the writer; warnings are advice. */
-export function lint(script: Script, opt: { speed?: number } = {}): Issue[] {
+export function lint(script: Script, opt: { speed?: number; v2?: V2Ctx } = {}): Issue[] {
   const out: Issue[] = [], err = (beat: number, code: string, msg: string) => out.push({ level: "error", beat, code, msg }), warn = (beat: number, code: string, msg: string) => out.push({ level: "warn", beat, code, msg });
   if (!script || !Array.isArray(script.beats) || !script.beats.length) { err(0, "empty", "The script has no scenes."); return out; }
   const COVER = err; // the engine has already taken the least bad place, so only the script can make room: the one repair says it another way
@@ -969,13 +1100,26 @@ export function lint(script: Script, opt: { speed?: number } = {}): Issue[] {
   m.list.forEach((o) => { if (o.type === "axis") [o.keys[0].p.vname].concat(o.keys[0].p.labels || []).forEach((s) => numsIn(s).forEach((v) => given.add(v))); }); // the stage labels are on screen from the start ("3년 뒤")
   const ok = (v: number) => TRIVIAL.has(v) || near(given, v) || near(seen, v);
   const seenIds = new Set<string>(), computed = new Set<number>();
+  // v2: a number typed in a set-up scene (a table cell, a label) that a later scene computes was shown before its origin
+  const v2 = isV2(script) || !!opt.v2, explicit = new Set<number>(), early: { v: number; n: number; s: string }[] = [], flagged = new Set<number>();
+  (plan.given || []).forEach((g) => numsIn(g && g.v).forEach((v) => explicit.add(v)));
+  const earlyHit = (v: number, n: number) => {
+    if (!v2 || !isFinite(v) || near(computed, v) || near(computed, Math.round(v))) return; // computed before: only the first computation counts
+    const e = early.find((x) => x.n < n && !flagged.has(x.v) && Math.abs(x.v - v) <= Math.max(0.6 * Math.pow(10, -decOf(x.v)), Math.abs(v) * 1e-9));
+    if (!e) return;
+    flagged.add(e.v);
+    err(e.n, "early", `${fmtV(e.v)} (in "${e.s}") appears in scene ${e.n}, but scene ${n} computes it. Show a computed number only when it is computed: leave the cell or label empty ("?") and fill it with set in scene ${n}.`);
+  };
   const everIds = new Set<string>(); m.beats.forEach(({ b }) => (b.do || []).forEach((a) => { if (a.id != null && (a.type || (a.op || "add") === "add")) everIds.add(String(a.id)); }));
   let calcSeen = false;
   m.beats.forEach(({ b, i, t0, dur }) => {
     const n = i + 1, acts = (b.do || []).filter((a) => a && typeof a === "object");
     if (!b.say && !b.ask) warn(n, "say", "This scene has no sentence.");
     const chars = sayChars(b.say || b.ask?.q);
-    if (chars > 30) err(n, "say", `The sentence has ${chars} characters without spaces; 24 at most so it can be read at a glance.`);
+    // v2: a scene that works on a formula may use a caption of two lines
+    const eqScene = (b.do || []).some((a) => a && (a.type === "eq" || ((a.op || "add") === "set" && m.objs.get(String(a.id))?.type === "eq")));
+    if (eqScene) { if (chars > 50) err(n, "say", `The sentence has ${chars} characters without spaces; a formula scene may use two lines, 44 at most.`); else if (chars > 44) warn(n, "say", `The sentence has ${chars} characters without spaces; aim for 40 in a formula scene.`); }
+    else if (chars > 30) err(n, "say", `The sentence has ${chars} characters without spaces; 24 at most so it can be read at a glance.`);
     else if (chars > 24) warn(n, "say", `The sentence has ${chars} characters without spaces; aim for 20.`);
     const pic = acts.length > 0 || !!b.ask || !!b.cam || (Array.isArray(b.focus) && b.focus.length > 0);
     if (!pic) err(n, "still", "Nothing changes in the picture in this scene. Every scene must show its idea, not only say it.");
@@ -1024,7 +1168,7 @@ export function lint(script: Script, opt: { speed?: number } = {}): Issue[] {
       });
       const c = checkCalc(terms);
       if (c && !c.ok) err(n, "math", `calc "${a.id}" is wrong: the left side is ${fmtV(c.lhs)}, but the result shown is ${fmtV(c.rhs)}.`);
-      if (eq >= 0) terms.slice(eq + 1).forEach((x) => { if (x.kind === "num") { seen.add(Math.abs(x.v as number)); computed.add(Math.abs(x.v as number)); if (/%\s*$/.test(x.text)) seen.add(Math.abs(x.v as number) / 100); } });
+      if (eq >= 0) terms.slice(eq + 1).forEach((x) => { if (x.kind === "num") { seen.add(Math.abs(x.v as number)); computed.add(Math.abs(x.v as number)); earlyHit(Math.abs(x.v as number), n); if (/%\s*$/.test(x.text)) seen.add(Math.abs(x.v as number) / 100); } });
       const operands = terms.filter((x, k) => x.kind === "num" && (eq < 0 || k < eq)).length;
       if (operands > 3 || calcSize(a) < 44) err(n, "fit", `calc "${a.id}" is too long to read on a phone (${operands} numbers before "="; 3 at most). Split it into two calculations in two scenes.`);
       terms.forEach((x) => { if (x.from) { const src = m.objs.get(x.from); if (src && !(src.tAdd <= t0 + dur && src.tDel > t0 + 0.2)) warn(n, "from", `calc "${a.id}": term ${x.text} comes from "${x.from}", which is no longer on screen. Keep that result in a node or box.`); } });
@@ -1037,8 +1181,20 @@ export function lint(script: Script, opt: { speed?: number } = {}): Issue[] {
       for (let k = 1; k < o.keys.length; k++) if (o.keys[k].t >= t0 - 1e-6 && o.keys[k].t < t0 + dur) texts.push(...textsOf(o.type, o.keys[k].p, o.keys[k - 1].p));
     });
     m.sends.filter((x) => x.i === i).forEach((x) => texts.push(x.str));
+    // v2: values the engine computes on screen are origins too: a pmin's lowest point, a dot riding a plot line, an eq step and its res
+    const shown = (v: number) => { if (!isFinite(v)) return; earlyHit(Math.abs(v), n); for (const w of [v, +v.toPrecision(6), Math.round(v), Math.round(v * 100) / 100]) { seen.add(Math.abs(w)); computed.add(Math.abs(w)); } };
+    m.list.forEach((o) => o.keys.forEach((k, j) => {
+      if (!(k.t >= t0 - 1e-6 && k.t < t0 + dur) && !(j === 0 && o.beat === i)) return;
+      const p = k.p;
+      if (o.type === "plot") (p.marks || []).forEach((mk: Props) => { if (mk && mk.min) { shown(Number(mk.x)); shown(Number(mk.y)); } });
+      else if (o.type === "dot" && p.plot != null && p.line != null) {
+        const po = m.objs.get(String(p.plot)), pp = po ? stateOf(po, t0 + dur - 0.02) : null;
+        const ln = pp && Array.isArray(pp.lines) ? pp.lines.find((l: Props) => String(l.id) === String(p.line)) : null;
+        shown(Number(p.px)); if (ln) shown(lineY(ln.pts, Number(p.px)));
+      } else if (o.type === "eq") for (const key of ["res", "step"]) if (p[key] != null) numsIn(String(p[key])).forEach(shown);
+    }));
     const bad = new Map<number, string>();
-    if (!calcSeen) texts.forEach((s) => numsIn(s).forEach((v) => given.add(v))); // the set-up scenes introduce what is given
+    if (!calcSeen) texts.forEach((s, ti) => numsIn(s).forEach((v) => { given.add(v); if (v2 && ti >= 2 && !TRIVIAL.has(v) && v >= 10 && !explicit.has(v) && !near(computed, v) && !early.some((x) => x.v === v)) early.push({ v, n, s: String(s).replace(/\*/g, "").slice(0, 24) }); })); // the set-up scenes introduce what is given
     // a run of whole numbers counted out in one scene (1, 2, 3, 4 on four things) numbers the things; it is not a quantity either
     const here = new Set<number>();
     texts.forEach((s) => quantitiesIn(s).forEach((v) => here.add(v)));
@@ -1111,5 +1267,374 @@ export function lint(script: Script, opt: { speed?: number } = {}): Issue[] {
     const used = new Set(m.beats.map((x) => x.b.step).filter((x) => x != null));
     for (let s = 1; s <= steps; s++) if (!used.has(s)) warn(0, "plan", `Plan step ${s} has no scene (set "step" on the scene that shows it).`);
   }
+  // v2 (FILM_V2): plot kits, formulas, the opener and the study section. A script without any of them is checked exactly as before.
+  // a v2 brief (opt.v2) runs them too: a short whose study section is missing or cut off must not slip past as a v1 script
+  if (isV2(script) || opt.v2) out.push(...lintV2(script, m, opt.v2 || {}), ...lintStudy(script, opt.v2 || {}));
+  return out;
+}
+
+// ---------- v2 checks (design-final §1.3, §1.4, §1.5, §3.2) ----------
+/** What the brief and the series ledger tell the v2 checks: the short's kit (pic=) and figure page (fig=), the SYMBOL names, the FORMULA
+ *  right-hand sides by their symbol, symbols defined by others (H = h*C), and the misconception ids of the MIS bank. All optional. */
+export interface V2Ctx {
+  pic?: string; fig?: string; symbols?: string[]; formulas?: Record<string, string>; defs?: Record<string, string>; mis?: string[];
+  /** v2 brief: this short must have its "=== STUDY" section (set for every short written from a ledger) */
+  study?: boolean;
+  /** the FORMULA lines this short covers (lhs and the symbols of the expression): each needs EXPLAIN with a legend and a derivation, and a computed question */
+  teach?: { item: string; lhs: string; syms: string[] }[];
+  /** ERRATA on the pages this short covers: a quiz may not mark the slide's wrong reading as correct */
+  errata?: { slide: string; fix: string }[];
+  /** the ITEM lines this short covers (kind, vital, the material's text): definitions on screen, the material's hedges, terms the quizzes use */
+  items?: { id: string; kind: string; vital: boolean; text: string }[];
+  /** numbers the covered ledger lines and the BASE give (a pfn constant that is none of these and not in GIVEN is a fitted, invented one) */
+  nums?: number[];
+}
+export const PLOT_KITS = new Set(["saw", "curve", "step", "payoff"]);
+const GEN_LINES = new Set(["pfn", "psum", "psaw", "pstep"]);
+/** Does this script use anything of v2? Only then do the v2 checks run, so the built series keep their lint exactly. */
+export function isV2(script: Script): boolean {
+  if (!script) return false;
+  if (script.explain || script.probs || script.open || script.mis || (script.quiz || []).some((q) => q.kind != null || q.ref != null || q.mis != null)) return true;
+  return (script.beats || []).some((b) => !!b && (b.ref != null || (b.do || []).some((a) => !!a && (a.type === "eq" || a.type === "page" || a.textbook === true || a.flat === true || a.src != null || (Array.isArray(a.lines) && a.lines.some((l: Props) => l && l.gen))))));
+}
+const decOf = (s: unknown) => { const m = /\.(\d+)\s*$/.exec(String(s ?? "").replace(/[^\d.]+$/, "")); return m ? m[1].length : 0; };
+/** Two numbers agree "within the source's rounding": the one written with fewer decimals sets how close they must be. */
+const agrees = (shown: number, exact: number, text?: unknown) => Math.abs(shown - exact) <= Math.max(0.6 * Math.pow(10, -decOf(text ?? shown)), Math.abs(exact) * 1e-9);
+const beatAtT = (m: Model, t: number) => { let i = 0; m.beats.forEach((b) => { if (t >= b.t0 - 1e-6) i = b.i; }); return i + 1; };
+const isLiteral = (s: string) => /^\s*-?[\d,]*\.?\d+\s*$/.test(s);
+function lintV2(script: Script, m: Model, ctx: V2Ctx): Issue[] {
+  const out: Issue[] = [], err = (beat: number, code: string, msg: string) => out.push({ level: "error", beat, code, msg }), warn = (beat: number, code: string, msg: string) => out.push({ level: "warn", beat, code, msg });
+  const mins: { x: number; y: number; str: string; n: number }[] = [];
+  let genLines = 0;
+  // plots: what the code computed must be on the plot
+  m.list.filter((o) => o.type === "plot").forEach((o) => {
+    const p0 = o.keys[0].p, seenL = new Set<string>(), seenM = new Set<string>();
+    if (!p0.xl || !p0.yl) warn(o.beat + 1, "axes", `plot "${o.id}" needs both axis names (xl="…" yl="…").`);
+    o.keys.forEach((k) => {
+      const p = k.p, n = beatAtT(m, k.t), xr = Array.isArray(p.xr) ? p.xr : [0, 1], yr = Array.isArray(p.yr) ? p.yr : [0, 1];
+      const inX = (x: number) => x >= Math.min(xr[0], xr[1]) - 1e-9 && x <= Math.max(xr[0], xr[1]) + 1e-9, inY = (y: number) => y >= Math.min(yr[0], yr[1]) - 1e-9 && y <= Math.max(yr[0], yr[1]) + 1e-9;
+      (Array.isArray(p.lines) ? p.lines : []).forEach((L: Props) => {
+        if (!L || seenL.has(JSON.stringify([L.id, L.fx, L.src]))) return;
+        seenL.add(JSON.stringify([L.id, L.fx, L.src]));
+        if (GEN_LINES.has(String(L.gen))) genLines++;
+        if ((L.gen === "pfn" || L.gen === "psum") && typeof L.inside === "number" && L.inside < 0.6) err(n, "fit", `Line "${L.id}" of plot "${o.id}" (${L.fx}) is inside the axes for only ${Math.round(L.inside * 100)}% of its width: choose xr/yr so that at least 60% of the curve shows (or give it range=).`);
+      });
+      const saws = (Array.isArray(p.lines) ? p.lines : []).filter((L: Props) => L && L.saw && L.saw.P != null);
+      (Array.isArray(p.marks) ? p.marks : []).forEach((M: Props) => {
+        if (!M || seenM.has(JSON.stringify(M))) return;
+        seenM.add(JSON.stringify(M));
+        if (M.min) mins.push({ x: Number(M.x), y: Number(M.y), str: String(M.str || ""), n });
+        saws.forEach((L: Props) => {
+          if (M.y == null || M.min) return;
+          const y = Number(M.y), peak = L.saw.peak, half = peak / 2, Q = Number(L.saw.Q), label = String(M.str || "");
+          // 가장 흔한 함정: EPQ의 평균재고를 Q/2로 둔다 (참은 최고 재고의 절반 Q(1−D/P)/2)
+          const avgLabel = /평균|avg|average|Q\s*\/\s*2/i.test(label);
+          if (avgLabel || (Number.isFinite(Q) && Math.abs(y - Q / 2) <= 0.02 * Q && !agrees(y, half, M.y))) {
+            if (!agrees(y, half, M.y)) err(n, "saw", `The mark at y=${M.y}${label ? ` "${label}"` : ""} on plot "${o.id}" is not the EPQ average: with production the average inventory is half the peak, Q(1−D/P)/2 = ${fmtV(+half.toPrecision(6))}, not Q/2.`);
+            return;
+          }
+          if (Math.abs(y - peak) <= 0.15 * peak && !agrees(y, peak, M.y)) err(n, "saw", `The mark at y=${M.y} on plot "${o.id}" must show the EPQ peak Q(1−D/P) = ${fmtV(+peak.toPrecision(6))}.`);
+        });
+        if ((M.x != null && !inX(Number(M.x))) || (M.min && M.y != null && !inY(Number(M.y)))) err(n, "fit", `${M.min ? "The lowest point" : "The mark"} ${M.str ? `"${M.str}" ` : ""}of plot "${o.id}" lies outside its axes (x ${fmtV(Number(M.x))}${M.min ? `, y ${fmtV(Number(M.y))}` : ""}). Widen xr/yr.`);
+        else if (M.y != null && !M.min && !inY(Number(M.y))) err(n, "fit", `The mark y=${M.y} of plot "${o.id}" lies outside its y range.`);
+      });
+    });
+  });
+  m.list.filter((o) => o.type === "dot").forEach((o) => {
+    const po = m.objs.get(String(o.keys[0].p.plot));
+    if (!po) return;
+    o.keys.forEach((k) => {
+      const pp = stateOf(po, k.t + 0.6), xr = Array.isArray(pp.xr) ? pp.xr : [0, 1];
+      [k.p.px, k.p.px2].forEach((x) => { if (typeof x === "number" && (x < Math.min(xr[0], xr[1]) - 1e-9 || x > Math.max(xr[0], xr[1]) + 1e-9)) err(beatAtT(m, k.t), "fit", `dot "${o.id}" at x=${x} lies outside plot "${po.id}".`); });
+    });
+  });
+  // numbers shown elsewhere that name the lowest point must agree with it
+  const shown: { v: number; text: string; n: number; what: string }[] = [];
+  m.list.forEach((o) => {
+    if (o.type === "calc") { const ts = normTerms(o.keys[0].p), eq = ts.findIndex((x) => x.text === "=" || x.text === "≈"); if (eq >= 0) ts.slice(eq + 1).forEach((x) => { if (x.kind === "num") shown.push({ v: Math.abs(x.v as number), text: x.text, n: o.beat + 1, what: `calc "${o.id}"` }); }); }
+    if (o.type === "num") o.keys.forEach((k) => { if (k.p.value != null) shown.push({ v: Math.abs(Number(k.p.value)), text: fmtV(Number(k.p.value), k.p.dec), n: beatAtT(m, k.t), what: `num "${o.id}"` }); });
+    if (o.type === "eq") o.keys.forEach((k) => { for (const key of ["res", "step"]) { const v = k.p[key]; if (v != null && isLiteral(String(v))) shown.push({ v: Math.abs(parseFloat(String(v).replace(/,/g, ""))), text: String(v), n: beatAtT(m, k.t), what: `eq "${o.id}"` }); } });
+  });
+  mins.forEach((mn) => shown.forEach((s) => {
+    for (const exact of [mn.x, mn.y]) if (Math.abs(s.v - exact) <= Math.abs(exact) * 0.02 && !agrees(s.v, exact, s.text)) err(s.n, "num", `${s.what} shows ${s.text}, but the lowest point ${mn.str ? `"${mn.str}" ` : ""}of the plot is ${fmtV(+exact.toPrecision(7))}. Use the value the plot computes (rounded as the source rounds it).`);
+  }));
+  // a step kit draws each price's total only where that price is paid (range=): over the whole axis, pmin lands on a quantity the price does not allow
+  if (ctx.pic === "step") m.list.filter((o) => o.type === "plot").forEach((o) => {
+    const free = new Set<string>();
+    o.keys.forEach((k) => (Array.isArray(k.p.lines) ? k.p.lines : []).forEach((L: Props) => { if (L && L.gen === "pfn" && !L.range) free.add(String(L.id)); }));
+    if (free.size >= 2) err(o.beat + 1, "step", `Plot "${o.id}" draws ${[...free].join(", ")} over the whole x axis. In a step short each piece is drawn only over its bracket (pfn … range=0..4999), so pmin cannot pick a quantity that price does not allow.`);
+  });
+  // a constant inside a plot function comes from the material (GIVEN, the covered ITEM/EX lines, the BASE), not from fitting a curve
+  // through a point; a curve with no source function is a schematic labelled "개형". The same holds for a hand-typed polyline's corners
+  if (ctx.study) {
+    const own = new Set<number>([0, 1, 2, ...(ctx.nums || []), ...((script.plan && script.plan.given) || []).map((g) => Number(g.v)).filter((v) => isFinite(v))].map((v) => Math.abs(v)));
+    const known = (v: number) => [...own].some((g) => Math.abs(g - v) <= Math.max(1e-9, 1e-6 * g));
+    const told = new Set<string>();
+    m.list.filter((o) => o.type === "plot").forEach((o) => o.keys.forEach((k) => (Array.isArray(k.p.lines) ? k.p.lines : []).forEach((L: Props) => {
+      if (!L || told.has(String(L.id)) || /개형|schematic/i.test(String(L.str || "") + String(k.p.note || ""))) return;
+      let bad: number[] = [];
+      if (L.gen === "pfn" && typeof L.fx === "string") bad = (L.fx.replace(/\^\s*\(?[\d.]+\)?/g, "").match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((v) => !known(v));
+      else if (!L.gen && Array.isArray(L.pts) && L.pts.length > 2) bad = L.pts.slice(1, -1).map((q: number[]) => Math.abs(Number(q[0]))).filter((v: number) => !known(v));
+      if (!bad.length) return;
+      told.add(String(L.id));
+      warn(beatAtT(m, k.t), "fn-num", `Line "${L.id}" of plot "${o.id}" uses ${[...new Set(bad)].map((v) => fmtV(v)).join(", ")}, which neither GIVEN nor the material gives. Build the function from the material's numbers; a curve the material only sketches is drawn as a schematic labelled "개형", and no answer is read off it.`);
+    })));
+  }
+  if (ctx.pic && PLOT_KITS.has(ctx.pic) && !genLines) err(0, "kit", `This short's picture is "${ctx.pic}": draw it with a plot and at least one pfn, psaw or pstep line.`);
+  if (ctx.fig && ctx.pic !== "chart" && m.list.some((o) => o.type === "bar")) err(0, "fig", `This short redraws the figure on ${ctx.fig}: draw it as the figure is drawn (a plot), not with bars.`);
+  // formulas
+  m.list.filter((o) => o.type === "eq").forEach((o) => {
+    const f = String(o.keys[0].p.str || ""), n0 = o.beat + 1;
+    if (!/[=≈]/.test(f)) warn(n0, "eq", `eq "${o.id}" has no "=": write the formula with its left side ("Q^* = …").`);
+    if (ctx.symbols && ctx.symbols.length) unknownEqSymbols(f, ctx.symbols).forEach((sy) => err(n0, "sym", `eq "${o.id}" uses the symbol ${sy}, which is not in the series' SYMBOL list (a word such as Payoff or tv is a symbol too: add it to SYMBOL with its meaning).`));
+    const sides = eqSides(f);
+    let vals: Record<string, number> = dict(), prev: number | null = null, prevText = "";
+    o.keys.forEach((k, j) => {
+      const p = k.p, n = beatAtT(m, k.t), before = j ? o.keys[j - 1].p : null;
+      if (p.sub != null && (!before || before.sub !== p.sub)) {
+        vals = dict();
+        String(p.sub).split(/[,;]\s*/).forEach((b) => { const q2 = b.indexOf("="); if (q2 > 0) { const v = tryEval(b.slice(q2 + 1).replace(/,/g, "")); if (v != null) vals[b.slice(0, q2).trim().replace(/_\{([^}]*)\}/, "_$1")] = v; } });
+        prev = tryEval(sides.rhs, vals); prevText = sides.rhs;
+      }
+      if (p.step != null && (!before || before.step !== p.step)) {
+        const v = tryEval(String(p.step).replace(/(\d),(\d{3})/g, "$1$2"), vals);
+        if (v == null) warn(n, "num", `eq "${o.id}": the step "${p.step}" could not be evaluated; write it with numbers and + - * / ^ sqrt.`);
+        else if (prev != null && !(isLiteral(String(p.step)) ? agrees(v, prev, p.step) : Math.abs(v - prev) <= Math.max(1e-6 * Math.abs(prev), 1e-9))) err(n, "num", `eq "${o.id}": the step "${p.step}" is ${fmtV(+v.toPrecision(7))}, but the line before ("${prevText}") is ${fmtV(+prev.toPrecision(7))}.`);
+        if (v != null) { prev = v; prevText = String(p.step); }
+      }
+      if (p.res != null && (!before || before.res !== p.res) && prev != null) { const v = Number(String(p.res).replace(/,/g, "")); if (isFinite(v) && !agrees(v, prev, p.res)) err(n, "num", `eq "${o.id}": res=${p.res} is not ${fmtV(+prev.toPrecision(7))} rounded.`); }
+    });
+    // the formula must be the source's formula
+    const lhs = sides.lhs.trim(), src = ctx.formulas && lhs ? ctx.formulas[lhs] : undefined;
+    if (src) {
+      const sub = (e: string) => { let r = e; for (let it = 0; it < 3; it++) r = r.replace(/[A-Za-z_]\w*/g, (w) => (ctx.defs && ctx.defs[w] && !FN_NAMES.has(w) ? `(${ctx.defs[w]})` : w)); return r; };
+      const a = sub(sides.rhs), b = sub(src), names = Array.from(new Set((a + " " + b).match(/[A-Za-z_]\w*/g) || [])).filter((w) => !FN_NAMES.has(w));
+      let same = true, tried = 0;
+      for (let r = 0; r < 5; r++) { const sc: Record<string, number> = dict(); names.forEach((w, k) => { sc[w] = 0.5 + ((Math.sin(r * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1 * 9; }); const va = tryEval(a, sc), vb = tryEval(b, sc); if (va == null || vb == null) continue; tried++; if (Math.abs(va - vb) > 1e-6 * Math.max(1, Math.abs(vb))) same = false; }
+      if (!tried) warn(n0, "src-eq", `eq "${o.id}" could not be compared with the source's formula for ${lhs} (${src}).`);
+      else if (!same) err(n0, "src-eq", `eq "${o.id}" does not agree with the source's formula ${lhs} = ${src}. Write the source's formula (a rearranged line names a different left side).`);
+    }
+  });
+  // the opener lands on a thing of scene 1
+  if (script.open && script.open.to) {
+    const first = (script.beats[0] && script.beats[0].do) || [];
+    if (!first.some((a) => a && String(a.id) === String(script.open!.to) && !!a.type)) err(1, "open-to", `OPEN to=${script.open.to}: the opener lands on that object, so scene 1 must add it. Otherwise the opener is only a short "이 쪽" card.`);
+  }
+  // a scene that computes should say where in the source it comes from
+  script.beats.forEach((b, i) => {
+    if (b.ref) return;
+    const acts = b.do || [];
+    if (acts.some((a) => a && (a.type === "calc" || a.type === "eq" || (typeof a.src === "string" && /^\s*pmin\b/.test(a.src))))) warn(i + 1, "ref", `Scene ${i + 1} computes something: give its header the source spot ("#${i + 1} ref=p.16 | …").`);
+  });
+  return out;
+}
+const FN_NAMES = new Set(["sqrt", "ln", "log", "exp", "abs", "min", "max", "if", "clamp", "argmin", "N", "pi"]);
+/** The symbols of an eq formula that the series' SYMBOL list does not name. One rule for the writer lint ("sym") and the coverage check (C7):
+ *  a symbol is listed as itself (Q_i or Q_{i}), as a family (C_{i} covers C_1, C_2), or with the optimum mark (Q^* is Q); x is the plot variable. */
+export function unknownEqSymbols(f: string, symbols: string[]): string[] {
+  const norm = (x: string) => x.replace(/_\{([^}]*)\}/, "_$1").replace(/\^\*$/, "");
+  const known = new Set(symbols.map(norm)), fam = new Set(symbols.filter((x) => /_\{?[a-z]\}?$/.test(x)).map((x) => x.replace(/_.*$/, "")));
+  return eqSymbols(f).filter((sy) => { const k = norm(sy); return k !== "x" && !FN_NAMES.has(k) && k !== "sum" && !known.has(k) && !fam.has(k.replace(/_.*$/, "")); });
+}
+/** The tolerance of a typed answer, from the source's rounding: whole units ±1, two decimals ±0.005. */
+export function defaultTol(v: number, ans?: string): number {
+  if (ans != null && isLiteral(ans)) { const d = decOf(ans); return d ? 0.5 * Math.pow(10, -d) : 1; }
+  const a = Math.abs(v);
+  return a >= 100 ? 1 : a >= 1 ? 0.005 : 0.0005;
+}
+/** Checks of the study section: answers that evaluate, tolerances that cannot accept a neighbouring number, problems that run in order. */
+export function lintStudy(script: Script, ctx: V2Ctx = {}): Issue[] {
+  const out: Issue[] = [], err = (code: string, msg: string) => out.push({ level: "error", beat: 0, code, msg }), warn = (code: string, msg: string) => out.push({ level: "warn", beat: 0, code, msg });
+  const bank = new Set<string>([...(ctx.mis || []), ...(script.mis || []).map((x) => x.id)]), checkMis = (id: string | null | undefined, where: string) => { if (id && bank.size && !bank.has(id)) err("mis", `${where} names the misconception ${id}, which is not in the MIS bank.`); };
+  (script.quiz || []).forEach((q, i) => {
+    const where = `QUIZ ${i + 1} ("${String(q.q).slice(0, 24)}")`;
+    if (q.exam) { if (Array.from(q.q).length > 120) err("exam", `${where}: an exam-style question has 120 characters at most.`); q.choices.forEach((c) => { if (Array.from(c).length > 40) err("exam", `${where}: the choice "${c.slice(0, 20)}…" is longer than 40 characters.`); }); }
+    (q.mis || []).forEach((id) => checkMis(id, where));
+    if (q.kind === "num") {
+      const v = q.ans ? tryEval(q.ans) : null;
+      if (v == null) { err("quiz", `${where}: ans=${q.ans} does not evaluate to a finite number.`); return; }
+      const tol = q.tol ?? defaultTol(v, q.ans), others = quantitiesIn(q.q).concat((q.wrong || []).map((w) => w.v)).filter((x) => Math.abs(x - v) > 1e-9);
+      const gap = Math.min(...others.map((x) => Math.abs(x - v)));
+      if (isFinite(gap) && tol >= gap / 2) err("tol", `${where}: tol=${tol} would accept ${fmtV(+others.find((x) => Math.abs(x - v) === gap)!.toPrecision(7))}; keep tol under half the gap (${fmtV(+(gap / 2).toPrecision(4))}).`);
+      (q.wrong || []).forEach((w) => { if (Math.abs(w.v - v) < 2 * tol) err("tol", `${where}: the slip value ${fmtV(w.v)} is within 2·tol of the answer ${fmtV(+v.toPrecision(7))}.`); checkMis(w.mis, where); });
+      if (/%|퍼센트/.test(q.q) && !q.unit && q.unitKind !== "fraction" && q.unitKind !== "pct") err("unit", `${where}: a percent answer must say unit=% or unitKind=fraction.`);
+    } else if (q.kind === "recall") {
+      if (!q.rubric || q.rubric.length < 2 || q.rubric.length > 4) warn("quiz", `${where}: a recall question checks 2 to 4 rubric points.`);
+    } else if (!q.kind || q.kind === "mcq") {
+      if (q.choices.length < 2 || q.choices.length > 5) err("quiz", `${where}: 2 to 5 choices.`);
+    }
+  });
+  (script.probs || []).forEach((p) => {
+    const where = `PROB ${p.id}`, run = (bind: Record<string, number>) => {
+      const sc: Record<string, number> = Object.assign(dict<number>(), bind), vals: (number | null)[] = [];
+      p.steps.forEach((s) => { const v = tryEval(s.kind === "num" ? s.expr : s.answerExpr, sc); vals.push(v); if (v != null) sc[s.label] = v; });
+      return vals;
+    };
+    if (!p.steps.length) { err("prob", `${where} has no PSTEP or PICK lines.`); return; }
+    const vals = run(p.vars);
+    p.steps.forEach((s, k) => {
+      const v = vals[k];
+      checkMis(s.mis, `${where} ${s.label}`);
+      if (v == null) { err("prob", `${where}: step ${s.label} = ${s.kind === "num" ? s.expr : s.answerExpr} does not evaluate (the steps run in order over the problem's values and the earlier labels).`); return; }
+      if (s.kind === "pick") { if (!(Number.isInteger(v) && v >= 0 && v < s.options.length)) err("prob", `${where}: PICK ${s.label} gives ${v}, which is no option (0 to ${s.options.length - 1}).`); return; }
+      const tol = s.tol ?? defaultTol(v), others = p.steps.map((x, j) => (x.kind === "num" && j !== k ? vals[j] : null)).filter((x): x is number => x != null && Math.abs(x - v) > 1e-9);
+      const gap = Math.min(...others.map((x) => Math.abs(x - v)));
+      if (isFinite(gap) && tol >= gap / 2) err("tol", `${where}: tol ${tol} of ${s.label} (${fmtV(+v.toPrecision(7))}) would accept a neighbouring step's value; keep it under ${fmtV(+(gap / 2).toPrecision(4))}.`);
+    });
+    // a procedure over brackets (labels ending _0, _1 …): a pick in every bracket and a final argmin pick
+    const brackets = new Set(p.steps.filter((s) => s.kind === "num").map((s) => (/_(\d+)$/.exec(s.label) || [])[1]).filter((x): x is string => !!x));
+    if (brackets.size >= 2) {
+      brackets.forEach((b) => { if (!p.steps.some((s) => s.kind === "pick" && new RegExp(`_${b}$`).test(s.label))) err("prob", `${where}: bracket ${b} has no PICK step (which case applies).`); });
+      const last = p.steps[p.steps.length - 1];
+      if (!(last.kind === "pick" && /argmin\s*\(/.test(last.answerExpr))) err("prob", `${where}: end with a PICK whose answer is argmin(…) over the brackets.`);
+    }
+    p.variants.forEach((vb, j) => {
+      const again = run(Object.assign({}, p.vars, vb));
+      if (again.some((v) => v == null)) err("prob", `${where}: variant ${j + 1} makes a step impossible to evaluate.`);
+      else if (p.steps.some((s, k) => s.kind === "pick" && again[k] !== vals[k])) warn("variant", `${where}: variant ${j + 1} changes a PICK outcome; it is shown as "다른 경우 연습".`);
+    });
+  });
+  const e = script.explain;
+  if (ctx.study && !e && !(script.quiz || []).length && !(script.probs || []).length) err("study", `The study section is missing: write "=== STUDY" after the scenes, with EXPLAIN, the questions and the problem.`);
+  if (ctx.study) {
+    // the path a beginner walks (STEP lines) and a question that asks for the reason in words
+    const steps = ((script.plan && script.plan.steps) || []).filter((x) => x && (x.q || x.idea)).length;
+    if (steps < 3) err("path", `Write the path first: 5 to 8 STEP lines ("STEP n question => what the screen shows"); this short has ${steps}.`);
+    else if (steps < 5) warn("path", `Only ${steps} STEP lines; 5 to 8 keep a beginner with you.`);
+    const qz = script.quiz || [];
+    if (qz.length && !qz.some((q) => q.kind === "recall")) err("recall", `Add a QUIZ | kind=recall question: the student explains the idea's reason in a sentence or two (rubric= 2 to 4 points).`);
+  }
+  // a covered FORMULA: explained (legend, at least two derive steps, an example) and practised with a computed question or a PROB
+  if (ctx.teach && ctx.teach.length) {
+    const what = ctx.teach.map((f) => f.lhs || f.item).join(", ");
+    if (!e) err("teach", `This short covers the formula ${what}: write EXPLAIN core=, legend=, derive= (two steps or more) and example=.`);
+    else {
+      // a derive step works something out: a symbol, a number or an operator. "외워 두세요" or "교재에 나와 있어요" explains nothing
+      const empty = (d: string) => /외우|외워|암기|교재에\s*(?:나와|있)|공식을\s*쓰|memori[sz]e/i.test(d) || !/[A-Za-z0-9=+×÷−\-/√·²]/.test(d);
+      const real = Array.from(new Set(e.derive.map((d) => d.replace(/\s+/g, " ").trim()))).filter((d) => !empty(d));
+      if (real.length < 2) err("teach", `EXPLAIN for ${what} needs at least two derive= steps that show where the formula comes from (each with its symbols or numbers; "외워 두세요" is not a step)${e.derive.length > real.length ? `: ${e.derive.length - real.length} of yours say${e.derive.length - real.length > 1 ? "" : "s"} nothing` : ""}.`);
+      else if (!/\d/.test(e.derive[e.derive.length - 1])) warn("teach", `The last EXPLAIN derive= step for ${what} should put in the material's numbers.`);
+      const legend = new Set(e.legend.map((x) => x.sym.replace(/[{}]/g, "")));
+      const miss = [...new Set(ctx.teach.flatMap((f) => f.syms))].filter((sy) => !legend.has(sy.replace(/[{}]/g, "")) && !legend.has(sy.replace(/_.*$/, "")));
+      if (miss.length) err("teach", `EXPLAIN legend= lacks ${miss.join(", ")} (every symbol of ${what} with its meaning and unit).`);
+      if (!e.example) warn("teach", `EXPLAIN for ${what} has no example= (one worked line with the material's numbers).`);
+    }
+    if (!(script.quiz || []).some((q) => q.kind === "num") && !(script.probs || []).length) err("teach", `This short covers the formula ${what}: add a computed question (QUIZ kind=num) or a PROB.`);
+  }
+  // ERRATA: the slide's wrong reading is never the right answer
+  if (ctx.errata && ctx.errata.length) {
+    // compared without spaces, quotes, brackets and marks (최적 주문 "주기" n* = 최적 주문 주기); a choice that is the slide's wording, or holds it,
+    // or is held by it (4 characters or more), and is not the correct reading, repeats the error
+    const norm = (x: string) => String(x || "").normalize("NFKC").replace(/\s+/g, "").replace(/[“”"'‘’「」『』()[\]{}<>.,·:;!?*^_~`]/g, "").toLowerCase();
+    const isSlide = (choice: string, x: { slide: string; fix: string }) => {
+      const c = norm(choice), sl = norm(x.slide), fx = norm(x.fix);
+      if (!c || !sl || sl === fx || c === fx || (fx && (fx.includes(c) || c.includes(fx)))) return false;
+      return c === sl || (Array.from(c).length >= 4 && sl.includes(c)) || (Array.from(sl).length >= 4 && c.includes(sl));
+    };
+    (script.quiz || []).forEach((q, i) => {
+      const right = q.choices && q.choices.length && q.answer != null ? q.choices[q.answer] : "";
+      if (!right) return;
+      ctx.errata!.forEach((x) => { if (isSlide(right, x)) err("errata", `QUIZ ${i + 1} marks "${right}" correct, but that is the slide's error ("${x.slide}"); the correct reading is "${x.fix}".`); });
+    });
+    (script.probs || []).forEach((p) => p.steps.forEach((st) => {
+      if (st.kind !== "pick") return;
+      ctx.errata!.forEach((x) => { const hit = st.options.findIndex((o) => isSlide(o, x)); if (hit >= 0 && /^\s*\d+\s*$/.test(st.answerExpr) && +st.answerExpr === hit) err("errata", `PROB ${p.id} ${st.label} picks "${st.options[hit]}", the slide's error; the correct reading is "${x.fix}".`); });
+    }));
+  }
+  if (e) {
+    e.traps.forEach((t) => { const id = (/^(M[-\w]+)/.exec(t.trim()) || [])[1]; if (id) checkMis(id, "EXPLAIN trap"); });
+    if (ctx.symbols && ctx.symbols.length) {
+      const known = new Set(ctx.symbols.map((x) => x.replace(/_\{?([^}]*)\}?$/, ""))), seenS = new Set<string>();
+      e.derive.forEach((d) => (d.match(/(?<![A-Za-z가-힣])[A-Z](?![A-Za-z])/g) || []).forEach((sy) => { if (!known.has(sy) && !seenS.has(sy)) { seenS.add(sy); err("sym", `EXPLAIN derive uses the symbol ${sy}, which is not in the series' SYMBOL list.`); } }));
+    }
+  }
+  return out.concat(lintTeach(script, ctx));
+}
+
+// ---------- v2: what the student needs to pass (dry runs on 인적자원관리 and 파생상품) ----------
+/** words a definition, a quiz or a misconception is compared by: letters and digits, two or more, a Korean word by its stem (particle dropped) */
+const STOP_W = new Set(["the", "and", "of", "to", "in", "for", "an", "is", "are", "be", "or", "by", "with", "on", "at", "as", "it", "its", "that", "this", "if", "when", "then", "그리고", "그래서", "하지만", "그런데", "있다", "없다", "된다", "한다", "이다", "하는", "되는", "있는", "것이", "것은", "것을", "경우", "때문", "때문에", "다른", "같은", "이런", "그런", "이것", "그것"]);
+const teachWords = (s: unknown): string[] => (String(s ?? "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+(?:[-'][\p{L}\p{N}]+)*/gu) || []).filter((w) => Array.from(w).length >= 2 && !STOP_W.has(w) && !/^\d+$/.test(w));
+const stemOf = (w: string): string => (/^[가-힣]/.test(w) ? Array.from(w).slice(0, 2).join("") : w); // 승진하는, 승진은 → 승진
+/** everything the viewer reads in the film: captions, tags, labels, table cells, the ask, hook, card and end line */
+export function screenText(script: Script): string {
+  const out: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.entries(v as Props).forEach(([k, x]) => { if (k !== "id" && k !== "type" && k !== "ref" && k !== "fx" && k !== "pts") walk(x); });
+  };
+  (script.beats || []).forEach((b) => { if (!b) return; if (b.say) out.push(b.say); walk(b.do); if (b.ask) { out.push(b.ask.q || "", ...b.ask.choices, b.ask.why || ""); } });
+  out.push(...(script.hook || []), ...(script.card || []), script.takeaway || "");
+  return out.join("\n").replace(/\*/g, "").normalize("NFKC").toLowerCase();
+}
+const explainText = (e?: Explain): string => !e ? "" : [e.core, ...e.legend.map((g) => `${g.sym} ${g.name}`), ...e.derive, ...(e.table ? [e.table.head.join(" "), ...e.table.rows.map((r) => r.join(" "))] : []), e.example || "", ...e.why].join("\n");
+const HEDGE = /수\s*(?:도\s*)?있|\bmay\b|\bmight\b|\bcan\b|\bcould\b|가능성|경향이|흔히|대체로|일\s*수/i;
+const ABSOLUTE = /아예|언제나|항상|반드시|무조건|결코|절대(?!값|가치|적|오차)|(?<![가-힣])늘(?=\s)|\balways\b|\bnever\b/i;
+const misBody = (x: Mis) => [x.text, x.whyWrong, x.fix, x.counter || ""].join(" ");
+/** The checks behind the dry-run judges' findings: a definition's own clause on screen, every wrong choice with its own reason, the material's
+ *  hedges kept, quiz terms that the short teaches, and slip values explained with the question's numbers. */
+export function lintTeach(script: Script, ctx: V2Ctx = {}): Issue[] {
+  const out: Issue[] = [], err = (code: string, msg: string) => out.push({ level: "error", beat: 0, code, msg }), warn = (code: string, msg: string) => out.push({ level: "warn", beat: 0, code, msg });
+  const screen = screenText(script), study = explainText(script.explain).normalize("NFKC").toLowerCase(), terms = ((script.plan && script.plan.terms) || []).map((t) => `${t.t} ${t.plain || ""}`).join("\n").toLowerCase();
+  const items = ctx.items || [];
+  // a definition is taught in the material's own words on screen; a metaphor may follow it but never replaces it
+  items.filter((it) => it.vital && it.kind === "def").forEach((it) => {
+    const body0 = it.text.split(/\s*(?:예:|예\)|예를 들어|e\.g\.|\(예)/)[0], colon = body0.search(/[:：]/);
+    const head = colon > 0 && colon < 60 ? body0.slice(0, colon) : "", body = colon > 0 && colon < 60 ? body0.slice(colon + 1) : body0;
+    const headW = new Set(teachWords(head).map(stemOf)), want = [...new Set(teachWords(body).map(stemOf))].filter((w) => !headW.has(w));
+    if (want.length < 3) return;
+    const got = want.filter((w) => screen.includes(w));
+    if (got.length / want.length < 0.3) {
+      const miss = want.filter((w) => !screen.includes(w)).slice(0, 6).join(", ");
+      (ctx.study ? err : warn)("define", `${it.id} is a definition the exam asks word for word, but the screen shows only ${got.length} of its ${want.length} key words (missing: ${miss}). Put its defining clause on screen in the material's terms (a caption or a note); a metaphor may follow it, never replace it.`);
+    }
+  });
+  // the material's hedges ("may", "~할 수 있다") are kept: no 아예, 항상, 늘 where the material says "can"
+  if (items.some((it) => HEDGE.test(it.text))) {
+    const plan = script.plan || {}, hits: string[] = [];
+    const look = (where: string, s?: string) => { const t = String(s || "").replace(/\*/g, ""); if (t && ABSOLUTE.test(t) && !HEDGE.test(t)) hits.push(`${where} "${t.slice(0, 30)}"`); };
+    look("GOAL", plan.goal);
+    (plan.steps || []).forEach((st, i) => look(`STEP ${i + 1}`, `${st.q || ""} ${st.idea || ""}`));
+    (script.beats || []).forEach((b, i) => { if (!b) return; look(`scene ${i + 1}`, b.say); if (b.ask) look(`the ask's answer`, b.ask.choices[b.ask.answer]); });
+    (script.quiz || []).forEach((q, i) => { if ((!q.kind || q.kind === "mcq") && q.choices[q.answer]) look(`QUIZ ${i + 1}'s answer`, q.choices[q.answer]); });
+    look("END", script.takeaway);
+    if (hits.length) warn("hedge", `The material says this can happen ("~할 수 있다", may), but ${hits.slice(0, 3).join("; ")} state${hits.length > 1 ? "" : "s"} it as certain. Keep the material's modality; write 아예, 항상, 늘, 반드시 only when the material does.`);
+  }
+  // wrong choices: each one tagged with the misconception that produces it, explained in that MIS line
+  const mine = new Map((script.mis || []).map((x) => [x.id, x] as [string, Mis]));
+  (script.quiz || []).forEach((q, i) => {
+    const where = `QUIZ ${i + 1} ("${String(q.q).slice(0, 24)}")`;
+    if (!q.kind || q.kind === "mcq") {
+      const tags = q.choices.map((_, k) => (q.mis && q.mis[k]) || null), wrong = q.choices.map((c, k) => ({ c, k, id: tags[k] })).filter((x) => x.k !== q.answer);
+      const bare = wrong.filter((x) => !x.id);
+      if (bare.length && (q.kind || q.ref || q.mis)) (ctx.study ? err : warn)("mis-tag", `${where}: the wrong choice${bare.length > 1 ? "s" : ""} ${bare.map((x) => `"${x.c}"`).join(", ")} carr${bare.length > 1 ? "y" : "ies"} no @M-id. Tag every wrong choice with the misconception that produces it (add a MIS line whose "why wrong" explains that choice).`);
+      const seen = new Map<string, string>();
+      wrong.forEach((x) => { if (!x.id) return; if (seen.has(x.id)) warn("mis-tag", `${where}: "${seen.get(x.id)}" and "${x.c}" share ${x.id}. Choices wrong for different reasons get their own MIS.`); seen.set(x.id, x.c); });
+      wrong.forEach((x) => {
+        const m = x.id ? mine.get(x.id) : undefined;
+        if (!m) return;
+        const body = misBody(m), nums = numsIn(x.c), bodyN = numsIn(body), bodyL = body.normalize("NFKC").toLowerCase();
+        const fits = nums.length ? nums.some((v) => bodyN.some((b) => Math.abs(b - v) <= 1e-9 * Math.max(1, v))) : teachWords(x.c).some((w) => bodyL.includes(stemOf(w)));
+        if (!fits) warn("mis-fit", `${where}: "${x.c}" points at ${x.id}, but that MIS line never mentions it ("${m.text.slice(0, 30)}"). The MIS a choice points at explains that choice's error.`);
+      });
+    } else if (q.kind === "num") {
+      (q.wrong || []).forEach((w) => {
+        const m = mine.get(w.mis), pool = numsIn(`${m ? misBody(m) : ""} ${q.why || ""}`);
+        if (!pool.some((b) => Math.abs(b - Math.abs(w.v)) <= Math.max(1e-6 * Math.abs(w.v), 0.005))) warn("mis-num", `${where}: the slip value ${fmtV(w.v)} (${w.mis}) is not worked out with this question's numbers. Show in why= or in its MIS line how a student gets ${fmtV(w.v)}.`);
+      });
+    }
+  });
+  // a quiz tests what the short taught: a term (Latin, or one of the material's own words in a right answer) shown or explained somewhere
+  const pool = `${screen}\n${study}\n${terms}`, itemText = items.map((it) => it.text).join("\n").normalize("NFKC").toLowerCase(), told = new Set<string>();
+  (script.quiz || []).forEach((q, i) => {
+    // a Latin phrase counts as taught when one of its words is ("Hold-up problem" after "Hold-up"); the untaught one is named
+    const latin = ([q.q, ...q.choices].join(" ").match(/[A-Za-z][A-Za-z]+(?:[- ][A-Za-z]+)*/g) || []).map((ph) => ph.split(" ").filter((w) => w.length >= 2 && !STOP_W.has(w.toLowerCase()))).filter((ws) => ws.length && !ws.some((w) => pool.includes(w.toLowerCase()))).map((ws) => ws.join(" "));
+    const right = (!q.kind || q.kind === "mcq") && q.choices[q.answer] ? q.choices[q.answer] : "";
+    const ko = teachWords(right).filter((w) => /^[가-힣]/.test(w) && Array.from(w).length >= 3 && itemText.includes(stemOf(w)) && !pool.includes(stemOf(w)));
+    const miss = [...new Set([...latin, ...ko])].filter((w) => !told.has(w));
+    miss.forEach((w) => told.add(w));
+    if (miss.length) warn("quiz-term", `QUIZ ${i + 1} uses ${miss.map((w) => `"${w}"`).join(", ")}, which the short never shows or explains. Teach it on screen or in EXPLAIN, or ask in the words the short used.`);
+  });
   return out;
 }

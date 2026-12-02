@@ -17,3 +17,13 @@ export function checkRateLimit(ip: string, weight = 1, spare = 0): { ok: boolean
   b.count += weight;
   return { ok: true, remaining: limit - b.count, limit };
 }
+
+/** v2 모션 쇼츠 호출의 무게 (design-final §5.2): 목록 한 묶음 0.25, 지도 2 (생각을 켠 긴 한 번), 한 편 1, 그 편의 수리 0.5 */
+export const FILM_WEIGHTS = { inventory: 0.25, map: 2, short: 1, patch: 0.5 } as const;
+
+/** 이미 끝난 호출의 몫을 나중에 센다 (막지 않는다). 예: 한 편을 쓰고 나서 수리를 한 번 더 했을 때 */
+export function chargeRateLimit(ip: string, weight: number): void {
+  const day = new Date().toISOString().slice(0, 10);
+  const b = buckets.get(ip);
+  if (b && b.day === day) b.count += weight;
+}

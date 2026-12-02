@@ -3,6 +3,7 @@
 // 브라우저는 사용자가 누르기 전에 만든 소리를 막으므로, 소리 장치는 누른 뒤에 처음 만든다.
 import { renderScore, toAudioBuffer, type FilmScore } from "@/lib/film";
 import { getPrefs } from "@/lib/film/store";
+import { holdPlayback } from "@/lib/iosAudio";
 
 type AudioCtor = typeof AudioContext;
 
@@ -12,44 +13,10 @@ let ctx: AudioContext | null = null;
 const have = new Map<string, AudioBuffer>();
 let want: { key: string; p: Promise<AudioBuffer | null> } | null = null;
 
-// 아이폰은 무음 모드에서 웹 오디오를 끈다. 소리 종류를 '재생'으로 바꾸고(사파리 17 이상),
-// 옛 기기를 위해 소리 없는 짧은 <audio>를 한 번 틀어 두면 무음 모드여도 소리가 난다.
-let unlocked = false;
-function silentWav(): string {
-  const n = 2000; // 8kHz, 0.25초
-  const b = new Uint8Array(44 + n);
-  const v = new DataView(b.buffer);
-  const w = (o: number, t: string) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
-  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
-  w(36, "data"); v.setUint32(40, n, true); b.fill(128, 44);
-  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
-}
-let silent: HTMLAudioElement | null = null;
-function unlockSilentMode(): void {
-  if (unlocked) return;
-  try {
-    const nav = navigator as Navigator & { audioSession?: { type: string } };
-    if (nav.audioSession) nav.audioSession.type = "playback";
-  } catch {}
-  try {
-    if (!silent) {
-      silent = document.createElement("audio");
-      silent.setAttribute("playsinline", "");
-      silent.setAttribute("x-webkit-airplay", "deny");
-      silent.preload = "auto";
-      silent.src = silentWav();
-    }
-    // 누른 동작 밖에서 불려 막히면 다음 누름에 다시 시도한다
-    silent.play().then(() => { unlocked = true; }, () => {});
-  } catch {}
-}
-
 /** 사용자가 누른 동작 안에서만 부른다 */
 export function openAudio(): AudioContext | null {
   try {
-    unlockSilentMode();
+    holdPlayback();
     if (!ctx) {
       const C: AudioCtor | undefined = window.AudioContext ?? (window as Window & { webkitAudioContext?: AudioCtor }).webkitAudioContext;
       if (!C) return null;

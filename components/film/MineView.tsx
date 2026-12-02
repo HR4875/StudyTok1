@@ -37,6 +37,11 @@ export default function MineView() {
               </a>
             );
           })}
+          <div className="home-cta">
+            <a className="btn primary" href="#make">
+              새 자료 올리기
+            </a>
+          </div>
         </div>
       ) : (
         <div className="home-cta">

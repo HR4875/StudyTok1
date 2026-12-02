@@ -1,5 +1,7 @@
 // 시리즈마다 입을 디자인(템플릿)을 고른다. 자료와 계획의 낱말로 고르고, 왜 골랐는지 한 줄로 남긴다 (AI 호출 없음, 비용 0).
-import { SKINS } from "./skins";
+// v2 (FILM_V2, design-final §1.9): 시리즈 하나에 스킨 하나. Map이 쓴 LOOK을 그대로 입고(없거나 모르는 스킨이면 paper),
+// ACCENT는 arc=duel|worked 편에만 입는다. 낱말 규칙은 v1 경로에만 남는다. 스킨은 색, 글꼴, 선만 바꾸고 화면 짜임은 kit이 정한다.
+import { SKINS, validSkin } from "./skins";
 
 export interface DesignPick {
   skin: string;
@@ -47,8 +49,11 @@ const RULES: { skin: string; words: string[]; why: string }[] = [
 
 const FALLBACK = "딱 맞는 낱말이 없어서, 기본이자 모션이 가장 많은 디자인 F(페이퍼)를 골랐어요.";
 
-/** 자료, 주제, 계획 글에서 디자인을 고른다 */
-export function recommendDesign(text: string): DesignPick {
+const PAPER_V2 = "시리즈 전체를 기본 디자인 F(페이퍼)로 맞췄어요. 그림 모양은 편마다 따로 골라요.";
+
+/** 자료, 주제, 계획 글에서 디자인을 고른다. v2에서는 낱말로 고르지 않고 paper를 돌려준다 (LOOK은 lookOf로 읽는다) */
+export function recommendDesign(text: string, opts?: { v2?: boolean }): DesignPick {
+  if (opts?.v2) return { skin: "paper", why: PAPER_V2, how: "auto", hits: [] };
   const t = text.slice(0, 20000);
   let best: { skin: string; why: string; hits: string[]; score: number } | null = null;
   for (const r of RULES) {
@@ -77,8 +82,46 @@ const PICTURES: { skin: string; words: string[]; why: string }[] = [
   { skin: "night", words: ["곡선", "그래프", "좌표", "흐름도", "데이터"], why: "선과 점이 이어지는 그림이라, 어두운 바탕에서 선이 빛나는 나이트를 골랐어요." },
 ];
 
-/** 한 편(개념)에 맞는 디자인: 그 편의 그림(route)을 먼저 보고, 모르는 그림이면 그 편의 낱말로 고른다 */
-export function designForShort(s: { title: string; idea: string; route: string; steps: { q: string; idea: string }[] }): DesignPick {
+/** v2 계획의 시리즈 칸 (plan.ts Plan의 look/accent와 같은 모양) */
+export interface SeriesLook {
+  look?: { skin: string; why: string };
+  accent?: string;
+}
+
+/** 시리즈의 디자인: Map이 쓴 LOOK. 없거나 모르는 스킨이면 paper */
+export function lookOf(plan: SeriesLook | null | undefined): DesignPick {
+  const skin = validSkin(plan?.look?.skin);
+  if (!skin) return { skin: "paper", why: PAPER_V2, how: "auto", hits: [] };
+  const why = (plan?.look?.why || "").trim().slice(0, 140);
+  return { skin, why: why ? `${SKINS[skin].name}: ${why}` : `계획이 시리즈 전체에 ${SKINS[skin].name}을(를) 골랐어요.`, how: "auto", hits: [] };
+}
+
+/** ACCENT를 입는 걸음(arc): 맞대기와 풀이 */
+const ACCENT_ARCS = new Set(["duel", "worked"]);
+
+/** v2 한 편의 디자인: 시리즈 LOOK, 단 arc가 duel/worked이고 ACCENT가 있으면 ACCENT */
+export function lookForShort(plan: SeriesLook | null | undefined, arc?: string): DesignPick {
+  const base = lookOf(plan);
+  const accent = validSkin(plan?.accent);
+  const a = String(arc || "").trim().toLowerCase();
+  if (!accent || accent === base.skin || !ACCENT_ARCS.has(a)) return base;
+  const what = a === "duel" ? "두 경우를 맞대는" : "문제를 푸는";
+  return { skin: accent, why: `${what} 편이라, 시리즈 디자인 대신 ${SKINS[accent].name}을(를) 입어 눈을 바꿔 줘요.`, how: "auto", hits: [] };
+}
+
+/** v2 계획이 쓴 편인가 (SHORT 줄에 pic/arc/lay 칸이 있다) */
+const isV2Short = (s: { pic?: string; arc?: string; lay?: string }): boolean => !!(s.pic || s.arc || s.lay);
+
+/**
+ * 한 편(개념)에 맞는 디자인.
+ * v2(시리즈 칸을 넘겼거나 편이 pic/arc/lay를 가진 v2 편): 시리즈 LOOK, duel/worked 편은 ACCENT (lookForShort). 낱말 규칙을 쓰지 않는다.
+ * v1: 그 편의 그림(route)을 먼저 보고, 모르는 그림이면 그 편의 낱말로 고른다 (예전과 같다).
+ */
+export function designForShort(
+  s: { title: string; idea: string; route: string; steps: { q: string; idea: string }[]; pic?: string; arc?: string; lay?: string },
+  series?: SeriesLook | null,
+): DesignPick {
+  if (series || isV2Short(s)) return lookForShort(series, s.arc);
   const pic = s.route || "";
   let best: { skin: string; why: string; hits: string[]; score: number; at: number } | null = null;
   PICTURES.forEach((r, at) => {
