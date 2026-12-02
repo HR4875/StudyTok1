@@ -1,6 +1,7 @@
 "use client";
 
 import type { SfxKind } from "@/motion/timeline";
+import { holdPlayback } from "@/lib/iosAudio";
 
 /* Small Web Audio synth: every sound effect is generated on the fly (no audio files). */
 
@@ -14,6 +15,7 @@ export function setSoundEnabled(on: boolean) {
 }
 
 export function unlockAudio() {
+  holdPlayback();
   try {
     if (!ctx) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

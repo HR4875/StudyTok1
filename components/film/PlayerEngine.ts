@@ -7,6 +7,7 @@ import { isV2 } from "@/lib/film/core";
 import { barsFor } from "@/lib/film/skins";
 import { fmtT } from "./format";
 import type { IconName } from "./icons";
+import { releasePlayback } from "@/lib/iosAudio";
 import { blip, bufferOf, createVoice, forgetBuffer, openAudio, prepareBuffer } from "./PlayerAudio";
 
 export type PlayerMenu = "skin" | "speed" | null;
@@ -558,7 +559,10 @@ export function createPlayer(o: { sid: string; k: number; script: Script; els: P
       if (on) {
         ensureAudio();
         if (playing) startAudio();
-      } else voice.stop();
+      } else {
+        voice.stop();
+        releasePlayback();
+      }
     },
     replay() {
       t = 0;
