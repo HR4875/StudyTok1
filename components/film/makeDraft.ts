@@ -43,6 +43,11 @@ export function setDraft(patch: Partial<MakeDraft>): void {
   listeners.forEach((fn) => fn());
 }
 export const getDraft = (): MakeDraft => draft;
+/** 새 자료로 처음부터: 읽던 파일과 적은 것을 모두 비운다 (읽는 중인 파일의 결과도 버린다) */
+export function resetDraft(): void {
+  readSeq++;
+  setDraft({ topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", images: [], resume: null, kinds: null, doc: undefined });
+}
 
 export function useDraft(): MakeDraft {
   return useSyncExternalStore(

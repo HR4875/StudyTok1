@@ -11,7 +11,7 @@ import { pagesIn, pickPages } from "@/lib/film/plan";
 import { nextPartOf } from "@/lib/film/store";
 import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
-import { FILE_ACCEPT, getDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
+import { FILE_ACCEPT, getDraft, resetDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
 import { GameShell } from "./games/GameShell";
 
@@ -225,6 +225,19 @@ function MakingV2({ run, file }: { run: V2Run; file: string }) {
         {left && sid ? (
           <button className="btn onblue" type="button" onClick={() => resumeV2(sid)}>
             {`나머지 ${left}편은 눌러서 만들기`}
+          </button>
+        ) : null}
+        {finished ? (
+          <button
+            className="btn onblue"
+            type="button"
+            onClick={() => {
+              resetDraft();
+              dismissV2();
+              window.location.hash = "#make";
+            }}
+          >
+            다른 자료로 만들기
           </button>
         ) : null}
         {finished && sid ? (
