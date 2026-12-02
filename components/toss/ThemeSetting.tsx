@@ -1,5 +1,5 @@
 "use client";
-// 화면 색 설정 버튼과 시트 (기기 설정 따르기 · 라이트모드 · 다크모드). "내 시리즈" 탭 오른쪽 위에 둔다 (12/3 사용자 결정, 홈에서 옮김).
+// 화면 색 설정 버튼과 시트 (기기 설정 따르기 · 라이트모드 · 다크모드). 홈 오른쪽 위 톱니로 둔다 (12/3 사용자 결정으로 홈에 되돌림).
 import { useState } from "react";
 import { Icon } from "@/components/film/icons";
 import Sheet from "./Sheet";

@@ -1,7 +1,7 @@
 "use client";
 // design-final §8.5 Home: hero "오늘 복습할 문제 N개" (RollingNumber), an 이어보기 row, and the floating 4-tab pill bar (rendered by FilmApp).
 // 내 시리즈 목록은 탭에서 본다 (디자인팀장 12/2 피드백 8). 아래 세 줄(새 자료로 만들기, 9강 맛보기, 예시)은 PR #19 홈 그대로 (12/3 사용자 결정).
-// 화면 색 설정은 "내 시리즈" 탭 오른쪽 위 (ThemeSetting). Data comes from the same stores as HomeView.
+// 오른쪽 위 톱니: 화면 색 설정 (ThemeSetting, 기기 설정 따르기 · 라이트모드 · 다크모드). Data comes from the same stores as HomeView.
 import { listSeries, useFilmStore } from "@/lib/film/store";
 import { dueReviews, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import { COPY } from "@/lib/film/copy";
@@ -9,6 +9,7 @@ import { Icon } from "@/components/film/icons";
 import { resumeInfo } from "@/components/film/HomeView";
 import Still from "@/components/film/Still";
 import RollingNumber from "./RollingNumber";
+import ThemeSetting from "./ThemeSetting";
 import { listVideos, usePdfm } from "@/lib/pdfm/store";
 
 /** STUDY T@K 워드마크 (디자인팀장 11/16 C안, 12/2 결정으로 유지) */
@@ -32,7 +33,10 @@ export default function TossHome() {
   const fresh = !due && !r && !mine.length && !vids.length;
   return (
     <div className="thome">
-      <header className="tnav">{fresh ? null : <Wordmark />}</header>
+      <header className="tnav">
+        {fresh ? null : <Wordmark />}
+        <ThemeSetting />
+      </header>
       {fresh ? (
         <section className="tbrand tstag" style={stag(row++)}>
           <p className="tq">Our semester&apos;s best study?</p>

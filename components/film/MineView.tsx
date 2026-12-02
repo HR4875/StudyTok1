@@ -4,8 +4,6 @@ import { listSeries, madeKs, seenOf, totalOf, useFilmStore } from "@/lib/film/st
 import { progressOf, useStudy } from "@/lib/film/study";
 import { SubTop, Tabs, trackLabel } from "./parts";
 import Still from "./Still";
-import ThemeSetting from "@/components/toss/ThemeSetting";
-import { tossOn } from "@/components/toss/ui";
 
 export default function MineView() {
   useFilmStore();
@@ -15,10 +13,7 @@ export default function MineView() {
     <div className="mine">
       <SubTop />
       <header className="shead">
-        <div className="shead-row">
-          <h1>내 시리즈</h1>
-          {tossOn() ? <ThemeSetting /> : null}
-        </div>
+        <h1>내 시리즈</h1>
         <p className="sub">{mine.length ? `만든 시리즈 ${mine.length}개 · 이 기기에 저장돼요` : "아직 만든 시리즈가 없어요"}</p>
       </header>
       {mine.length ? (
