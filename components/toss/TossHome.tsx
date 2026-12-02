@@ -1,8 +1,7 @@
 "use client";
 // design-final §8.5 Home: hero "오늘 복습할 문제 N개" (RollingNumber), an 이어보기 row, and the floating 4-tab pill bar (rendered by FilmApp).
-// 디자인팀장 12/2 피드백 8: 홈에는 이어보기만 두고, 내 시리즈는 탭으로, 새 자료 만들기는 탭 바 '만들기'로 (같은 것이 두 번 나오지 않게).
-// 오른쪽 위 톱니: 화면 색 설정 (기기 설정 따르기 · 라이트모드 · 다크모드). Data comes from the same stores as HomeView.
-import { useState } from "react";
+// 내 시리즈 목록은 탭에서 본다 (디자인팀장 12/2 피드백 8). 아래 세 줄(새 자료로 만들기, 9강 맛보기, 예시)은 PR #19 홈 그대로 (12/3 사용자 결정).
+// 화면 색 설정은 "내 시리즈" 탭 오른쪽 위 (ThemeSetting). Data comes from the same stores as HomeView.
 import { listSeries, useFilmStore } from "@/lib/film/store";
 import { dueReviews, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import { COPY } from "@/lib/film/copy";
@@ -11,44 +10,6 @@ import { resumeInfo } from "@/components/film/HomeView";
 import Still from "@/components/film/Still";
 import RollingNumber from "./RollingNumber";
 import { listVideos, usePdfm } from "@/lib/pdfm/store";
-import Sheet from "./Sheet";
-import { getTheme, setTheme, type Theme } from "./theme";
-
-const THEMES: { id: Theme; label: string; sub: string }[] = [
-  { id: "system", label: "기기 설정 따르기", sub: "휴대폰이 다크모드면 다크모드로" },
-  { id: "light", label: "라이트모드", sub: "항상 밝은 화면" },
-  { id: "dark", label: "다크모드", sub: "항상 어두운 화면" },
-];
-
-/** 화면 색 설정 시트 */
-function ThemeSheet({ onClose }: { onClose: () => void }) {
-  const [t, setT] = useState<Theme>(getTheme);
-  return (
-    <Sheet label="화면 색" onClose={onClose} height="70%">
-      <h2 className="t4">화면 색</h2>
-      <div className="topts tthemes" role="radiogroup" aria-label="화면 색">
-        {THEMES.map((x) => (
-          <button
-            key={x.id}
-            type="button"
-            role="radio"
-            aria-checked={t === x.id}
-            className={"opt" + (t === x.id ? " right" : "")}
-            onClick={() => {
-              setTheme(x.id);
-              setT(x.id);
-            }}
-          >
-            <span className="t">
-              <b>{x.label}</b>
-              <span>{x.sub}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    </Sheet>
-  );
-}
 
 /** STUDY T@K 워드마크 (디자인팀장 11/16 C안, 12/2 결정으로 유지) */
 export const Wordmark = ({ big }: { big?: boolean }) => (
@@ -67,18 +28,11 @@ export default function TossHome() {
   const due = spacedOn() ? dueReviews().length : 0;
   const r = resumeInfo();
   const mine = listSeries("mine");
-  const [themeOpen, setThemeOpen] = useState(false);
   let row = 0;
   const fresh = !due && !r && !mine.length && !vids.length;
   return (
     <div className="thome">
-      <header className="tnav">
-        {fresh ? null : <Wordmark />}
-        <button type="button" className="tib tset" aria-label="화면 색 설정" onClick={() => setThemeOpen(true)}>
-          <Icon name="gear" />
-        </button>
-      </header>
-      {themeOpen ? <ThemeSheet onClose={() => setThemeOpen(false)} /> : null}
+      <header className="tnav">{fresh ? null : <Wordmark />}</header>
       {fresh ? (
         <section className="tbrand tstag" style={stag(row++)}>
           <p className="tq">Our semester&apos;s best study?</p>
@@ -149,6 +103,18 @@ export default function TossHome() {
       ) : null}
 
       <section className="tgcard tstag" style={stag(row)}>
+        <a className="trow" href="#make">
+          <span className="tic blue" aria-hidden="true">
+            <Icon name="up" />
+          </span>
+          <span className="tx">
+            <b>{COPY.homeMake}</b>
+            <span>{COPY.makeDropHint}</span>
+          </span>
+          <span className="tchev" aria-hidden="true">
+            <Icon name="chev" />
+          </span>
+        </a>
         <a className="trow" href="#m-ex">
           <span className="tic" aria-hidden="true">
             <Icon name="play" />

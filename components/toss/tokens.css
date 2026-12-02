@@ -370,7 +370,6 @@ html[data-theme="dark"] .toss .film .twhy { background: #2A2A32; }
 .toss .film .tdock .textbtn.tcenter { display: block; width: 100%; text-align: center; }
 
 /* 화면 색 설정 (홈 오른쪽 위 톱니, components/toss/theme.ts) */
-.toss .film .tnav .tset { margin-left: auto; color: var(--t-sub); }
 .toss .film .tthemes { display: grid; gap: 10px; margin: 16px 0 4px; }
 .toss .film .tthemes .opt .t { display: grid; gap: 2px; }
 .toss .film .tthemes .opt .t b { font: 600 17px/1.4 var(--t-font); color: var(--t-text); }
@@ -398,3 +397,7 @@ html[data-theme="dark"] .toss .film .trun > .t6 { color: #F2F4F6; }
 html[data-theme="dark"] .toss .film .trun .runner-rest { border-color: #B0B8C1; color: #B0B8C1; }
 html[data-theme="dark"] .toss .film :is(.watch, .flayer, .fbar) { background: #101215; }
 html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
+/* 화면 색 설정 버튼: "내 시리즈" 제목 오른쪽 (12/3, 홈에서 옮김) */
+.toss .film .shead-row { display: flex; align-items: center; gap: 8px; }
+.toss .film .shead-row h1 { flex: 1; min-width: 0; }
+.toss .film .shead-row .tset { margin: 8px -10px 0 0; color: var(--t-sub); }
