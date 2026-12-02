@@ -343,3 +343,19 @@ html:has([data-ui="toss"]), body:has([data-ui="toss"]) { background: var(--t-bg,
   .toss .film .tdotc svg, .toss .film .opt .tok, .toss .film :is(.tconfirm svg, .tbigcheck) :is(.c, .t) { stroke-dashoffset: 0; animation: none; }
   .toss .film .tconfirm b { opacity: 1; animation: none; }
 }
+
+/* 1202_최신: STUDY T@K 워드마크 (디자인 결정 12/2: 로고 유지) */
+.toss .film .tnav > b.twm { padding-left: 12px; font: 900 20px/1 var(--t-font); letter-spacing: -0.02em; color: var(--b500); }
+.toss .film b.twm span { display: inline-block; transform: translateY(-1px); }
+.toss .film .tbrand { margin: 8px 0 12px; padding: 28px 24px 24px; border-radius: 24px; background: var(--b500); color: #fff; }
+.toss .film .tbrand .tq { margin: 0; font: 500 14px/1.3 var(--t-font); opacity: .85; }
+.toss .film .tbrand b.twm.big { display: block; margin-top: 14px; font: 900 64px/.92 var(--t-font); letter-spacing: -0.03em; color: #fff; }
+.toss .film .tbrand .tsl { margin: 12px 0 0; font: 700 18px/1.35 var(--t-font); }
+.toss .film .tbrand .tbd { margin: 16px 0 0; font: 500 15px/1.55 var(--t-font); opacity: .92; }
+.toss .film .tbrand .btn.primary.tcta { display: flex; margin-top: 22px; background: #fff; color: var(--b500); }
+.toss .film .tlinks { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.toss .film .tlinks .trow.tex { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.toss .film .twaitnote { margin-top: 16px; padding: 16px 18px; }
+.toss .film .twaitnote p { margin: 0; color: var(--t-sub); }
+.toss .film .twaitnote b { color: var(--t-text); }
+.toss .film .tdock .textbtn.tcenter { display: block; width: 100%; text-align: center; }

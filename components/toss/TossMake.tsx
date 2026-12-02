@@ -16,6 +16,30 @@ import { FILE_ACCEPT, setDraft, takeFiles, useDraft, type MakeDraft } from "@/co
 import { GameShell } from "@/components/film/games/GameShell";
 import RollingNumber from "./RollingNumber";
 import Toast from "./Toast";
+import PdfmWaiting from "@/components/pdfm/PdfmWaiting";
+import { makeFromPdf } from "@/lib/pdfm/make";
+import { setDebug, useJob } from "@/lib/pdfm/store";
+
+// 원본 PDF 모션그래픽(1202_C 방식)은 PDF 원본 바이트가 필요하다. 고른 PDF를 여기 들고 있는다 (탭을 닫으면 사라진다).
+let lastPdf: { buf: ArrayBuffer; name: string; fixed?: number[] } | null = null;
+async function keepPdf(fs: FileList | File[]) {
+  const f = Array.from(fs).find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name));
+  lastPdf = f ? { buf: await f.arrayBuffer(), name: f.name } : null;
+}
+function startPdfm() {
+  if (lastPdf) void makeFromPdf(lastPdf.buf.slice(0), lastPdf.name, lastPdf.fixed);
+}
+/** 발표·처음 써 보는 사람용: 9강 PDF로 바로 만들기 (공식 쪽 17~19 고정) */
+async function tryExample() {
+  try {
+    const r = await fetch("/pdfm/scm9.pdf");
+    if (!r.ok) throw new Error(String(r.status));
+    lastPdf = { buf: await r.arrayBuffer(), name: "공급사슬관리 9강.pdf", fixed: [17, 18, 19] };
+    startPdfm();
+  } catch {
+    setDraft({ err: "예시 PDF를 받지 못했어요. 인터넷 연결을 확인해 주세요." });
+  }
+}
 
 const KRW_PER_USD = 1430;
 
@@ -164,6 +188,7 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
 export default function TossMake() {
   const gen = useGen();
   const d = useDraft();
+  const job = useJob();
   const [v2, setV2] = useState(false);
   useEffect(() => {
     setV2(filmV2());
@@ -173,6 +198,7 @@ export default function TossMake() {
   const [topicOpen, setTopicOpen] = useState(() => !!d.topic.trim() && !d.pages);
 
   const run = gen.v2;
+  if (job) return <PdfmWaiting onRetry={startPdfm} />;
   const busy = gen.busy && gen.busy.kind === "plan" ? gen.busy : null;
   const file = d.file || d.topic.trim();
   if (run && run.stage !== "error" && run.stage !== "stopped") return <Waiting run={run} plan={null} file={file} />;
@@ -184,6 +210,7 @@ export default function TossMake() {
   const has = !!(d.pages || d.images.length || (topicOpen && d.topic.trim()));
   const shorts = Math.max(1, Math.round(pages / 3));
   const krw = pages * USD_PER_PAGE * KRW_PER_USD;
+  const isPdf = !!(d.pages && lastPdf && d.file === lastPdf.name);
   const err = d.err || (gen.error && gen.error.kind === "plan" ? gen.error.message : "") || (gen.avail === "none" ? "지금은 새로 만들 수 없어요. 이미 있는 시리즈는 그대로 볼 수 있어요." : "") || (gen.avail === "down" ? "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." : "");
 
   const onDrop = (e: DragEvent<HTMLLabelElement>) => {
@@ -192,6 +219,7 @@ export default function TossMake() {
     const fs = e.dataTransfer?.files;
     if (fs && fs.length) {
       setTopicOpen(false);
+      void keepPdf(fs);
       void takeFiles(fs);
     }
   };
@@ -226,6 +254,7 @@ export default function TossMake() {
             const fs = e.target.files;
             if (fs && fs.length) {
               setTopicOpen(false);
+              void keepPdf(Array.from(fs));
               void takeFiles(fs);
             }
             e.target.value = "";
@@ -244,11 +273,20 @@ export default function TossMake() {
             <b>
               <RollingNumber value={pages} suffix="쪽" />
             </b>
-            {" 자료예요 · 숏폼 "}
-            <b>{`약 ${shorts}개`}</b>
-            {"로 나눌게요"}
+            {isPdf ? (
+              <>
+                {" 자료예요 · 공식이 많은 쪽을 "}
+                <b>앱이 골라요</b>
+              </>
+            ) : (
+              <>
+                {" 자료예요 · 숏폼 "}
+                <b>{`약 ${shorts}개`}</b>
+                {"로 나눌게요"}
+              </>
+            )}
           </p>
-          <p className="t6 tsub">{COPY.makeCost(pages, krw)}</p>
+          <DebugCost text={COPY.makeCost(pages, krw)} />
         </div>
       ) : null}
 
@@ -261,9 +299,20 @@ export default function TossMake() {
             <input id="ttopic" type="text" value={d.topic} placeholder={COPY.makeTopicPh} autoComplete="off" autoFocus onChange={(e) => setDraft({ topic: e.target.value, err: "" })} />
           </div>
         ) : (
-          <button type="button" className="textbtn tlink" onClick={() => setTopicOpen(true)}>
-            {COPY.makeTopic}
-          </button>
+          <div className="tlinks">
+            <button type="button" className="tgcard trow tex" onClick={() => void tryExample()}>
+              <span className="tic blue" aria-hidden="true">
+                <Icon name="play" />
+              </span>
+              <span className="tx">
+                <b>9강 교재 PDF로 바로 만들어 보기</b>
+                <span>공급사슬관리 9강 · EOQ 공식</span>
+              </span>
+            </button>
+            <button type="button" className="textbtn tlink" onClick={() => setTopicOpen(true)}>
+              {COPY.makeTopic}
+            </button>
+          </div>
         )
       ) : null}
 
@@ -286,6 +335,7 @@ export default function TossMake() {
             disabled={!has || !ok || d.reading || making}
             onClick={() => {
               if (!ok || blocking(gen) || d.reading) return;
+              if (isPdf) return startPdfm();
               if (!topicOpen && d.topic && d.pages) setDraft({ topic: "" });
               void submit(v2);
             }}
@@ -293,7 +343,28 @@ export default function TossMake() {
             {COPY.makeCta}
           </button>
         )}
+        {isPdf && ok && !d.reading ? (
+          <button
+            type="button"
+            className="textbtn tcenter"
+            disabled={making}
+            onClick={() => {
+              if (blocking(gen)) return;
+              void submit(v2);
+            }}
+          >
+            전체를 여러 편 시리즈로 만들기
+          </button>
+        ) : null}
       </div>
     </div>
   );
+}
+
+/** 예상 비용 줄은 사용자 화면에서 뺐다 (디자인 결정 12/2). 디버그 창에만 남긴다. */
+function DebugCost({ text }: { text: string }) {
+  useEffect(() => {
+    setDebug({ seriesCost: text });
+  }, [text]);
+  return null;
 }

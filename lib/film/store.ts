@@ -359,7 +359,8 @@ export function designOf(sid: string, k?: number): DesignPick {
 /** v2 plans only: a v1 plan keeps the keyword design per short (passing any series switches designForShort to LOOK) */
 const v2Look = (plan: SeriesPlan | null | undefined): SeriesPlan | null => (plan && isV2Plan(plan) ? plan : null);
 /** 지금 이 편에 입힐 디자인: 보는 사람이 바꿨으면 그것, 아니면 편의 디자인 */
-export const skinFor = (sid: string, k?: number): string => forcedSkin() || ((k ? init().prefs.skins[keyOf(sid, k)] : undefined) ?? designOf(sid, k).skin);
+// 토스식 화면(/)은 기본으로 "toss" 디자인을 입히지만, 보기 설정에서 영상 디자인을 직접 고르면 그것이 이긴다 (디자인 결정 12/2: 영상 디자인은 설정에서)
+export const skinFor = (sid: string, k?: number): string => (k ? init().prefs.skins[keyOf(sid, k)] : undefined) ?? (forcedSkin() || designOf(sid, k).skin);
 /** 보는 중에 이 편의 디자인을 바꾼다 */
 export function setShortSkin(sid: string, k: number, skin: string): void {
   const key = keyOf(sid, k);
