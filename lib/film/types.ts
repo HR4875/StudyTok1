@@ -180,3 +180,20 @@ export const FILM_LIMITS = {
   /** 대본은 장면 6개 이상이어야 한 편으로 친다 */
   minScenes: 6,
 };
+
+// ── 원본 PDF 모션그래픽 (1202_C): 쪽 고르기는 코드, 편마다 Sonnet 한 번 (lib/film/pdfm.ts) ──
+
+/** POST /api/film/pdfm: 한 편의 쪽들과 단어 목록 */
+export interface FilmPdfmRequest {
+  /** 쪽마다 번호 붙은 단어 목록 (lib/film/pdfm.ts 의 pdfmInput) */
+  input: string;
+  /** 쪽 번호들 (기록용) */
+  pages: number[];
+}
+
+export interface FilmPdfmResult {
+  /** 대본 JSON 글 (parsePdfm으로 읽는다) */
+  text: string;
+  secs: number;
+  model: string;
+}

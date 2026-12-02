@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { recommendDesign } from "@/lib/film/design";
 import { SKINS, SKIN_LIST } from "@/lib/film/skins";
-import { blocking, dismissV2, exportRun, initGen, makePlan, makeSeriesV2, resumeV2, retryGen, stopGen, stopV2, useGen, USD_PER_PAGE, type V2Run } from "@/lib/film/gen";
-import { filmV2 } from "@/lib/film/flags";
+import { blocking, dismissV2, exportRun, initGen, makePlan, makeSeriesPdfm, makeSeriesV2, resumeV2, retryGen, stopGen, stopV2, useGen, USD_PER_PAGE, type V2Run } from "@/lib/film/gen";
+import { filmPdfm, filmV2 } from "@/lib/film/flags";
 import { onShortReady, useProgress, type Progress } from "@/lib/film/progress";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
@@ -54,9 +54,12 @@ export async function submit(v2: boolean) {
     return;
   }
   setDraft({ err: "" });
-  if (v2Ready(d, v2) && d.pages && d.kinds && d.doc) {
+  if (v2Ready(d, v2 || filmPdfm()) && d.pages && d.kinds && d.doc) {
     // 만드는 동안 이 화면에 진행과 게임이 보인다. 1편이 준비되면 "보기"가 뜬다 (화면을 옮기지 않는다)
-    await makeSeriesV2({ topic, label: d.file, skin: d.skin, doc: d.doc, kinds: d.kinds, pages: d.pages, range: d.range, file: d.file });
+    const src = { topic, label: d.file, skin: d.skin, doc: d.doc, kinds: d.kinds, pages: d.pages, range: d.range, file: d.file };
+    // 원본 PDF 모션그래픽 (1202_C): 공식 쪽을 코드가 고르고, 편마다 대본 JSON 한 번
+    if (filmPdfm()) await makeSeriesPdfm(src);
+    else await makeSeriesV2(src);
     return;
   }
   const used = d.pages ? pickPages(d.pages, d.range, FILM_LIMITS.sourceChars).used : [];

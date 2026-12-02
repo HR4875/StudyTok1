@@ -8,10 +8,11 @@ import type { Usage } from "../schema";
 import { FILM_LIMITS, type FilmImage, type FilmInventoryRequest, type FilmInventoryResult, type FilmMapResult, type FilmPageImage, type FilmPlanResult, type FilmQuizResult, type FilmShort2Result, type FilmShortResult, type PageKind } from "./types";
 import { addMoreSet, moreAsked } from "./more";
 import { quizLines } from "./script";
-import { addSeries, addShort, getSeries, loadShort, madeKs, sourceInfoOf, subscribe } from "./store";
+import { addSeries, addShort, getSeries, loadShort, madeKs, pdfmOf, sourceInfoOf, subscribe, updatePlanText } from "./store";
 import { checkCoverage, isCompleteShort, pageNo, pagesIn, parsePlan, planToText, usablePlan, withMarks, type SourcePage } from "./plan";
 import { checkInventory, fitSeriesBlock, parseLedger } from "./ledger";
-import { docPages, ensurePage, needsImage, pageBase64, type PageMeta } from "./pages";
+import { docPages, ensurePage, hiresUrl, needsImage, pageBase64, pageTextsOf, type PageMeta } from "./pages";
+import { pdfmShortsFor, formulaScore, parsePdfm, pdfmInput, pdfmShell, pdfmUsd, pickWindows, wordsOf, type PdfmScript } from "./pdfm";
 import { addTerms, addUsd, doneProgress, failProgress, pauseProgress, setSeries, shortReady, startProgress, stepProgress } from "./progress";
 import { HOST } from "./host";
 
@@ -238,6 +239,8 @@ export async function makeShort(sid: string, k: number, opts: { ahead?: boolean;
   const have = s.shorts[k];
   // redo: "내용이 이상해요" 신고 뒤 사람이 누른 다시 만들기 (내가 만든 시리즈의 편만)
   if (have && !(opts.redo && !opts.ahead && have.from === "mine") && (have.from !== "mine" || loadShort(sid, k)?.scenes)) return false;
+  // 원본 PDF 모션그래픽 시리즈는 편마다 대본 JSON 하나를 쓰는 길로 만든다
+  if (pdfmOf(sid)) return makeShortPdfm(sid, k, opts);
   // v2 시리즈(1단계 목록이 있는 계획)는 편마다 대본+공부를 한 번에 쓰는 v2 길로 만든다
   if (s.plan.ledger) return makeShortV2(sid, k, opts);
   const key = sid + ":" + k;
@@ -962,6 +965,7 @@ export function stopV2(): void {
 
 /** 예산이나 "그만두기"로 멈춘 뒤 "나머지 n편 만들기": 예산 점검 없이 남은 편을 이어 만든다 */
 export function resumeV2(sid: string): boolean {
+  if (pdfmOf(sid)) return resumePdfm(sid);
   const c = run2;
   if (!c || c.sid !== sid || gen.avail !== "ok") return false;
   if (c.stopped) {
@@ -1078,4 +1082,281 @@ export function dismissV2(): void {
   if (!gen.v2) return;
   if (run2 && (run2.inflight.size || ["read", "inventory", "map"].includes(gen.v2.stage))) return;
   set({ v2: null });
+}
+
+
+// ───────────────────────── 원본 PDF 모션그래픽 (1202_C) ─────────────────────────
+// 쪽 고르기는 코드가 한다 (공식이 몰린 연속 1~3쪽). 편마다 Sonnet 한 번 (/api/film/pdfm/series): 짧은 대본 JSON만 받고,
+// 시간·위치·색·계산은 재생기(components/film/pdfm)가 정한다. 편 2개씩 동시에 쓴다. 비용은 진행 상황(디버그 창)에만 남긴다.
+const PDFM_CAP = 2;
+
+/** 시리즈 계획 줄: 편마다 쪽 묶음 하나 (제목은 대본이 오면 바꾼다) */
+const pdfmLabel = (w: number[]): string => `p.${w[0]}${w.length > 1 ? "–" + w[w.length - 1] : ""}`;
+function pdfmPlanText(series: string, windows: number[][], titles: Record<number, string> = {}): string {
+  const out = [`SERIES ${series}`];
+  windows.forEach((w, i) => {
+    const t = (titles[i + 1] || `${pdfmLabel(w)} 공식 풀이`).replace(/[|\n]/g, " ");
+    out.push(`SHORT ${i + 1} | ${t} | concept=${t} | src=${w[0]}-${w[w.length - 1]}`);
+    out.push("STEP 1 교재 쪽에서 오늘의 공식 찾기 => 원본 그대로");
+    out.push("STEP 2 공식 조각마다 뜻 풀기 => 왜 그렇게 계산하는지");
+    out.push("STEP 3 퀴즈로 확인 => 힌트는 공식 자리");
+  });
+  return out.join("\n") + "\n";
+}
+
+/** 한 편의 자료(쪽마다 번호 붙은 단어)를 짜서 /api/film/pdfm 을 부른다 */
+async function writePdfm(doc: string, pages: number[], signal: AbortSignal, onStatus: (m: string) => void): Promise<{ script: PdfmScript; raw: string; usd: number; secs: number; model: string }> {
+  const texts = await pageTextsOf(doc);
+  const pp: { n: number; words: ReturnType<typeof wordsOf> }[] = [];
+  for (const n of pages) {
+    const img = await hiresUrl(doc, n);
+    pp.push({ n, words: wordsOf(texts[n] || [], img ? img.h / img.w : 1.414) });
+  }
+  const input = pdfmInput(pp);
+  const t0 = Date.now();
+  const { data, usage } = await postStream<{ text: string; secs: number; model: string }>("/api/film/pdfm/series", { input, pages }, { signal, onStatus });
+  if (!data || typeof data.text !== "string") throw new ApiError("대본을 받지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT");
+  let script: PdfmScript;
+  try {
+    script = parsePdfm(data.text);
+  } catch {
+    throw new ApiError("받은 대본을 읽지 못했어요. 다시 눌러 주세요", "BAD_OUTPUT");
+  }
+  const usd = usage?.usd ?? pdfmUsd(input, data.text);
+  console.info("[film pdfm]", pages.join(","), `${((Date.now() - t0) / 1000).toFixed(1)}s`, `$${usd.toFixed(4)}`, `in≈${input.length}자`, data.model);
+  return { script, raw: pdfmShell(script, pages), usd, secs: Math.round((Date.now() - t0) / 1000), model: data.model };
+}
+
+/** 다 쓴 편을 저장하고, 시리즈 목록의 편 이름을 대본 제목으로 바꾼다 */
+function landPdfm(sid: string, k: number, pages: number[], r: Awaited<ReturnType<typeof writePdfm>>): void {
+  addShort(sid, k, { raw: r.raw, secs: r.secs, calls: 1, fix: "", errs: 0, usd: r.usd, model: r.model, pdfm: { pages, script: r.script } });
+  const pm = pdfmOf(sid);
+  const s = getSeries(sid);
+  if (pm && s && s.plan) {
+    const titles: Record<number, string> = {};
+    s.plan.shorts.forEach((x, i) => (titles[i + 1] = x.title));
+    if (r.script.title) titles[k] = String(r.script.title).slice(0, 40);
+    updatePlanText(sid, pdfmPlanText(s.plan.series, pm.windows, titles));
+  }
+}
+
+function startPdfm(c: Ctx, k: number): void {
+  const pm = pdfmOf(c.sid);
+  const pages = pm?.windows[k - 1];
+  if (!pm || !pages) return;
+  c.started.add(k);
+  c.failed.delete(k);
+  const job: Job = { ctl: new AbortController(), t0: Date.now(), message: `${pdfmLabel(pages)} 공식을 푸는 대본을 쓰는 중` };
+  const off = () => job.ctl.abort();
+  c.ctl.signal.addEventListener("abort", off);
+  c.inflight.set(k, job);
+  syncJobs(c);
+  const t0 = Date.now();
+  void writePdfm(c.doc, pages, job.ctl.signal, (m) => {
+    job.message = m;
+    syncJobs(c);
+  })
+    .then((r) => {
+      if (run2 !== c || c.stopped) return;
+      c.spent = Math.round((c.spent + r.usd) * 1e6) / 1e6;
+      c.shortUsd.push(r.usd);
+      addUsd(r.usd);
+      logRun(c, { stage: "short", k, pages, t0, usd: r.usd, cacheRead: 0, model: r.model });
+      landPdfm(c.sid, k, pages, r);
+      used = true;
+      aheadOff = false;
+      c.ready.add(k);
+      shortReady(c.sid, k);
+      c.waiters.get(k)?.(true);
+      c.waiters.delete(k);
+    })
+    .catch((e: unknown) => {
+      c.started.delete(k);
+      const err = e instanceof ApiError ? e : new ApiError("연결이 잠깐 끊겼어요. 다시 눌러 주세요", "NETWORK");
+      if (err.code !== "CANCELLED" || (!c.stopped && run2 === c)) c.failed.add(k);
+      if (err.code !== "CANCELLED") {
+        console.info("[film pdfm] short", k, "failed", err.code, err.message);
+        if (k === 1 || c.forced.has(k)) set({ error: { kind: "short", sid: c.sid, k, message: err.message, code: err.code }, ...(DEAD.has(err.code) ? { avail: "none" as const } : {}) });
+        if (DEAD.has(err.code)) c.paused = true;
+      }
+      c.waiters.get(k)?.(false);
+      c.waiters.delete(k);
+    })
+    .finally(() => {
+      c.ctl.signal.removeEventListener("abort", off);
+      c.inflight.delete(k);
+      c.forced.delete(k);
+      pumpPdfm(c);
+    });
+}
+
+function pumpPdfm(c: Ctx): void {
+  if (run2 !== c || c.stopped) return;
+  while (c.queue.length && c.inflight.size < PDFM_CAP) {
+    const k = c.queue.shift()!;
+    if (c.ready.has(k) || c.started.has(k)) continue;
+    if (c.paused && !c.forced.has(k)) {
+      c.queue.unshift(k);
+      break;
+    }
+    startPdfm(c, k);
+  }
+  syncJobs(c);
+  if (c.inflight.size) return;
+  const left = c.queue.filter((k) => !c.ready.has(k));
+  if (left.length && c.paused) {
+    pauseProgress(left.length, `나머지 ${left.length}편은 눌러서 만들 수 있어요`);
+    setRun({ stage: "paused", message: `나머지 ${left.length}편은 눌러서 만들 수 있어요` });
+  } else if (!left.length) {
+    const message = c.failed.size ? `${c.ready.size}편을 만들었어요. ${c.failed.size}편은 만들지 못했어요` : "다 만들었어요";
+    doneProgress(message);
+    setRun({ stage: "done", message });
+    console.info("[film pdfm] 합계", `${c.ready.size}편`, `${Math.round((Date.now() - c.t0) / 1000)}s`, `$${c.spent.toFixed(4)}`);
+  }
+  if (gen.busy && gen.busy.kind === "short" && gen.busy.sid === c.sid) set({ busy: null });
+}
+
+/** 원본 PDF 모션그래픽으로 시리즈를 만든다: 공식 쪽 고르기(코드) → 편마다 대본 한 번 (Sonnet) */
+export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
+  if (gen.avail !== "ok" || !makeRoom() || (run2 && !run2.stopped && gen.v2 && ["read", "inventory", "map", "write"].includes(gen.v2.stage))) return null;
+  const want = pagesIn(inp.range);
+  const use = inp.kinds.map((p) => p.n).filter((n) => !want.size || want.has(n));
+  if (!use.length) return null;
+  const c = newCtx({ doc: inp.doc, kinds: new Map(inp.kinds.map((p) => [p.n, p.kind])), text: new Map(inp.pages.map((p) => [p.n, p.text])), npages: use.length });
+  c.budget = Infinity;
+  run2 = c;
+  const t0 = Date.now();
+  startProgress("자료를 읽고 있어요");
+  set({
+    busy: { kind: "plan", sid: "", k: 0, message: "쪽마다 글과 공식 자리를 읽는 중", titles: [], t0 },
+    error: null,
+    v2: { sid: "", stage: "read", jobs: [], left: [], failed: [], ready: [], total: 0, usd: 0, budget: c.budget, t0, message: "쪽마다 글과 공식 자리를 읽는 중", titles: [] },
+  });
+  const live = () => run2 === c && !c.stopped;
+  try {
+    // ── 읽기: 쪽 글과 자리 (파일을 고를 때 이미 읽어 두었다) ──
+    const texts = await pageTextsOf(c.doc);
+    stepProgress("read", 1);
+    if (!live()) throw new ApiError("취소했어요", "CANCELLED");
+
+    // ── 공식 쪽 찾기: 코드만 (AI 없음) ──
+    setRun({ stage: "inventory", message: "공식이 몰린 쪽을 찾는 중" });
+    const scores = new Map<number, number>();
+    const chars = new Map<number, number>();
+    for (const n of use) {
+      scores.set(n, formulaScore(wordsOf(texts[n] || [], 1.414)));
+      chars.set(n, (c.text.get(n) || "").length);
+    }
+    const windows = pickWindows(scores, chars, pdfmShortsFor(use.length)).filter((w) => w.length);
+    console.info("[film pdfm] 공식 점수", [...scores.entries()].filter(([, v]) => v >= 6).map(([n, v]) => `p${n}:${v}`).join(" "), "→", windows.map((w) => w.join("-")).join(", "));
+    if (!windows.length) throw new ApiError("읽을 글자가 있는 쪽을 찾지 못했어요. 다른 자료로 해 주세요", "BAD_INPUT");
+    const formulaPages = [...scores.values()].filter((v) => v >= 6).length;
+    addTerms(formulaPages, []);
+    stepProgress("inventory", 1, `공식 쪽 ${formulaPages}곳을 찾았어요`);
+
+    // ── 편 나누기: 쪽 묶음마다 한 편 ──
+    const titles = windows.map((w) => `${pdfmLabel(w)} 공식 풀이`);
+    setRun({ stage: "map", message: "편을 나누는 중", titles });
+    addTerms(0, titles);
+    // 편에 쓸 쪽 그림을 미리 그려 둔다 (재생기가 바로 띄운다)
+    const all = [...new Set(windows.flat())];
+    for (let i = 0; i < all.length; i++) {
+      await hiresUrl(c.doc, all[i]);
+      if (!live()) throw new ApiError("취소했어요", "CANCELLED");
+      stepProgress("map", (i + 1) / all.length);
+    }
+    const series = (inp.label || inp.topic || "내 자료").replace(/\.[a-z0-9]+$/i, "").slice(0, 40);
+    const last = inp.kinds.length ? inp.kinds[inp.kinds.length - 1].n : 0;
+    const sid = addSeries({
+      kicker: "내 자료 · " + (inp.label || inp.topic || "주제").slice(0, 40),
+      planText: pdfmPlanText(series, windows),
+      secs: Math.round((Date.now() - t0) / 1000),
+      cut: false,
+      usd: 0,
+      ...(inp.file && last ? { file: inp.file, start: use[0], to: use[use.length - 1], last } : {}),
+      doc: c.doc,
+      pages: use.length,
+      pdfm: windows,
+    });
+    c.sid = sid;
+    used = true;
+    aheadOff = false;
+    setSeries(sid, windows.length);
+    stepProgress("map", 1, "1편을 쓰는 중");
+    stepProgress("short1", 0.05);
+    set({ busy: null });
+    setRun({ sid, stage: "write", total: windows.length, message: "편마다 대본을 쓰는 중" });
+    c.queue = windows.map((_, i) => i + 1);
+    pumpPdfm(c);
+    return sid;
+  } catch (e) {
+    const err = e instanceof ApiError ? e : new ApiError("연결이 잠깐 끊겼어요. 다시 눌러 주세요", "NETWORK");
+    c.ctl.abort();
+    if (run2 === c) {
+      if (err.code === "CANCELLED") {
+        failProgress("그만뒀어요");
+        set({ busy: null, v2: gen.v2 ? { ...gen.v2, stage: "stopped", message: "그만뒀어요", jobs: [] } : null });
+      } else {
+        failProgress(err.message);
+        set({ busy: null, v2: gen.v2 ? { ...gen.v2, stage: "error", message: err.message, jobs: [] } : null, error: { kind: "plan", sid: "", k: 0, message: err.message, code: err.code } });
+      }
+    }
+    return null;
+  }
+}
+
+/** 원본 PDF 시리즈의 문맥 (다시 연 시리즈에서 한 편을 누를 때) */
+function pdfmCtx(sid: string): Ctx | null {
+  const pm = pdfmOf(sid);
+  const s = getSeries(sid);
+  if (!pm || !s) return null;
+  const c = newCtx({ doc: pm.doc, kinds: new Map(), text: new Map(), npages: 1, sid });
+  c.budget = Infinity;
+  for (const k of madeKs(s)) c.ready.add(k);
+  return c;
+}
+
+function resumePdfm(sid: string): boolean {
+  let c = run2 && run2.sid === sid ? run2 : null;
+  if (!c) {
+    c = pdfmCtx(sid);
+    if (!c) return false;
+    run2 = c;
+  }
+  if (c.stopped) {
+    c.stopped = false;
+    c.ctl = new AbortController();
+  }
+  c.paused = false;
+  const total = pdfmOf(sid)?.windows.length ?? 0;
+  for (let k = 1; k <= total; k++) if (!c.ready.has(k) && !c.started.has(k) && !c.queue.includes(k) && !entryOk(sid, k)) c.queue.push(k);
+  set({ v2: { sid, stage: "write", jobs: [], left: c.queue.slice(), failed: [], ready: [...c.ready], total, usd: c.spent, budget: c.budget, t0: Date.now(), message: "편마다 대본을 쓰는 중", titles: [] } });
+  pumpPdfm(c);
+  return true;
+}
+
+async function makeShortPdfm(sid: string, k: number, opts: { ahead?: boolean; redo?: boolean }): Promise<boolean> {
+  if (opts.ahead) return false;
+  let c = run2 && run2.sid === sid ? run2 : null;
+  if (!c) {
+    if (run2 && !run2.stopped && run2.inflight.size) return false;
+    c = pdfmCtx(sid);
+    if (!c) return false;
+    run2 = c;
+    set({ v2: { sid, stage: "write", jobs: [], left: [], failed: [], ready: [...c.ready], total: pdfmOf(sid)?.windows.length ?? 0, usd: 0, budget: c.budget, t0: Date.now(), message: "", titles: [] } });
+  }
+  if (c.stopped) {
+    c.stopped = false;
+    c.ctl = new AbortController();
+  }
+  if (c.inflight.has(k)) return new Promise((res) => c!.waiters.set(k, res));
+  if (opts.redo) c.ready.delete(k);
+  c.started.delete(k);
+  c.forced.add(k);
+  c.failed.delete(k);
+  c.queue = [k, ...c.queue.filter((x) => x !== k)];
+  clearGenError();
+  const p = new Promise<boolean>((res) => c!.waiters.set(k, res));
+  pumpPdfm(c);
+  return p;
 }

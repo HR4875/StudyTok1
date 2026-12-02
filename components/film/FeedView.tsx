@@ -20,6 +20,8 @@ import EndSheet, { hasExam } from "./EndSheet";
 import ExplainSheet, { StageRail, beatRefs, explainAuto, refAt, shortRef, sourceAt, takeAuto, type SourceAt } from "./ExplainSheet";
 import { Ahead, Settings } from "./Player";
 import { EMPTY_VIEW, createPlayer, spanOf, type PlayerApi, type PlayerView } from "./PlayerEngine";
+import { createPdfmPlayer } from "./pdfm/player";
+import { pdfmShortOf } from "./pdfm/view";
 import ReportSheet, { isReported, MoreMenu } from "./ReportSheet";
 import SourceSheet from "./SourceSheet";
 import Still from "./Still";
@@ -151,7 +153,9 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
     if (!svg || !wrap || !box || !segs || !time) return;
     started.current = false;
     let was = false;
-    const p = createPlayer({
+    const pdfm = pdfmShortOf(sid, k);
+    const make = (args: Parameters<typeof createPlayer>[0]): PlayerApi => (pdfm ? createPdfmPlayer({ ...args, pdfm }) : createPlayer(args));
+    const p = make({
       sid,
       k,
       script,

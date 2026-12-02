@@ -5,6 +5,7 @@ import { createDirector, type FilmInfo } from "@/lib/film";
 import { getSeries, loadShort, skinFor } from "@/lib/film/store";
 import { isV2 } from "@/lib/film/core";
 import { barsFor } from "@/lib/film/skins";
+import { PdfmPoster, pdfmShortOf } from "./pdfm/view";
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -18,6 +19,12 @@ export function posterTime(info: FilmInfo): number {
 export const STILL_OPTS = { skin: "paper", interactive: false, fancy: false, brand: "" } as const;
 
 export default function Still({ sid, k }: { sid: string; k: number }) {
+  // 원본 PDF 모션그래픽 편은 첫 쪽 그림이 포스터다
+  if (pdfmShortOf(sid, k)) return <PdfmPoster sid={sid} k={k} />;
+  return <ScriptStill sid={sid} k={k} />;
+}
+
+function ScriptStill({ sid, k }: { sid: string; k: number }) {
   const ref = useRef<SVGSVGElement>(null);
   const sh = loadShort(sid, k);
   const script = sh && sh.scenes ? sh.script : null;

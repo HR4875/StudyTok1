@@ -39,6 +39,7 @@ export const COPY = {
     { b: `약 ${shorts}개`, c: "로 나눌게요" },
   ],
   makeCost: (pages: number, krw: number) => `${pages}쪽에 약 ${won(roundWon(krw))}원이에요`,
+  makeReadyHint: "개념 순서대로 짧게 나눠 드려요",
   makeTopic: "PDF 없이 주제만 적기",
   makeTopicLabel: "주제",
   makeTopicPh: "예: 경제적 주문량(EOQ)",

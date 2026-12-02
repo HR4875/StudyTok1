@@ -18,6 +18,7 @@ import RollingNumber from "./RollingNumber";
 import Toast from "./Toast";
 import PdfmWaiting from "@/components/pdfm/PdfmWaiting";
 import { makeFromPdf } from "@/lib/pdfm/make";
+import { pdfmShortsFor } from "@/lib/film/pdfm";
 import { setDebug, useJob } from "@/lib/pdfm/store";
 
 // 원본 PDF 모션그래픽(1202_C 방식)은 PDF 원본 바이트가 필요하다. 고른 PDF를 여기 들고 있는다 (탭을 닫으면 사라진다).
@@ -275,8 +276,9 @@ export default function TossMake() {
             </b>
             {isPdf ? (
               <>
-                {" 자료예요 · 공식이 많은 쪽을 "}
-                <b>앱이 골라요</b>
+                {" 자료예요 · 공식이 몰린 쪽으로 숏폼 "}
+                <b>{`약 ${pdfmShortsFor(pages)}편`}</b>
+                {"을 만들어요"}
               </>
             ) : (
               <>
@@ -335,7 +337,7 @@ export default function TossMake() {
             disabled={!has || !ok || d.reading || making}
             onClick={() => {
               if (!ok || blocking(gen) || d.reading) return;
-              if (isPdf) return startPdfm();
+              // PDF: 공식이 몰린 쪽 묶음마다 한 편씩, 최대 6편 시리즈 (1202_C). 시리즈·오답노트·1·3·7 복습과 이어진다
               if (!topicOpen && d.topic && d.pages) setDraft({ topic: "" });
               void submit(v2);
             }}
@@ -343,19 +345,6 @@ export default function TossMake() {
             {COPY.makeCta}
           </button>
         )}
-        {isPdf && ok && !d.reading ? (
-          <button
-            type="button"
-            className="textbtn tcenter"
-            disabled={making}
-            onClick={() => {
-              if (blocking(gen)) return;
-              void submit(v2);
-            }}
-          >
-            전체를 여러 편 시리즈로 만들기
-          </button>
-        ) : null}
       </div>
     </div>
   );

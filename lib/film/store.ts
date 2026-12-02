@@ -7,6 +7,7 @@ import { FILM_LIMITS } from "./types";
 import { briefOf, checkScript, isV2Plan, parsePlan, usablePlan, type Checked, type SeriesPlan } from "./plan";
 import { BUILT_DESIGN, designForShort, type DesignPick } from "./design";
 import { SKINS, forcedSkin } from "./skins";
+import type { PdfmShort } from "./pdfm";
 
 export const BRAND = "StudyTok";
 export const SPEEDS: readonly number[] = [1, 1.1, 1.25, 1.5];
@@ -58,6 +59,8 @@ export interface MadeSeries {
   pages?: number;
   figures?: number[];
   blank?: number[];
+  /** 원본 PDF 모션그래픽 시리즈: 편마다 쓸 쪽 (1편부터). 있으면 편을 /api/film/pdfm 으로 만든다 */
+  pdfm?: number[][];
 }
 
 /** 내가 만든 한 편 */
@@ -75,6 +78,8 @@ export interface MadeShort {
   at: number;
   /** v2: "=== STUDY" 아래 공부 줄 (QUIZ / PROB / EXPLAIN …). 읽을 때 대본 뒤에 붙인다 (rawOf) */
   study?: string;
+  /** 원본 PDF 모션그래픽 (lib/film/pdfm.ts): 쓴 쪽과 대본. 있으면 PDF 재생기가 그린다 */
+  pdfm?: PdfmShort;
 }
 
 export type ShortEntry =
@@ -192,7 +197,7 @@ function cleanMade(v: unknown): Made {
   if (isObj(v.shorts))
     for (const [key, m] of Object.entries(v.shorts)) {
       if (!SHORT_KEY.test(key) || !isObj(m) || typeof m.raw !== "string") continue;
-      out.shorts[key] = { raw: m.raw, secs: num(m.secs), calls: num(m.calls), fix: m.fix === "patch" || m.fix === "rewrite" ? m.fix : "", errs: num(m.errs), usd: num(m.usd), model: typeof m.model === "string" ? m.model : "", at: num(m.at), ...(typeof m.study === "string" && m.study.trim() ? { study: m.study } : {}) };
+      out.shorts[key] = { raw: m.raw, secs: num(m.secs), calls: num(m.calls), fix: m.fix === "patch" || m.fix === "rewrite" ? m.fix : "", errs: num(m.errs), usd: num(m.usd), model: typeof m.model === "string" ? m.model : "", at: num(m.at), ...(typeof m.study === "string" && m.study.trim() ? { study: m.study } : {}), ...cleanPdfm(m.pdfm) };
     }
   return out;
 }
@@ -208,7 +213,20 @@ function cleanV2(d: Record<string, unknown>): Partial<MadeSeries> {
   if (figures) out.figures = figures;
   const blank = pageList(d.blank);
   if (blank) out.blank = blank;
+  if (Array.isArray(d.pdfm)) {
+    const w = (d.pdfm as unknown[]).map(pageList).filter((x): x is number[] => !!x && x.length > 0).slice(0, 12);
+    if (w.length) out.pdfm = w;
+  }
   return out;
+}
+
+/** 원본 PDF 모션그래픽 편: 쪽 목록과 대본(장면 배열)이 있을 때만 남긴다 */
+function cleanPdfm(v: unknown): { pdfm?: PdfmShort } {
+  if (!isObj(v) || !isObj(v.script)) return {};
+  const pages = pageList(v.pages);
+  const sc = v.script as Record<string, unknown>;
+  if (!pages || !pages.length || !Array.isArray(sc.scenes) || !sc.scenes.length) return {};
+  return { pdfm: { pages, script: { ...(typeof sc.title === "string" ? { title: sc.title.slice(0, 80) } : {}), scenes: (sc.scenes as unknown[]).filter(isObj).slice(0, 20) as Record<string, unknown>[] } } };
 }
 
 /** 대본과 공부 줄을 하나로: v2 편은 "=== STUDY" 아래를 따로 받아 두었다가 읽을 때 붙인다 (대본 쪽이 이미 STUDY를 품었으면 그대로) */
@@ -513,6 +531,12 @@ export function addShort(sid: string, k: number, rec: Omit<MadeShort, "at">): vo
   s.series = build(s.made);
   write("made", s.made);
   emit();
+}
+
+/** 원본 PDF 모션그래픽 시리즈면 PDF 지문과 편마다 쓸 쪽. 아니면 null */
+export function pdfmOf(sid: string): { doc: string; windows: number[][] } | null {
+  const d = init().made.series.find((x) => x.id === sid);
+  return d && d.pdfm && d.doc ? { doc: d.doc, windows: d.pdfm } : null;
 }
 
 /** v2 시리즈의 원문 정보: 1단계 목록, 원문 PDF 지문, 쪽 분류. v1 시리즈면 null */

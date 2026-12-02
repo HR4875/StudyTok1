@@ -12,6 +12,7 @@ import { blip } from "@/components/film/PlayerAudio";
 import { quizOf, type Tag } from "@/components/film/FeedView";
 import { DUR, haptic, shake } from "./motion";
 import Sheet from "./Sheet";
+import { PdfmHint } from "@/components/film/pdfm/view";
 
 const RichText = ({ r }: { r: Rich }) => (
   <>
@@ -94,6 +95,8 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
     <div className="tquiz">
       <div className="tqcard">
         <p className="t7 tblue">{kick}</p>
+        {/* 원본 PDF 모션그래픽 편: 퀴즈를 푸는 동안 위쪽에 힌트 공식 (시트가 올라와도 보인다) */}
+        <PdfmHint sid={sid} k={q.k ?? k} />
         {/* the question shows once: in the sheet while it is up, on the card otherwise */}
         <p className="t3" style={open ? { visibility: "hidden" } : undefined} aria-hidden={open || undefined}>
           {q.q}

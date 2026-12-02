@@ -56,3 +56,33 @@ export const FILM_V2_SERVER: boolean = ENV_V2 && !ENV_OFF;
 
 /** Server routes: FILM_V2=0 closes the v2 routes (the kill switch). Read per request so a test can set the env. */
 export const v2RoutesOff = (): boolean => process.env.FILM_V2 === "0" || process.env.NEXT_PUBLIC_FILM_V2 === "0";
+
+// 원본 PDF 모션그래픽 (1202_C): PDF 쪽 그림을 띄우고 공식을 잘라 들어 올려 푸는 방식으로 편을 만든다 (lib/film/pdfm.ts).
+// 기본으로 켜져 있다. 끄기: env NEXT_PUBLIC_FILM_PDFM=0, 또는 주소에 ?pdfm=0 (이 기기에 기억한다, ?pdfm=1 로 다시 켠다).
+const PDFM_KEY = "film.pdfm";
+const PDFM_ENV = process.env.NEXT_PUBLIC_FILM_PDFM;
+export function filmPdfm(): boolean {
+  if (PDFM_ENV === "0") return false;
+  if (PDFM_ENV === "1") return true;
+  if (typeof window === "undefined") return false;
+  let url: string | null = null;
+  try {
+    url = new URLSearchParams(window.location.search).get("pdfm");
+  } catch {
+    url = null;
+  }
+  try {
+    if (url === "1") window.localStorage.setItem(PDFM_KEY, "1");
+    else if (url === "0") window.localStorage.setItem(PDFM_KEY, "0");
+  } catch {
+    // 저장이 막힌 창: 주소만 센다
+  }
+  if (url === "1") return true;
+  if (url === "0") return false;
+  // 1202 결정: PDF는 원본 PDF 모션그래픽이 기본이다. ?pdfm=0 을 기억한 기기만 예전 방식(v2)으로 만든다
+  try {
+    return window.localStorage.getItem(PDFM_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}

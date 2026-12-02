@@ -379,7 +379,8 @@ function Finish({ script, res, onAgain, onRetry }: { script: PdfmScript; res: { 
           <circle cx="48" cy="48" r="44" />
           <path d="M30 49 l12 12 l24 -26" />
         </svg>
-        <h2>한 편 끝! 잘했어요</h2>
+        {/* 다 맞혔을 때만 칭찬한다 (퀴즈가 없으면 그냥 끝 인사) */}
+        <h2>{res.total && res.right === res.total ? "한 편 끝! 잘했어요" : "한 편 끝났어요"}</h2>
         <p className="sub">{script.title}</p>
         {res.total ? (
           <div className="score">

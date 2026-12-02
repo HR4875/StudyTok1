@@ -178,6 +178,39 @@ export function ensurePage(doc: string, n: number): Promise<PageImg | null> {
   return p;
 }
 
+/** 쪽마다 글 조각과 자리 (원본 PDF 모션그래픽이 단어를 잘라 올릴 때 쓴다) */
+export async function pageTextsOf(doc: string): Promise<Record<number, PageText[]>> {
+  const m = await getMeta(doc);
+  return m ? m.texts : {};
+}
+
+/** 원본 PDF 모션그래픽용 큰 쪽 그림 (긴 변 2000px): 공식을 2배 넘게 키워도 또렷하게. 파일이 닫혔으면 보통 그림으로 */
+const HI_PX = 2000;
+export async function hiresUrl(doc: string, n: number): Promise<{ url: string; w: number; h: number } | null> {
+  const key = "hi:" + imgKey(doc, n);
+  const u = urls.get(key);
+  const m0 = mem.get(key);
+  if (u && m0) return { url: u, w: m0.w, h: m0.h };
+  let img = m0 ?? null;
+  if (!img) {
+    const v = await idbGet<PageImg>(IMG, key);
+    if (v && v.blob instanceof Blob) img = v;
+  }
+  if (!img && open && open.doc === doc && n >= 1 && n <= open.pdf.numPages) {
+    try {
+      img = await renderPageBlob(open.pdf, n, HI_PX, 0.82);
+      await idbPut(IMG, key, img);
+    } catch {
+      img = null;
+    }
+  }
+  if (!img) return pageUrl(doc, n);
+  mem.set(key, img);
+  const url = URL.createObjectURL(img.blob);
+  urls.set(key, url);
+  return { url, w: img.w, h: img.h };
+}
+
 /** 화면에 띄울 주소 (object URL). 그림이 없으면 null */
 export async function pageUrl(doc: string, n: number): Promise<{ url: string; w: number; h: number } | null> {
   const img = await ensurePage(doc, n);

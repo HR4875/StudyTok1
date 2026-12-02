@@ -5,7 +5,7 @@ import { pickPages, blocksOf, type SourcePage } from "@/lib/film/plan";
 import { FILM_LIMITS, type FilmImage } from "@/lib/film/types";
 import { readDocx } from "@/lib/film/docx";
 import { hashBytes, isScannedDoc, openPdf, pageKinds, readPdfPages } from "@/lib/pdf";
-import { filmV2 } from "@/lib/film/flags";
+import { filmPdfm, filmV2 } from "@/lib/film/flags";
 import { metaOf, needsImage, prerender, putMeta, setOpenDoc, type PageMeta } from "@/lib/film/pages";
 
 export interface MakeDraft {
@@ -141,7 +141,7 @@ export async function takeFile(f: File): Promise<void> {
           pages = read.map((p) => ({ n: p.n, text: p.text }));
           const chars = read.reduce((a, p) => a + p.chars, 0);
           const p = pickPages(pages, "", FILM_LIMITS.sourceChars);
-          if (filmV2()) {
+          if (filmV2() || filmPdfm()) {
             // v2 (design-final §2.1): 쪽마다 빈 쪽·그림 쪽·수식 쪽·글 쪽을 가리고, 그림으로 보낼 쪽은 쉬는 틈에 미리 그린다
             const hash = await hashBytes(buf);
             const info = await pageKinds(doc, {
