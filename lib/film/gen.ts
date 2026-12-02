@@ -1104,7 +1104,7 @@ function pdfmPlanText(series: string, windows: number[][], titles: Record<number
   return out.join("\n") + "\n";
 }
 
-/** 한 편의 자료(쪽마다 번호 붙은 단어)를 짜서 /api/film/pdfm 을 부른다 */
+/** 한 편의 자료(쪽마다 번호 붙은 단어)를 짜서 /api/film/pdfm/series 를 부른다 */
 async function writePdfm(doc: string, pages: number[], signal: AbortSignal, onStatus: (m: string) => void): Promise<{ script: PdfmScript; raw: string; usd: number; secs: number; model: string }> {
   const texts = await pageTextsOf(doc);
   const pp: { n: number; words: ReturnType<typeof wordsOf> }[] = [];

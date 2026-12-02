@@ -59,7 +59,7 @@ export interface MadeSeries {
   pages?: number;
   figures?: number[];
   blank?: number[];
-  /** 원본 PDF 모션그래픽 시리즈: 편마다 쓸 쪽 (1편부터). 있으면 편을 /api/film/pdfm 으로 만든다 */
+  /** 원본 PDF 모션그래픽 시리즈: 편마다 쓸 쪽 (1편부터). 있으면 편을 /api/film/pdfm/series 로 만든다 */
   pdfm?: number[][];
 }
 

@@ -183,7 +183,7 @@ export const FILM_LIMITS = {
 
 // ── 원본 PDF 모션그래픽 (1202_C): 쪽 고르기는 코드, 편마다 Sonnet 한 번 (lib/film/pdfm.ts) ──
 
-/** POST /api/film/pdfm: 한 편의 쪽들과 단어 목록 */
+/** POST /api/film/pdfm/series: 한 편의 쪽들과 단어 목록 */
 export interface FilmPdfmRequest {
   /** 쪽마다 번호 붙은 단어 목록 (lib/film/pdfm.ts 의 pdfmInput) */
   input: string;
