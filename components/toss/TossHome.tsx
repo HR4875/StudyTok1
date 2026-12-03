@@ -13,6 +13,7 @@ import ThemeSetting from "./ThemeSetting";
 import { listVideos, usePdfm } from "@/lib/pdfm/store";
 import { HOST } from "@/lib/film/host";
 import { Loop } from "@/components/film/BrowseView";
+import { useEffect, useRef, useState } from "react";
 
 /** STUDY T@K 워드마크 (디자인팀장 11/16 C안, 12/2 결정으로 유지) */
 export const Wordmark = ({ big }: { big?: boolean }) => (
@@ -20,6 +21,48 @@ export const Wordmark = ({ big }: { big?: boolean }) => (
     STUDY{big ? <br /> : " "}T<span>@</span>K
   </b>
 );
+
+/** 홈 큰 모션그래픽: 좌우로 넘기는 예시 영상들, 오른쪽 아래 점으로 몇 번째인지 (12/3 사용자 요청) */
+const HERO: { src: string; name: string }[] = [
+  { src: HOST.heroVideo, name: "포지셔닝 맵" },
+  { src: HOST.designVideos + "a.mp4", name: "빛나는 입체" },
+  { src: HOST.designVideos + "b.mp4", name: "잉크와 종이" },
+  { src: HOST.designVideos + "c.mp4", name: "3D 콘솔" },
+  { src: HOST.designVideos + "d.mp4", name: "점과 칸" },
+  { src: HOST.designVideos + "e.mp4", name: "아이소메트릭" },
+];
+
+function HeroCarousel({ paused, style }: { paused: boolean; style: React.CSSProperties }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const f = () => setOn(Math.max(0, Math.min(HERO.length - 1, Math.round(el.scrollLeft / Math.max(1, el.clientWidth)))));
+    el.addEventListener("scroll", f, { passive: true });
+    return () => el.removeEventListener("scroll", f);
+  }, []);
+  const go = (i: number) => ref.current?.scrollTo({ left: i * ref.current.clientWidth, behavior: "smooth" });
+  return (
+    <div className="hvid thvid tstag" style={style}>
+      <div className="thslides" ref={ref} aria-roledescription="carousel" aria-label="모션그래픽 예시">
+        {HERO.map((h, i) => (
+          <a key={h.src} className="thslide" href="#m-ex" aria-label={`${h.name} 예시 (${i + 1}/${HERO.length}), 눌러서 예시 숏폼 보기`}>
+            <Loop src={h.src} paused={paused || i !== on} />
+          </a>
+        ))}
+      </div>
+      <span className="hplay" aria-hidden="true">
+        <Icon name="play" />
+      </span>
+      <div className="thdots" role="tablist" aria-label="예시 고르기">
+        {HERO.map((h, i) => (
+          <button key={h.src} type="button" role="tab" aria-selected={i === on} aria-label={h.name} className={i === on ? "on" : ""} onClick={() => go(i)} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const stag = (i: number) => ({ "--i": Math.min(i, 7) }) as React.CSSProperties;
 
@@ -42,12 +85,7 @@ export default function TossHome({ paused = false }: { paused?: boolean }) {
       {fresh ? (
         <>
           {/* 처음 온 사람에게 '비전'부터: 큰 모션그래픽(포지셔닝 맵), 바로 아래에서 즉시 만들기 (12/3 사용자 결정) */}
-          <a className="hvid thvid tstag" style={stag(row++)} href="#m-ex" aria-label="예시 숏폼 바로 보기">
-            <Loop src={HOST.heroVideo} paused={paused} />
-            <span className="hplay" aria-hidden="true">
-              <Icon name="play" />
-            </span>
-          </a>
+          <HeroCarousel paused={paused} style={stag(row++)} />
           <section className="tbrand tlite tstag" style={stag(row++)}>
             <Wordmark />
             <p className="tsl">자료만 올리면 숏폼 강의 완성</p>
