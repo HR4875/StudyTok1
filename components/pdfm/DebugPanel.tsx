@@ -32,7 +32,7 @@ export default function DebugPanel() {
 첫 화면 ${s1(st.firstScreenS)}초 · 대본 ${s1(st.scriptS)}초 · 조립 ${st.buildMs.toFixed(0)}ms
 비용 $${st.usd.toFixed(4)} (약 ${krw(st.usd).toLocaleString()}원) · 입력 ${st.inTok} 토큰 (캐시 읽기 ${st.cacheRead}) · 출력 ${st.outTok} 토큰
 모델 ${st.model} · 영상 ${st.videoS.toFixed(0)}초
-${st.log.length ? "코드 검사에서 뺀 장면: " + st.log.join(" / ") : "모든 장면 통과"}
+${st.log.filter((x) => x.startsWith("재요청")).map((x) => x + "\n").join("")}${st.log.filter((x) => !x.startsWith("재요청")).length ? "코드 검사에서 뺀 장면: " + st.log.filter((x) => !x.startsWith("재요청")).join(" / ") : "모든 장면 통과"}
 ${st.pickNote}`}
             </pre>
           ) : (

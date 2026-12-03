@@ -2,14 +2,14 @@
 // 원본 PDF 모션그래픽 만들기, 기기 쪽 (1202_C app.js에서 옮김): PDF를 기기에서 열어 쪽마다 단어 위치를 읽고,
 // 공식 기호가 가장 몰린 연속 1~3쪽을 앱이 고른다 (사용자에게 쪽 범위를 묻지 않는다). AI는 단어 목록만 받는다.
 import { getPdfJs, openPdf } from "@/lib/pdf";
-import type { PageData, Pages, Word } from "./types";
+import type { Concept, ConceptKind, PageData, Pages, Word } from "./types";
 
 type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 
 export interface OpenDoc {
   doc: PdfDoc;
   name: string;
-  info: Record<number, { words: Word[]; score: number; side?: number[] }>;
+  info: Record<number, { words: Word[]; score: number; side?: number[]; fonts?: string[]; cuts?: Record<number, [number, string][]> }>;
   picked: number[];
   pickNote: string;
 }
@@ -34,15 +34,17 @@ const glue = (a: string, b: string) => /[가-힣]/.test(a.slice(-1) + b[0]) || (
 
 /** 쪽의 글자 조각 → 단어 상자 [x0,y0,x1,y1,글자] (쪽 좌표, 위쪽이 0). 폭은 글자 수대로 나눈다.
  *  양쪽 맞춤 한글처럼 한 낱말이 여러 조각으로 온 것은 같은 줄에서 틈 없이 이어지면 다시 붙인다 (괄호·공식 조각은 붙이지 않는다) */
-async function words(doc: PdfDoc, n: number): Promise<Word[]> {
+async function words(doc: PdfDoc, n: number): Promise<{ ws: Word[]; fn: string[]; cuts: Record<number, [number, string][]> }> {
   const m = await getPdfJs();
   const pg = await doc.getPage(n);
   const vp = pg.getViewport({ scale: 1 });
   const tc = await pg.getTextContent();
   const out: Word[] = [];
+  const fn: string[] = []; // 단어마다 첫 조각의 글꼴 (pdf.js fontName). 개념 지도의 굵은 글씨 찾기에 쓴다
+  const cuts: Record<number, [number, string][]> = {}; // 이어 붙인 낱말에서 글꼴이 바뀐 자리와 그 글꼴 ("휴리스틱|에": 굵은 낱말 + 보통 조사)
   let prev: { yb: number; fh: number; b: number } | null = null; // 이어 붙일 수 있는 마지막 단어 (조각 끝에 공백이 없을 때만)
   for (const raw of tc.items) {
-    const it = raw as { str?: string; transform?: number[]; width?: number };
+    const it = raw as { str?: string; transform?: number[]; width?: number; fontName?: string };
     const s = it.str;
     if (!s || !s.trim() || !it.transform) {
       if (s) prev = null; // 공백 조각은 낱말 경계
@@ -79,16 +81,21 @@ async function words(doc: PdfDoc, n: number): Promise<Word[]> {
         a - prev.b > -fh * 0.3 &&
         a - prev.b < fh * 0.12
       ) {
+        const cl = (cuts[out.length - 1] ??= []);
+        if ((it.fontName || "") !== (cl.length ? cl[cl.length - 1][1] : fn[out.length - 1]) && cl.length < 6) cl.push([last[4].length, it.fontName || ""]);
         last[2] = +b.toFixed(1);
         last[1] = Math.min(last[1], y0);
         last[3] = Math.max(last[3], y1);
         last[4] += part;
-      } else out.push([+a.toFixed(1), y0, +b.toFixed(1), y1, part]);
+      } else {
+        out.push([+a.toFixed(1), y0, +b.toFixed(1), y1, part]);
+        fn.push(it.fontName || "");
+      }
       prev = k === parts.length - 1 && !br ? { yb, fh, b } : null;
     });
     if (!parts.length) prev = null;
   }
-  return out.slice(0, 1200);
+  return { ws: out.slice(0, 1200), fn: fn.slice(0, 1200), cuts };
 }
 
 const hOf = (w: Word) => w[3] - w[1];
@@ -220,9 +227,9 @@ export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: numbe
   for (let i = 1; i <= n; i++) {
     onPage?.(i, n);
     try {
-      const w = await words(doc, i);
+      const { ws: w, fn, cuts } = await words(doc, i);
       const side = sideOf(w, (await doc.getPage(i)).getViewport({ scale: 1 }).width);
-      info[i] = { words: w, score: score(w), side };
+      info[i] = { words: w, score: score(w), side, fonts: fn, cuts };
     } catch {
       info[i] = { words: [], score: 0 };
     }
@@ -238,7 +245,14 @@ export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: numbe
   return { doc, name, info, picked, pickNote };
 }
 
-export type Render = (doc: PdfDoc, n: number, width: number, q: number) => Promise<string>;
+/** 쪽 회색조 화소 (0 검정 ~ 255 흰색): 개념 지도가 굵은 글씨를 획 두께로 알아본다 (글꼴 이름이 같은 가짜 굵게·가변 글꼴 대비) */
+export interface Gray {
+  d: Uint8Array | Uint8ClampedArray;
+  w: number;
+  h: number;
+}
+/** 쪽 그림 그리기: data URL만, 또는 회색조 화소와 함께 */
+export type Render = (doc: PdfDoc, n: number, width: number, q: number) => Promise<string | { img: string; gray?: Gray }>;
 
 const render: Render = async (doc, n, width, q) => {
   const pg = await doc.getPage(n);
@@ -251,24 +265,138 @@ const render: Render = async (doc, n, width, q) => {
   x.fillStyle = "#fff";
   x.fillRect(0, 0, c.width, c.height);
   await pg.render({ canvasContext: x, viewport: vp, canvas: c } as Parameters<typeof pg.render>[0]).promise;
-  return c.toDataURL("image/jpeg", q);
+  let gray: Gray | undefined;
+  try {
+    const px = x.getImageData(0, 0, c.width, c.height).data;
+    const d = new Uint8Array(c.width * c.height);
+    for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+    gray = { d, w: c.width, h: c.height };
+  } catch {
+    gray = undefined;
+  }
+  return { img: c.toDataURL("image/jpeg", q), gray };
 };
 
-/** 고른 쪽의 그림·단어·곁글 번호. draw는 쪽 그림 그리기 (기본은 브라우저 canvas, 노드 하네스는 pdftoppm) */
+/** 단어의 글자 모양: 글꼴 갈래(굵기·기울임 꼬리표를 뗀 이름), 이름으로 본 굵게·기울임, 획 두께 (상자 높이에 대한 비, 모르면 NaN) */
+export interface Sty {
+  fam: string;
+  bold: boolean;
+  italic: boolean;
+  sw: number;
+  /** 이어 붙인 낱말에서 글꼴이 바뀐 글자 자리 (없으면 한 글꼴) */
+  cut?: number;
+}
+const BOLDNAME = /bold|black|heavy|demi|extra(?!-?light)|ultra(?!-?light)|headline|[-_,](?:B|EB|SB|XB)$|W[6-9]$/i;
+const famOf = (name: string) =>
+  name
+    .replace(/^[A-Z]{6}\+/, "")
+    .replace(/[-_,].*$/, "")
+    .replace(/(Extra|Ultra|Semi|Demi)?(Bold|Black|Heavy|Light|Thin|Medium|Regular|Italic|Oblique)+$/i, "")
+    .toLowerCase();
+
+/** 글꼴 이름 읽기: 그림을 그린 뒤라면 commonObjs에 이미 있고, 없으면 연산자 목록을 한 번 만든다 */
+async function fontInfo(pg: import("pdfjs-dist").PDFPageProxy, ids: string[]): Promise<Record<string, { name: string; bold: boolean; italic: boolean }>> {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  const out: Record<string, { name: string; bold: boolean; italic: boolean }> = {};
+  const has = (id: string) => {
+    try {
+      return pg.commonObjs.has(id);
+    } catch {
+      return false;
+    }
+  };
+  if (uniq.some((id) => !has(id)))
+    try {
+      await pg.getOperatorList();
+    } catch {
+      /* 글꼴 이름 없이 진행 */
+    }
+  for (const id of uniq) {
+    try {
+      if (!has(id)) continue;
+      const f = pg.commonObjs.get(id) as { name?: string; bold?: boolean; black?: boolean; italic?: boolean } | null;
+      const name = String(f?.name || "");
+      out[id] = { name, bold: !!(f?.bold || f?.black) || BOLDNAME.test(name.replace(/^[A-Z]{6}\+/, "")), italic: !!f?.italic || /italic|oblique/i.test(name) };
+    } catch {
+      /* 건너뜀 */
+    }
+  }
+  return out;
+}
+
+/** 획 두께: 단어 상자 안 어두운 화소 수 ÷ 가로·세로 어두운 토막 수의 평균, 상자 높이로 나눔. 바탕이 어두우면(흰 글씨 표 머리) NaN */
+function strokeOf(g: Gray, s: number, w: Word): number {
+  const x0 = Math.max(0, Math.floor(w[0] * s));
+  const x1 = Math.min(g.w, Math.ceil(w[2] * s));
+  const y0 = Math.max(0, Math.floor(w[1] * s));
+  const y1 = Math.min(g.h, Math.ceil(w[3] * s));
+  if (x1 - x0 < 3 || y1 - y0 < 5) return NaN;
+  const T = 165;
+  let dark = 0;
+  let hr = 0;
+  let vr = 0;
+  for (let y = y0; y < y1; y++) {
+    let pv = false;
+    const r = y * g.w;
+    for (let x = x0; x < x1; x++) {
+      const k = g.d[r + x] < T;
+      if (k) {
+        dark++;
+        if (!pv) hr++;
+      }
+      pv = k;
+    }
+  }
+  for (let x = x0; x < x1; x++) {
+    let pv = false;
+    for (let y = y0; y < y1; y++) {
+      const k = g.d[y * g.w + x] < T;
+      if (k && !pv) vr++;
+      pv = k;
+    }
+  }
+  if (dark < 10 || dark > (x1 - x0) * (y1 - y0) * 0.5) return NaN;
+  return (dark / hr + dark / vr) / 2 / (y1 - y0);
+}
+
+/** 고른 쪽의 그림·단어·곁글 번호·개념 지도. draw는 쪽 그림 그리기 (기본은 브라우저 canvas, 노드 하네스는 pdftoppm) */
 export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages> {
   const out: Pages = {};
   for (const n of o.picked) {
     const pg = await o.doc.getPage(n);
     const v = pg.getViewport({ scale: 1 });
-    const ws = o.info[n]?.words ?? (await words(o.doc, n));
+    let ws = o.info[n]?.words;
+    let fn = o.info[n]?.fonts;
+    let cuts = o.info[n]?.cuts;
+    if (!ws) ({ ws, fn, cuts } = await words(o.doc, n));
     const side = o.info[n]?.side ?? sideOf(ws, v.width);
+    const dr = await draw(o.doc, n, 1800, 0.8);
     const d: PageData = {
-      img: await draw(o.doc, n, 1800, 0.8),
+      img: typeof dr === "string" ? dr : dr.img,
       w: v.width,
       h: v.height,
       words: ws,
     };
     if (side.length) d.side = side;
+    try {
+      const gray = typeof dr === "string" ? undefined : dr.gray;
+      const fi = fn ? await fontInfo(pg, [...fn, ...Object.values(cuts ?? {}).flatMap((c) => c.map((x) => x[1]))]) : {};
+      const key = (id: string) => (fi[id] ? famOf(fi[id].name) + (fi[id].bold ? "/b" : "") : id);
+      /** 이어 붙인 낱말에서 글꼴 갈래·굵기가 처음 바뀐 글자 자리 (같은 글꼴의 다른 조각 묶음은 바뀐 것으로 보지 않는다) */
+      const cutOf = (i: number) => {
+        const k0 = fn ? key(fn[i]) : "";
+        return cuts?.[i]?.find((x) => key(x[1]) !== k0)?.[0];
+      };
+      const s = gray ? gray.w / v.width : 0;
+      const sty: Sty[] = ws.map((w, i) => {
+        const f = fn ? fi[fn[i]] : undefined;
+        return { fam: f ? famOf(f.name) || fn![i] : fn?.[i] || "", bold: !!f?.bold, italic: !!f?.italic, sw: gray ? strokeOf(gray, s, w) : NaN, cut: cutOf(i) };
+      });
+      const cs = conceptsOf(d, sty);
+      if (cs.length) d.concepts = cs;
+    } catch {
+      /* 개념 지도 없이 진행 */
+    }
     out[n] = d;
   }
   return out;
@@ -277,8 +405,441 @@ export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages>
 /** 블록 머리 줄: 그림·표·예제·학습목표 같은 캡션 ("<그림 5-3>과 같이"처럼 번호 뒤에 조사가 바로 붙으면 본문 문장) */
 const BLOCK = /^[■□●○◆◇▶▷•·\s]*([[<〈【(]?\s*(표|그림|도표|Figure|Fig\.|Table)\s*\d[\d.-]*(?:\([a-z\d]\))?(?![\d.-]*(?:\([a-z\d]\))?[\]>〉】)]?[가-힣])|[[<〈【(]?\s*예제\s*(\d|$|[[<〈【(:])|학습\s?목표|핵심\s?용어|생각해)/;
 
+/** 줄 글자: 단어 사이가 글자 높이의 0.12배보다 넓을 때만 띄운다 (한글 조각이 붙은 낱말은 붙여 쓴다) */
+function textOf(ws: Word[], ids: number[]): string {
+  let t = "";
+  ids.forEach((i, k) => {
+    if (k) {
+      const pv = ws[ids[k - 1]];
+      if (ws[i][0] - pv[2] > Math.min(hOf(ws[i]), hOf(pv)) * 0.12 || ws[i][1] > pv[3]) t += " ";
+    }
+    t += ws[i][4];
+  });
+  return t.trim();
+}
+const nH = (t: string) => (t.match(/[가-힣]/g) || []).length;
+const nL = (t: string) => (t.match(/[A-Za-z]/g) || []).length;
+const cut = (t: string, n = 30) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+
+interface Ln {
+  ids: number[];
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  h: number;
+  t: string;
+  side: boolean;
+  /** 굵은(강조) 글자 비율 */
+  em: number;
+  /** 칸 사이 넓은 틈 수 (표 줄) */
+  cells: number;
+}
+
+/** 획 두께 강조 기준: 본문 중앙값의 몇 배부터 굵은 글씨로 보나 */
+const INK = 1.35;
+/** 코드 줄 표지 */
+const CODE = /;\s*($|\/\/|\})|#(include|define)\b|\breturn\b[^,.]*;|\+\+|==|^\s*\d*\s*[{}]\s*$/;
+const PRI: Record<ConceptKind, number> = { equation: 0, table: 1, figure: 1, example: 2, goal: 2, term: 3, heading: 4, box: 5 };
+
+/** 개념 지도 (AI 없이, 정해진 규칙): 본문 속 굵은·다른 글꼴 낱말 = 용어, 크거나 번호 붙은 굵은 줄 = 제목,
+ *  오른쪽 끝 "(4-2)" 번호가 달린 따로 선 줄 = 식, 캡션(표·그림·예제·학습목표) = 그 블록 전체, 곁글의 굵은 머리 = 상자.
+ *  st가 없으면(글꼴·화소를 모를 때) 크기·번호·캡션만으로 찾는다. 쪽당 20개까지 (식·표·그림·예제·목표·용어 먼저) */
+export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
+  const ws = p.words;
+  if (ws.length < 5) return [];
+  const sd = new Set(p.side ?? []);
+  const mainIdx: number[] = [];
+  const sideIdx: number[] = [];
+  ws.forEach((_, i) => (sd.has(i) ? sideIdx : mainIdx).push(i));
+  if (!mainIdx.length) return [];
+  const H = med(mainIdx.map((i) => hOf(ws[i])));
+  const near = (h: number, base: number, tol = 0.15) => Math.abs(h / base - 1) < tol;
+
+  // 본문 글꼴·굵기·획 두께 기준: 본문 크기 단어의 한글 글자 수로 센다. 곁글은 곁글끼리 따로 (곁글 글꼴이 본문과 달라도 강조로 보지 않게)
+  type Base = { fam: string; bold: boolean; sw: number };
+  const baseOf = (idx: number[]): Base => {
+    const b: Base = { fam: "", bold: false, sw: NaN };
+    if (!st || !idx.length) return b;
+    const hb = med(idx.map((i) => hOf(ws[i])));
+    const fc: Record<string, number> = {};
+    let bc = 0;
+    let all = 0;
+    for (const i of idx) {
+      if (!near(hOf(ws[i]), hb)) continue;
+      const k = nH(ws[i][4]);
+      if (!k) continue;
+      fc[st[i].fam] = (fc[st[i].fam] || 0) + k;
+      all += k;
+      if (st[i].bold) bc += k;
+    }
+    b.fam = Object.keys(fc).sort((x, y) => fc[y] - fc[x])[0] ?? "";
+    b.bold = bc > all * 0.5;
+    const sws = idx.filter((i) => near(hOf(ws[i]), hb) && nH(ws[i][4]) >= 2 && st[i].fam === b.fam && Number.isFinite(st[i].sw)).map((i) => st[i].sw);
+    if (sws.length >= 12) b.sw = med(sws);
+    return b;
+  };
+  const bm = baseOf(mainIdx);
+  const bs = baseOf(sideIdx);
+  /** 글꼴로 본 강조: 이름이 굵은 글꼴(본문이 굵지 않을 때), 또는 본문과 다른 글꼴 갈래의 한글 낱말 (기울임은 제외) */
+  const byFont = (i: number, b: Base) => {
+    const t = ws[i][4];
+    const s = st![i];
+    return /[가-힣A-Za-z0-9]/.test(t) && ((s.bold && !b.bold) || (!!s.fam && !!b.fam && s.fam !== b.fam && nH(t) > 0 && !s.italic));
+  };
+  /** 강조 낱말: 이름이 굵은 글꼴(본문이 굵지 않을 때), 본문과 다른 글꼴의 한글, 본문보다 획이 INK배 이상 두꺼운 낱말
+   *  (같은 글꼴 이름의 가짜 굵게·가변 글꼴 굵기. 시험 자료에서 보통 글씨는 1.0~1.37배, 굵은 글씨는 1.4~1.6배) */
+  const emph = (i: number, loose = false): boolean => {
+    if (!st) return false;
+    const t = ws[i][4];
+    const s = st[i];
+    const b = sd.has(i) ? bs : bm;
+    if (byFont(i, b)) return true;
+    if (!/[가-힣A-Za-z0-9]/.test(t) || !Number.isFinite(b.sw) || !Number.isFinite(s.sw)) return false;
+    if (loose && /^(때|및|등|수|것|즉|또|그|이|저)$/.test(t)) return false;
+    return loose ? nH(t) >= 1 && s.sw >= b.sw * 1.15 : (nH(t) >= 2 || nL(t) >= 3) && s.sw >= b.sw * INK;
+  };
+  const E = ws.map((_, i) => emph(i));
+  // 한 글자 낱말·조사가 붙은 낱말("두 값의 평균을")은 옆 낱말이 강조일 때 느슨한 기준으로
+  // (글꼴로 찾은 강조 옆은 글꼴이 바뀐 자리에서 이미 끊기므로, 획 두께로 찾은 강조 옆만)
+  const inkE = (j: number) => E[j] && !!st && !byFont(j, sd.has(j) ? bs : bm);
+  for (let i = 0; i < ws.length; i++) if (!E[i] && (inkE(i - 1) || inkE(i + 1)) && emph(i, true)) E[i] = true;
+
+  const mk = (ids: number[], side: boolean): Ln => {
+    const hs = ids.map((i) => hOf(ws[i]));
+    const h = med(hs);
+    let cells = 0;
+    let ec = 0;
+    let ac = 0;
+    ids.forEach((i, k) => {
+      if (k && ws[i][0] - ws[ids[k - 1]][2] > h * 2) cells++;
+      const c = ws[i][4].replace(/[\s()[\]{}.,:;·]/g, "").length;
+      ac += c;
+      if (E[i]) ec += c;
+    });
+    return {
+      ids,
+      x0: Math.min(...ids.map((i) => ws[i][0])),
+      x1: Math.max(...ids.map((i) => ws[i][2])),
+      y0: Math.min(...ids.map((i) => ws[i][1])),
+      y1: Math.max(...ids.map((i) => ws[i][3])),
+      h,
+      t: textOf(ws, ids),
+      side,
+      em: ac ? ec / ac : 0,
+      cells,
+    };
+  };
+  const mainL = linesOf(ws, mainIdx).map((l) => mk(l, false));
+  const sideL = linesOf(ws, sideIdx).map((l) => mk(l, true));
+  const byY = (a: Ln, b: Ln) => a.y0 - b.y0 || a.x0 - b.x0;
+  // 본문 줄 폭: 본문 크기 줄 폭의 상위 10% (두 단 본문도 단 하나의 폭)
+  const widths = mainL.filter((L) => near(L.h, H)).map((L) => L.x1 - L.x0);
+  widths.sort((a, b) => a - b);
+  const colW = widths.length ? widths[Math.floor(widths.length * 0.9)] : p.w * 0.7;
+  const lefts = mainL.filter((L) => near(L.h, H) && L.x1 - L.x0 >= colW * 0.72).map((L) => L.x0);
+  const colL = lefts.length ? med(lefts) : 0;
+  /** 산문 줄: 본문 크기이고 본문 폭의 72% 이상, 표 칸 틈이 없다 */
+  const letters = (t: string) => (nH(t) + nL(t)) / Math.max(1, t.replace(/\s/g, "").length);
+  const prose = (L: Ln) => !L.side && near(L.h, H) && L.x1 - L.x0 >= colW * 0.72 && L.cells === 0 && letters(L.t) >= 0.5;
+  const edge = (L: Ln) => L.y1 < p.h * 0.05 || L.y0 > p.h * 0.955;
+
+  const found: (Concept & { y: number; side: boolean })[] = [];
+  const used = new Set<number>(); // 식·표·그림에 든 단어 (용어·제목 중복을 막는다)
+  const add = (kind: ConceptKind, label: string, ids: number[], side = false) => {
+    const u = [...new Set(ids)].sort((a, b) => a - b);
+    if (!u.length || !label.trim()) return;
+    found.push({ id: "", kind, label: cut(label.replace(/\s+/g, " ").trim()), ids: u, y: Math.min(...u.map((i) => ws[i][1])), side });
+  };
+  const lineOf = new Map<number, Ln>();
+  for (const L of [...mainL, ...sideL]) for (const i of L.ids) lineOf.set(i, L);
+
+  /** 띠 넓히기: 시작 줄들과 위아래로 붙은(틈 gap 이하) 산문 아닌 줄을 모은다 */
+  const band = (seed: Ln[], pool: Ln[], gap: number, dir: 0 | 1 | -1 = 0, stop?: (L: Ln) => boolean): Ln[] => {
+    const got = new Set(seed);
+    let top = Math.min(...seed.map((L) => L.y0));
+    let bot = Math.max(...seed.map((L) => L.y1));
+    for (let grow = true; grow; ) {
+      grow = false;
+      for (const L of pool) {
+        if (got.has(L)) continue;
+        const below = L.y0 >= bot - L.h * 0.3 && L.y0 - bot <= gap;
+        const above = L.y1 <= top + L.h * 0.3 && top - L.y1 <= gap;
+        const inside = L.y0 < bot - L.h * 0.3 && L.y1 > top + L.h * 0.3; // 겹침 (분수처럼 위아래로 걸친 줄 포함)
+        if (!(inside || (dir >= 0 && below) || (dir <= 0 && above))) continue;
+        if (stop?.(L)) continue;
+        got.add(L);
+        top = Math.min(top, L.y0);
+        bot = Math.max(bot, L.y1);
+        grow = true;
+      }
+    }
+    return [...got].sort(byY);
+  };
+  const isCap = (L: Ln) => BLOCK.test(L.t);
+
+  const headNo = /^(제\s*\d+\s*[장절편부강]|\d+(\.\d+)+\.?(\s|$|[가-힣])|\d{1,2}\.?\s|[IVX]+\.\s|CHAPTER|Chapter|PART|Part|LESSON|Unit|■|□|▶|◆)/;
+
+  // 1) 식: 줄 오른쪽 끝에 따로 선 "(4-2)" 번호 → 그 번호와 붙은 산문 아닌 줄들
+  const eqNo = /^[A-Za-z]?\d+[-.–]\d+[a-z]?$/;
+  const eqs: [number, Ln][] = [];
+  for (const i of mainIdx) {
+    if (!eqNo.test(ws[i][4]) || ws[i - 1]?.[4] !== "(" || ws[i + 1]?.[4] !== ")") continue;
+    const L = lineOf.get(i);
+    if (!L || L.ids[L.ids.length - 1] !== i + 1) continue;
+    const k = L.ids.indexOf(i - 1);
+    if (k > 0 && ws[i - 1][0] - ws[L.ids[k - 1]][2] < H * 2) continue; // 본문 속 "식 (4-1)로"
+    if (ws[i - 1][0] < p.w * 0.5) continue;
+    eqs.push([i, L]);
+  }
+  const cy = (L: Ln) => (L.y0 + L.y1) / 2;
+  /** 문단 끝 짧은 줄 (단 왼쪽에서 시작하는 한글 줄): 식 조각이 아니다 */
+  const textish0 = (M: Ln) => M.x0 - colL < H * 1.5 && nH(M.t) >= 4 && nH(M.t) > M.t.replace(/\s/g, "").length * 0.5;
+  for (const [i, L] of eqs) {
+    // 문단 끝 짧은 줄(단 왼쪽에서 시작하는 한글 줄)은 식이 아니다. 식 띠는 위아래 8줄 높이까지
+    // 이웃한 다른 번호 식의 줄은 넣지 않는다 (줄 가운데가 다른 번호 줄에 더 가까우면 그 식 것)
+    const mine = (M: Ln) => eqs.every(([, O]) => O === L || (M !== O && Math.abs(cy(M) - cy(L)) <= Math.abs(cy(M) - cy(O))));
+    const rows = band([L], mainL.filter((M) => !prose(M) && !isCap(M) && !textish0(M) && Math.abs(M.y0 - L.y0) < H * 8 && mine(M)), H * 0.8);
+    const ids = rows.flatMap((M) => M.ids);
+    const body = rows
+      .map((M) => textOf(ws, M.ids.filter((j) => j < i - 1 || j > i + 1)))
+      .filter(Boolean)
+      .join(" ");
+    add("equation", `식 (${ws[i][4]}) ${body}`, ids);
+    ids.forEach((j) => used.add(j));
+  }
+
+  const sh = med(sideIdx.map((i) => hOf(ws[i]))) || H;
+  /** 곁글 머리 줄: 곁글 글자보다 크거나 굵은 짧은 줄 */
+  const sideAbove = new Map<Ln, number>();
+  {
+    const ss = [...sideL].sort(byY);
+    ss.forEach((L, k) => {
+      const pv = ss.slice(0, k).filter((M) => Math.min(M.x1, L.x1) - Math.max(M.x0, L.x0) > 0);
+      sideAbove.set(L, pv.length ? L.y0 - Math.max(...pv.map((M) => M.y1)) : 1e9);
+    });
+  }
+  const sideTitle = (L: Ln) => (sideAbove.get(L) ?? 1e9) > sh * 0.6 && !edge(L) && !isCap(L) && L.t.replace(/\s/g, "").length >= 2 && L.t.length <= 30 && /[가-힣A-Za-z]{2}/.test(L.t) && (L.h >= sh * 1.04 || (!!st && L.em >= 0.8));
+  /** 본문 제목 같은 줄: 크거나 번호 붙은 굵은 줄 */
+  const headLike = (L: Ln) => L.h >= H * 1.12 || (!!st && L.em >= 0.8 && headNo.test(L.t));
+
+  // 2) 캡션 블록: 표·그림은 산문 아닌 줄 묶음, 예제·학습목표·상자 머리는 다음 큰 틈까지
+  const allL = [...mainL, ...sideL];
+  const blocks = (pool: Ln[], side: boolean) => {
+    const sorted = [...pool].sort(byY);
+    sorted.forEach((L, k) => {
+      const m = BLOCK.exec(L.t);
+      if (!m || edge(L)) return;
+      const t = L.t.replace(/^[■□●○◆◇▶▷•·\s]+/, "");
+      const kind: ConceptKind = /학습\s?목표/.test(m[0]) ? "goal" : /그림|도표|Fig/.test(m[0]) ? "figure" : /표|Table/.test(m[0]) ? "table" : /예제/.test(m[0]) ? "example" : "box";
+      // 같은 단(가로로 겹치는) 줄만
+      const col = sorted.filter((M) => M !== L && Math.min(M.x1, L.x1 + colW * 0.3) - Math.max(M.x0, L.x0 - colW * 0.3) > 0);
+      let rows: Ln[];
+      if (kind === "table" || kind === "figure") {
+        const pool2 = col.filter((M) => !prose(M) && !isCap(M) && !M.ids.some((i) => used.has(i)));
+        const dn = band([L], pool2, H * (kind === "figure" ? 3 : 2), 1);
+        const up = band([L], pool2, H * (kind === "figure" ? 3 : 2), -1);
+        // 표는 캡션 아래가 먼저, 그림은 위가 먼저 (그림 캡션은 보통 그림 밑)
+        rows = kind === "table" ? (dn.length > 1 ? dn : up) : up.length > 1 ? up : dn;
+      } else {
+        const hh = side ? med(sideIdx.map((i) => hOf(ws[i]))) || H : H;
+        // 머리와 같은 높이의 오른쪽 줄(왼쪽에 "학습목표", 오른쪽에 목록)도 블록
+        rows = [L, ...allL.filter((M) => M !== L && M.y0 < L.y1 && M.y1 > L.y0 && M.x0 > L.x0 && M.x0 - L.x1 < H * 4)];
+        let bot = Math.max(...rows.map((M) => M.y1));
+        // 아래로 이어지는 줄: 같은 무리(본문/곁글) 줄, 머리 옆 목록이 있으면 그 목록 단의 줄도
+        const rx0 = Math.min(...rows.map((M) => M.x0));
+        const rx1 = rows.length > 1 ? Math.max(...rows.map((M) => M.x1)) : L.x1 + colW;
+        const below = (rows.length > 1 ? allL : sorted).filter((M) => M.y0 >= L.y1 - L.h * 0.3 && !rows.includes(M)).sort(byY);
+        for (const M of below) {
+          if (M.y0 - bot > hh * 1.3 || isCap(M) || (M.side ? sideTitle(M) : M.h >= H * 1.12) || rows.length > 24) break;
+          if (Math.min(M.x1, rx1) - Math.max(M.x0, rx0 - colW * 0.1) <= 0) continue;
+          rows.push(M);
+          bot = Math.max(bot, M.y1);
+        }
+      }
+      const ids = rows.flatMap((M) => M.ids);
+      add(kind, kind === "goal" ? "학습목표" : t, ids, side);
+      if (kind === "table" || kind === "figure") ids.forEach((j) => used.add(j));
+    });
+  };
+  blocks(mainL, false);
+  blocks(sideL, true);
+
+  // 2-1) 캡션 없는 표: 칸 틈이 있는 줄이 3줄 이상 이어지면 표 (첫 줄이 이름)
+  {
+    const sorted = [...mainL].sort(byY);
+    for (let k = 0; k < sorted.length; k++) {
+      if (sorted[k].cells < 1 || sorted[k].ids.some((i) => used.has(i))) continue;
+      const rows = band([sorted[k]], sorted.filter((M) => !prose(M) && !isCap(M) && !M.ids.some((i) => used.has(i)) && (M.cells >= 1 || M.x1 - M.x0 < colW * 0.4)), H * 1.6, 1);
+      if (rows.filter((M) => M.cells >= 1).length < 3) continue;
+      const head = rows[0];
+      const code = rows.filter((M) => CODE.test(M.t)).length >= 2;
+      add(code ? "box" : "table", (code ? "코드: " : "표: ") + head.ids.map((i) => ws[i][4]).join(" ").replace(/\s+/g, " "), rows.flatMap((M) => M.ids));
+      rows.forEach((M) => M.ids.forEach((i) => used.add(i)));
+    }
+  }
+
+  // 2-2) 번호 없는 따로 선 식: 들여 쓴(가운데 놓인) 줄에 "="나 수식 기호가 있고 글자가 적다 (+ 붙은 분수 조각), 쪽당 4개까지.
+  //      단 왼쪽에서 시작하는 풀이 줄은 식으로 보지 않는다
+  {
+    const MATH = /[=√Σ∑∫±×÷≤≥≈∝]/;
+    const free = (M: Ln) => !M.side && !prose(M) && !isCap(M) && !textish0(M) && M.cells <= 1 && !M.ids.some((i) => used.has(i)) && !CODE.test(M.t);
+    // 예제·상자 속 풀이 줄은 그 블록이 대신한다
+    const inBlk = new Set(found.filter((c) => c.kind === "example" || c.kind === "box" || c.kind === "goal").flatMap((c) => c.ids));
+    const seeds = [...mainL].sort(byY).filter((M) => free(M) && MATH.test(M.t) && letters(M.t) < 0.6 && !edge(M) && !M.ids.some((i) => inBlk.has(i)) && M.x0 - colL > H * 1.5);
+    let n = 0;
+    for (const M of seeds) {
+      if (n >= 4 || M.ids.some((i) => used.has(i))) continue;
+      const rows = band([M], mainL.filter((O) => free(O) && (letters(O.t) < 0.6 || O.ids.length <= 4) && Math.abs(O.y0 - M.y0) < H * 6), H * 0.6);
+      const ids = rows.flatMap((O) => O.ids);
+      if (ids.length < 3) continue;
+      add("equation", "식: " + rows.map((O) => O.t).join(" "), ids);
+      ids.forEach((i) => used.add(i));
+      n++;
+    }
+  }
+
+  // 3) 용어: 본문 줄 속 강조 낱말 묶음 (줄 끝에서 다음 줄 첫머리로 이어지면 하나로)
+  if (st) {
+    const bodyLine = (L: Ln) => near(L.h, H) && L.em < 0.75 && L.cells === 0 && !edge(L);
+    // 줄마다 강조 낱말 묶음, 줄 끝 묶음과 바로 다음 본문 줄의 첫 묶음은 하나로 잇는다
+    const raw: { ids: number[]; li: number; a: boolean; z: boolean }[] = [];
+    [...mainL].sort(byY).forEach((L, li) => {
+      if (!bodyLine(L)) return;
+      let cur: number[] = [];
+      let start = false;
+      const flush = (z: boolean) => {
+        if (cur.length) raw.push({ ids: cur, li, a: start, z });
+        cur = [];
+      };
+      L.ids.forEach((i, k) => {
+        if (E[i] && !used.has(i)) {
+          if (cur.length && ws[i][0] - ws[L.ids[k - 1]][2] > H * 1.5) flush(false);
+          if (!cur.length) start = k === 0;
+          cur.push(i);
+        } else flush(false);
+      });
+      flush(true);
+    });
+    const runs: number[][] = [];
+    raw.forEach((r, k) => {
+      const pv = raw[k - 1];
+      if (pv && pv.z && r.a && r.li === pv.li + 1) runs[runs.length - 1].push(...r.ids);
+      else runs.push([...r.ids]);
+    });
+    const seen = new Set<string>();
+    for (const r of runs) {
+      // 끝 낱말 뒤에 붙은 보통 글씨 조사는 뗀다: 글꼴이 바뀐 자리를 알면 거기서, 모르면 흔한 조사만
+      const lw = r[r.length - 1];
+      const c = st[lw].cut;
+      let t = textOf(ws, r);
+      if (c && c > 0 && c < ws[lw][4].length && nH(ws[lw][4].slice(c)) <= 3 && (r.length > 1 || nH(ws[lw][4].slice(0, c)) >= 2 || nL(ws[lw][4].slice(0, c)) >= 3))
+        t = t.slice(0, t.length - (ws[lw][4].length - c));
+      else t = t.replace(/([가-힣]{2,})(은|는|을|를|에서|에게|에|이다|이라고|라고|이라는|라는|이라|라|이고)$/, "$1");
+      t = t.replace(/^[■□●○◆◇▶▷•·\-–—\s]+/, "").replace(/[\s,.:;·]+$/, "");
+      if (/^(풀이|해설|답|정답|예|예제|주의|참고|보기|단|힌트)$/.test(t)) continue;
+      if (!nH(t) && nL(t) < 4 && !/^[A-Z]{2,}$/.test(t.replace(/[^A-Za-z]/g, ""))) continue; // "The", "of" 같은 짧은 영어 (NPV·IRR 같은 약어는 둔다)
+      // 날짜·금액처럼 숫자와 단위뿐인 굵은 글씨, 코드 줄의 낱말은 용어가 아니다
+      if (/\d/.test(t) && /^(월|일|년|원|백만|천|만|억|개|명|회|분|초|시간|kg|g|m|cm|mm|km|%|\s|[\d.,~\-–])+$/.test(t.replace(/\d+/g, " "))) continue;
+      if (CODE.test(lineOf.get(r[0])?.t ?? "")) continue;
+      if (/^\(/.test(t) && !/\)/.test(t.slice(1))) t = t.slice(1);
+      if (/\($/.test(t)) t = t.slice(0, -1).trim();
+      if (nH(t) < 2 && nL(t) < 3) continue;
+      if (/^[\d\s.,%()+\-=×÷/]+$/.test(t)) continue;
+      const key = t.replace(/\s+/g, "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      add("term", t, r);
+    }
+  }
+
+  // 4) 제목: 본문보다 크거나, 번호·표지가 붙은 짧은 강조 줄 (붙은 제목 줄은 하나로)
+  const heads = mainL.filter((L) => {
+    if (edge(L) || isCap(L) || L.cells > 1 || L.ids.some((i) => used.has(i))) return false;
+    const len = L.t.replace(/\s/g, "").length;
+    if (len < 2 || len > 40 || (nH(L.t) < 2 && nL(L.t) < 4 && !headNo.test(L.t)) || /[=Σ∑∫√±]/.test(L.t)) return false;
+    const big = L.h >= H * 1.12;
+    const strong = st ? L.em >= 0.8 : false;
+    return (big && (strong || !st || L.x1 - L.x0 < colW * 0.8)) || (strong && headNo.test(L.t) && !prose(L));
+  });
+  heads.sort(byY);
+  for (let k = 0; k < heads.length; k++) {
+    const g = [heads[k]];
+    while (k + 1 < heads.length && heads[k + 1].y0 - g[g.length - 1].y1 < Math.max(heads[k + 1].h, H) * 0.9) g.push(heads[++k]);
+    add("heading", g.map((L) => L.t).join(" "), g.flatMap((L) => L.ids));
+  }
+
+  // 5) 곁글 상자: 곁글에서 굵거나 큰 짧은 머리 줄 + 그 아래 이어진 줄 (캡션 블록은 2)에서 이미 셌다)
+  if (sideL.length) {
+    const ss = [...sideL].sort(byY);
+    const title = sideTitle;
+    const taken = new Set(found.filter((c) => c.side).flatMap((c) => c.ids));
+    ss.forEach((L, k) => {
+      if (!title(L) || L.ids.some((i) => taken.has(i))) return;
+      const rows = [L];
+      let bot = L.y1;
+      for (const M of ss.slice(k + 1)) {
+        if (M.y0 - bot > sh * 1.3 || title(M) || isCap(M) || rows.length > 14) break;
+        if (Math.min(M.x1, L.x1 + p.w * 0.2) - Math.max(M.x0, L.x0 - p.w * 0.05) <= 0) continue;
+        rows.push(M);
+        bot = M.y1;
+      }
+      if (rows.length < 2) return;
+      add("box", L.t, rows.flatMap((M) => M.ids), true);
+    });
+  }
+
+  // 겹침 정리: 표·그림·식 속 제목은 버림, 같은 글자는 하나만
+  const blk = found.filter((c) => c.kind === "table" || c.kind === "figure" || c.kind === "equation");
+  const boxes = found.filter((c) => c.kind === "box" || c.kind === "example" || c.kind === "goal");
+  const plain = found.filter((c) => c.kind === "box" || c.kind === "goal");
+  const inside = (c: Concept, b: Concept) => b !== c && c.ids.every((i) => b.ids.includes(i));
+  const keep = found.filter(
+    (c) =>
+      !(c.kind === "heading" && [...blk, ...boxes].some((b) => inside(c, b))) &&
+      // 상자 머리와 같은 굵은 낱말, 상자를 거의 다 덮는 표는 상자 하나로
+      // 목표·곁글 상자 속 굵은 낱말은 상자가 대신한다 (예제 속 용어는 둔다)
+      !(c.kind === "term" && plain.some((b) => inside(c, b))) &&
+      !(c.kind === "term" && boxes.some((b) => inside(c, b) && b.label.replace(/\s/g, "").startsWith(c.label.replace(/\s/g, "")))) &&
+      !((c.kind === "table" || c.kind === "heading") && boxes.some((b) => inside(c, b) && c.ids.length >= b.ids.length * 0.6))
+  );
+  const pick = keep
+    .map((c, k) => ({ c, k }))
+    .sort((a, b) => PRI[a.c.kind] - PRI[b.c.kind] || a.k - b.k)
+    .slice(0, 20)
+    .map((x) => x.c);
+  pick.sort((a, b) => Number(a.side) - Number(b.side) || a.y - b.y || a.ids[0] - b.ids[0]);
+  return pick.map((c, k) => ({ id: `c${k + 1}`, kind: c.kind, label: c.label, ids: c.ids }));
+}
+
+/** AI 입력 끝에 쪽마다 "### 개념 지도"를 붙일지 (입력이 8% 넘게 늘면 끈다) */
+export const CONCEPTS_IN_INPUT = true;
+
+/** 번호 목록을 "3-7,9,12-14"로 */
+export const rangesOf = (ids: number[]): string => {
+  const out: string[] = [];
+  for (let k = 0; k < ids.length; ) {
+    let e = k;
+    while (e + 1 < ids.length && ids[e + 1] === ids[e] + 1) e++;
+    out.push(e > k ? `${ids[k]}-${ids[e]}` : `${ids[k]}`);
+    k = e + 1;
+  }
+  return out.join(",");
+};
+const KO: Record<ConceptKind, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "목표", heading: "제목", box: "상자" };
+/** 개념 지도 입력 줄: "[c3] 식 (4-2) @583-635", "[c4] 용어 중간점 방법 @344-345" (@ 뒤는 단어 번호).
+ *  토큰을 아끼려고 제목은 빼고(입력에 이미 줄로 보임), 용어만 이름을 다 쓰고(캡션·상자 머리는 12자까지, 식은 번호만), 블록 번호는 처음-끝만 쓴다 */
+export const conceptLines = (cs: Concept[]): string[] =>
+  cs
+    .filter((c) => c.kind !== "heading")
+    .map((c) => {
+      const label = c.kind === "term" ? `용어 ${c.label}` : c.kind === "equation" ? c.label.replace(/^(식 \([^)]*\)).*$/, "$1") : `${KO[c.kind]} ${cut(c.label, 12)}`;
+      const ids = c.kind === "term" ? rangesOf(c.ids) : c.ids.length > 1 ? `${c.ids[0]}-${c.ids[c.ids.length - 1]}` : `${c.ids[0]}`;
+      return `[${c.id}] ${label} @${ids}`;
+    });
+
 /** 한 쪽의 AI 입력: 화면 한 줄에 한 줄, [번호]단어. 칸 사이가 공백 2개보다 넓으면 " | " (표), 캡션 줄 앞에 "### 블록:", 곁글은 끝의 "### 곁글"로 */
-export function pageInput(p: PageData): string {
+export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
   const ws = p.words;
   const sd = new Set(p.side ?? []);
   const main: number[] = [];
@@ -316,8 +877,10 @@ export function pageInput(p: PageData): string {
     out.push("### 곁글");
     put(side);
   }
+  const cl = concepts && p.concepts ? conceptLines(p.concepts) : [];
+  if (cl.length) out.push("### 개념 지도", ...cl);
   return out.join("\n");
 }
 
 /** AI에 보내는 자료: 쪽마다 "## p쪽" + 줄 단위 [번호]단어 */
-export const inputOf = (pages: Pages, picked: number[]): string => picked.map((n) => `## p${n}\n` + pageInput(pages[n])).join("\n");
+export const inputOf = (pages: Pages, picked: number[], concepts = CONCEPTS_IN_INPUT): string => picked.map((n) => `## p${n}\n` + pageInput(pages[n], concepts)).join("\n");

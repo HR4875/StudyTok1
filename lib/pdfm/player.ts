@@ -52,7 +52,7 @@ function evalExpr(s,V){const t=toks(s);let i=0;const pk=()=>t[i],nx=()=>t[i++];
 function ixs(p,list){const W=P[p]&&P[p].words;if(!W)throw new Error('없는 쪽: '+p);const S=new Set(P[p].side||[]),out=[];
  for(const r of [].concat(list||[])){const m=String(r).trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);if(!m)throw new Error('번호 형식: '+r);const a=+m[1],b=m[2]?+m[2]:a;if(b-a>200)throw new Error('범위가 너무 큼');
   for(let k=a;k<=b;k++){if(!W[k])throw new Error(`p${p}에 ${k}번 단어 없음`);if(b>a&&S.has(k))continue;out.push(k)}}
- if(!out.length)throw new Error('번호 비어 있음');return out}
+ if(!out.length)throw new Error('번호 비어 있음');if(TRACK)for(const k of out)CV.push([p,k]);return out}
 const ids=(p,list)=>ixs(p,list).map(k=>P[p].words[k]);
 const medH=ws=>{const h=ws.map(w=>w[3]-w[1]).sort((a,b)=>a-b);return h[h.length>>1]||10};
 // 상자: 가로 여백 pad, 세로 여백 py (기본은 글자 높이의 15%, 2pt 이하 → 이웃 줄이 끼지 않는다)
@@ -64,7 +64,7 @@ function normWords(W){const o=W.map(w=>w&&w.slice()),s=o.filter(Boolean).sort((a
  const fl=L=>{const hm=Math.min(...L.map(w=>w[3]-w[1])),sm=L.filter(w=>w[3]-w[1]<1.3*hm);if(sm.length<2)return;const a=md(sm.map(w=>w[1])),b=md(sm.map(w=>w[3]));
   for(const w of L)if(w[3]-w[1]>1.6*hm&&/[가-힣A-Za-z]{2}/.test(w[4])){w[1]=Math.max(w[1],a-.1*hm);w[3]=Math.min(w[3],b+.1*hm)}};
  let L=[],cy=0,hm=0;for(const w of s){const c=(w[1]+w[3])/2,h=w[3]-w[1];if(L.length&&Math.abs(c-cy)<=.45*Math.min(h,hm)){L.push(w);hm=Math.min(hm,h)}else{if(L.length)fl(L);L=[w];cy=c;hm=h}}if(L.length)fl(L);return o}
-let EL=[],CAM=[],PG={},T=10,cur=null,V={},GATES=[],META=[],DK=[];
+let EL=[],CAM=[],PG={},T=10,cur=null,V={},GATES=[],META=[],DK=[],CV=[],TRACK=0;
 function kf(K,t){if(t<=K[0][0])return K[0].slice(1);for(let i=1;i<K.length;i++){if(t<K[i][0]){const a=K[i-1],b=K[i],e=ease((t-a[0])/(b[0]-a[0]));return a.slice(1).map((v,j)=>typeof v==='number'?v+(b[j+1]-v)*e:v).concat([e,a,b])}}return K[K.length-1].slice(1)}
 function camAt(t){const r=kf(CAM,t);return {tx:r[0],ty:r[1],s:r[2]}}
 function camHold(t){const c=camAt(t);CAM.push([t,c.tx,c.ty,c.s])}
@@ -76,13 +76,40 @@ function el(e,K,mode){if(mode==='txt')K=mapTxt(K);const o={e,K,mode};EL.push(o);
 function onPage(p,b,t){const c=camAt(t),k=px(p);return {x:PL+c.tx+b.cx*k*c.s,y:PT+c.ty+b.cy*k*c.s,s:c.s}}
 function hlRect(parent,x,y,w,h,t,t1,cls='hl',K){const d=mk('div',cls,parent);d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;el(d,K||[[t,0,0,0,1],[t+.45,1,0,0,1],[t1,1,0,0,1],[t1+.4,1,0,0,0]],'hl');return d}
 function hl(p,ws,t,t1){const k=px(p);for(const w of ws)hlRect(PG[p].e,w[0]*k-3,w[1]*k,(w[2]-w[0])*k+6,(w[3]-w[1])*k,t,t1)}
-function crop(p,b){const k=px(p),d=mk('div','crop');d.style.cssText=`width:${b.w*k}px;height:${b.h*k}px;background-image:url(${P[p].img});background-size:1000px ${ph(p)}px;background-position:${-b.x*k}px ${-b.y*k}px`;return d}
+function crop(p,b,parent){const k=px(p),d=mk('div','crop',parent);d.style.cssText=`width:${b.w*k}px;height:${b.h*k}px;background-image:url(${P[p].img});background-size:1000px ${ph(p)}px;background-position:${-b.x*k}px ${-b.y*k}px`;return d}
 function lift(p,b,t,to,end){const d=crop(p,b),st=onPage(p,b,t);let K=[[t-.001,st.x,st.y,st.s,0],[t,st.x,st.y,st.s,1],[t+.9,to[0],to[1],to[2],1]];const L=K[K.length-1];K.push([end,L[1],L[2],L[3],1],[end+.4,L[1],L[2],L[3],0]);
  if(LAND)K=K.map((k,i)=>{const [x,y]=i<2?pm(k[1],k[2]):om(k[1],k[2]);return [k[0],x,y,k[3]*(i<2?PS:OS),k[4]]});
  const o=el(d,K,'fly');o.w=b.w*px(p);o.h=b.h*px(p);o.t0=t;return o}
+// ── 글자로 친 기호: 잘라 온 조각은 이웃 글자("r)"의 괄호)를 끌고 오므로, 칠 수 있는 기호는 글꼴로 다시 쓴다 ──
+// 라틴·그리스 글자, 숫자, *, ′, 결합 부호(̄ 등), 위·아래 첨자(_ ^ 또는 유니코드 첨자)
+const TYPE=/^[A-Za-z0-9\u0370-\u03ff\u0300-\u036f*′″'ʹ\u2070-\u209c_^{}+\-−=.,()\/]+$/;
+const typeable=s=>{const z=String(s||'').normalize('NFC').replace(/\s+/g,'');return !!z&&Array.from(z).length<=8&&TYPE.test(z)&&/[A-Za-z\u0370-\u03ff]/.test(z)};
+// 수식 조판: 라틴 소문자·대문자와 그리스 소문자는 기울임, 숫자·그리스 대문자는 바로, *는 위첨자, ̄ ̅는 윗줄
+function symHTML(sym){const z=String(sym).normalize('NFC').replace(/\s+/g,'');let o='',i=0;const A=Array.from(z);
+ const one=()=>{let c=A[i++];if(c==='{'){let q='';while(i<A.length&&A[i]!=='}')q+=A[i++];i++;return symHTML(q)}let m='',ov=false;while(i<A.length&&/[\u0300-\u036f]/.test(A[i])){const x=A[i++];if(x==='\u0304'||x==='\u0305')ov=true;else m+=x}
+  let h=c==='*'?'<sup>*</sup>':/[A-Za-z\u03b1-\u03c9\u03d1\u03d5\u03f5]/.test(c)?`<i>${esc(c+m)}</i>`:esc(c+m);return ov?`<span class="ov">${h}</span>`:h};
+ while(i<A.length){const c=A[i];if((c==='_'||c==='^')&&i+1<A.length){i++;const t=c==='_'?'sub':'sup';o+=`<${t}>${one()}</${t}>`}else o+=one()}return o}
+// 단어 하나 안에서 기호가 차지하는 칸만 (예: "r)"에서 r). 글자 폭을 고르게 어림한다
+function symBox(sw,sym){const b=box(sw,0,0),s=bare(sym).replace(/[_^{}]/g,''),T=bare(sw.map(w=>w[4]).join(''));if(sw.length!==1||!s||T===s)return b;
+ const i=T.indexOf(s);if(i<0)return b;const n=Array.from(T).length,a=Array.from(T.slice(0,i)).length,m=Array.from(s).length,w=sw[0],cw=(w[2]-w[0])/n;
+ return box([[w[0]+a*cw,w[1],w[0]+(a+m)*cw,w[3]]],0,0)}
+const padB=(b,px_,py)=>({x:b.x-px_,y:b.y-py,w:b.w+2*px_,h:b.h+2*py,cx:b.cx,cy:b.cy});
+function hlBox(p,b,t,t1){const k=px(p);hlRect(PG[p].e,b.x*k-3,b.y*k,b.w*k+6,b.h*k,t,t1)}
+// 원본 자리(쪽 위, 또는 들어 올린 줄 위 from={x,y,s})에서 잘라 온 조각으로 떠올라, 날아가는 동안 글자로 바뀌어 to에 앉는다.
+// 처음 0.25초는 조각 그대로 → 0.25~0.6초에 글자로 겹쳐 바뀜. 날 때만 흰 바탕·그림자, 앉으면 카드 위에 글자만 남는다
+function liftTyped(p,b,t,to,end,html,{F=76,cls='tg',maxW=190,from=null}={}){const k=px(p),bw=Math.max(1,b.w*k),bh=Math.max(1,b.h*k),H0=F*1.2,sF=H0/bh,W0=bw*sF;
+ const d=mk('div','tsym');d.style.width=W0+'px';d.style.height=H0+'px';
+ const c=crop(p,b,d);c.style.position='absolute';c.style.left='0';c.style.top='0';c.style.transformOrigin='0 0';c.style.transform=`scale(${sF})`;
+ const g=mk('div',cls,d);g.innerHTML=html;g.style.fontSize=F+'px';g.style.opacity='0';
+ const gw=g.offsetWidth||tw(g.textContent,F)*.8,sE=Math.min(1,maxW/Math.max(1,gw));
+ const st=from||onPage(p,b,t),fl=!from;let K=[[t-.001,st.x,st.y,st.s/sF,0],[t,st.x,st.y,st.s/sF,1],[t+.9,to[0],to[1],sE,1],[end,to[0],to[1],sE,1],[end+.4,to[0],to[1],sE,0]];
+ if(LAND)K=K.map((q,i)=>{const pg=fl&&i<2,[x,y]=pg?pm(q[1],q[2]):om(q[1],q[2]);return [q[0],x,y,q[3]*(pg?PS:OS),q[4]]});
+ const o=el(d,K,'fly');o.w=W0;o.h=H0;o.t0=t;o.xf={a:c,b:g,t0:t+.25,t1:t+.6,u0:t+.55,u1:t+.9};return o}
 function text(cls,html,x,y,t,end,w,fi=.45){const d=mk('div',cls);d.innerHTML=html;if(w)d.style.width=w+'px';return el(d,[[t-.01,x,y+24,1,0],[t+fi,x,y,1,1],[end,x,y,1,1],[end+.35,x,y,1,0]],'txt')}
 // 하단 자막: 같은 자막은 6초 넘게 그대로 두지 않는다 (길면 끝쪽 6초만)
-function cap(s,t,end){if(s)text('cap',rich(s),540,1800,Math.max(t,end-6),end,980)}
+// 폰(약 390px)에서 18px 이상이 되게 52px. 두 줄을 넘으면 44px로 줄이고, 아래 끝(1885)에 맞춰 올린다
+function cap(s,t,end){if(!s)return;let f=LAND?46:52;const n=f_=>Math.max(1,Math.ceil(tw(s,f_)/(LAND?920:980)));if(n(f)>2)f=44;const h=n(f)*f*1.45;
+ const o=text('cap',rich(s),540,Math.min(1800,1885-h/2),Math.max(t,end-6),end,980);o.e.style.fontSize=f+'px'}
 const fitW=(p,b,W,Hmax)=>Math.min(W/(b.w*px(p)),Hmax/(b.h*px(p)));
 const zoomFor=(p,b,maxS)=>Math.min(maxS,900/(b.w*px(p)),(WH-80)/(b.h*px(p)));
 
@@ -144,23 +171,29 @@ const SC={
   liftLines(s.p,ws,t+3.8,t+7.6,{top:1080,W:900,Hmax:520});
   return 8.2},
  vars(s,t){page(s.p,t);const W=P[s.p].words,its=[],keys=new Set();
-  for(const it of (s.items||[]).slice(0,5)){try{
+  for(const it of (s.items||[]).slice(0,5)){const c0=CV.length;try{
    const sym=Array.from(String(it.sym||'').normalize('NFC').trim()).slice(0,6).join(''),key=String(it.key||'').trim()||keyOf(sym);
    if(!NAME.test(key))throw new Error('변수 이름(key): '+(it.key||it.sym));if(keys.has(key))throw new Error('같은 이름 '+key);
    const sw=ids(s.p,it.symIds);let vw=[],val=null,unit=String(it.unit||'').trim().slice(0,10),uIn=false;
-   if(it.valIds&&it.valIds.length){const vx=ixs(s.p,it.valIds);vw=vx.map(i=>W[i]);const vt=vw.map(w=>w[4]).join('');val=it.val!=null?num(it.val):num(vt);
+   let vt='';if(it.valIds&&it.valIds.length){const vx=ixs(s.p,it.valIds);vw=vx.map(i=>W[i]);vt=vw.map(w=>w[4]).join('');val=it.val!=null?num(it.val):num(vt);
     const u=unitAfter(s.p,vx[vx.length-1],vt);if(u&&(!unit||bare(u.unit)===bare(unit))){unit=u.unit;uIn=true;vw=vw.concat(u.ws)}}
    else if(it.val!=null)val=num(it.val);
-   keys.add(key);its.push({it,sym,key,sw,vw,val,unit,uIn,same:bare(sw.map(w=>w[4]).join(''))===bare(sym)})}catch(e){LOG.push(`vars 재료 "${it&&it.sym}"만 뺐어요: ${e.message}`)}}
+   // 값 조각이 깨끗한가: 숫자(통화 기호·%·단위 허용)만 있고 그 수가 val과 같아야 잘라 온다. 아니면 글자로 친다
+   let vok=true;if(vw.length){const z=bare(vt),m=z.match(/^[$₩€£]?-?[\d,]*\.?\d+(.*)$/);let nv=NaN;try{nv=num(vt)}catch(e){}
+    vok=!!m&&(!m[1]||m[1]==='%'||UNIT.test(m[1]))&&Math.abs(nv-val)<=1e-9*Math.max(1,Math.abs(val))}
+   keys.add(key);its.push({it,sym,key,sw,vw,val,unit,uIn,vok,ty:typeable(sym),same:bare(sw.map(w=>w[4]).join(''))===bare(sym)})}catch(e){CV.length=c0;LOG.push(`vars 재료 "${it&&it.sym}"만 뺐어요: ${e.message}`)}}
   if(!its.length)throw new Error('재료 없음');const t0=t+.9,end=t0+its.length*1.7+1.6,ab=box(its.flatMap(x=>x.sw.concat(x.vw)),8);
   camHold(t);camTo(t+.7,s.p,ab,Math.max(1,zoomFor(s.p,ab,1.4)));
   its.forEach((x,n)=>{const ti=t0+n*1.7,y=990+n*165;if(x.val!=null){V[x.key]=x.val;if(NAME.test(x.sym)&&!(x.sym in V))V[x.sym]=x.val}
-   hl(s.p,x.sw.concat(x.vw),ti,ti+1.2);
+   // 칠 수 있는 기호: 원본 식 속 그 글자 자리만 칠하고, 거기서 글자로 바뀌며 카드로 날아간다
+   const sb=x.ty?symBox(x.sw,x.sym):null;if(sb)hlBox(s.p,sb,ti,ti+1.2);else hl(s.p,x.sw,ti,ti+1.2);if(x.vw.length)hl(s.p,x.vw,ti,ti+1.2);
    const card=mk('div','vcard');el(card,[[ti+.3,540,y,1,0],[ti+.7,540,y,1,1],[end,540,y,1,1],[end+.4,540,y,1,0]],'txt');
-   const nm=mk('div','vname',card);nm.textContent=(x.it.name||'')+(x.unit&&!x.uIn?` (${x.unit})`:'');
+   const nm=mk('div','vname',card);nm.textContent=(x.it.name||'')+(x.unit&&!x.uIn?` (${x.unit})`:'');if(tw(nm.textContent,46)>2*500)nm.style.fontSize='38px';
    // 잘라 온 기호 글자가 sym과 다르면("r)" ≠ "r") 원본을 자르지 않고 기호를 글자로 쓴다
-   if(x.same)lift(s.p,box(x.sw,3,1.5),ti,[150,y,fitW(s.p,box(x.sw,3,1.5),110,96)],end);else text('vsym',esc(x.sym),150,y,ti+.3,end);
-   if(x.vw.length){const vb=box(x.vw,3,1.5);lift(s.p,vb,ti+.35,[915,y,fitW(s.p,vb,250,64)],end)}
+   if(sb)liftTyped(s.p,clipBox(s.p,padB(sb,1.5,1.5),x.sw),ti,[160,y],end,symHTML(x.sym),{F:80,maxW:200});
+   else if(x.same)lift(s.p,box(x.sw,3,1.5),ti,[150,y,fitW(s.p,box(x.sw,3,1.5),110,96)],end);else text('vsym',esc(x.sym),150,y,ti+.3,end);
+   if(x.vw.length&&x.vok){const vb=box(x.vw,3,1.5);lift(s.p,vb,ti+.35,[915,y,fitW(s.p,vb,250,64)],end)}
+   else if(x.vw.length)liftTyped(s.p,clipBox(s.p,box(x.vw,3,1.5),x.vw),ti+.35,[915,y],end,esc(fmt(x.val))+(x.unit?` <i>${esc(x.unit)}</i>`:''),{F:52,cls:'tg tv',maxW:250});
    else if(x.val!=null)text('vval',esc(fmt(x.val))+(x.unit?` <i>${esc(x.unit)}</i>`:''),915,y,ti+.4,end)});
   cap(s.say,t0+(its.length-1)*1.7+.6,end);return .9+its.length*1.7+2},
  // 선 그래프. mark: "min"(기본: 두 선의 합이 가장 작은 곳) · "zero"(선 1이 0이 되는 곳, 선 1개도 됨) · "cross"(두 선이 같아지는 곳). 0점·교점은 이분법
@@ -181,17 +214,21 @@ const SC={
   const path=arr=>arr.map((v,i)=>(i?'L':'M')+sx(xs[i]).toFixed(1)+' '+sy(v).toFixed(1)).join(' ');
   const svg=mk('div','chart');svg.style.cssText=`left:${X0}px;top:${Y0}px;width:${W}px;height:${H+90}px`;
   if(LAND){const [cx,cy]=om(X0,Y0);svg.style.left=cx+'px';svg.style.top=cy+'px';svg.style.transformOrigin='0 0';svg.style.transform=`scale(${OS})`}
-  const cols=['#0A5FC4','#E5303E','#191F28'],tx=(X,a_,s_)=>`<text x="${X}" y="${H+42}" text-anchor="${a_}" font-size="26" font-weight="700" fill="#8B95A1">${s_}</text>`;
+  const cols=['#0A5FC4','#E5303E','#191F28'],tx=(X,a_,s_)=>`<text x="${X}" y="${H+48}" text-anchor="${a_}" font-size="36" font-weight="700" fill="#8B95A1">${s_}</text>`;
   svg.innerHTML=`<svg width="${W}" height="${H+90}" viewBox="0 -30 ${W} ${H+90}" overflow="visible"><line x1="0" y1="${y0}" x2="${W}" y2="${y0}" stroke="#B0B8C1" stroke-width="3"/><line x1="0" y1="0" x2="0" y2="${H}" stroke="#B0B8C1" stroke-width="3"/>`+
-   (ylo<0?`<text x="-12" y="${y0+9}" text-anchor="end" font-size="26" font-weight="700" fill="#8B95A1">0</text>`:'')+
+   (ylo<0?`<text x="-12" y="${y0+12}" text-anchor="end" font-size="36" font-weight="700" fill="#8B95A1">0</text>`:'')+
    S.map((arr,i)=>`<path class="ln" d="${path(arr)}" pathLength="1" fill="none" stroke="${cols[i]}" stroke-width="${i==2?9:7}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>`).join('')+
    `<line class="scan" x1="0" y1="0" x2="0" y2="${H}" stroke="#191F28" stroke-width="2" stroke-dasharray="8 8" opacity="0"/>`+S.map((_,i)=>`<circle class="dot" r="13" fill="${cols[i]}" opacity="0"/>`).join('')+
    (md!=='min'?`<circle class="hit" r="26" fill="none" stroke="#191F28" stroke-width="5" opacity="0"/>`:'')+
-   (md==='min'?tx(W,'end',`${esc(x)} →`):tx(0,'start',esc(fx(a)))+tx(W/2,'middle',`${esc(x)} →`)+tx(W,'end',esc(fx(b))))+`</svg>`;
+   (md==='min'?`<text x="${W+10}" y="${y0+12}" text-anchor="start" font-size="36" font-weight="700" fill="#8B95A1">${esc(x)}</text>`:tx(0,'start',esc(fx(a)))+tx(W/2,'middle',`${esc(x)} →`)+tx(W,'end',esc(fx(b))))+`</svg>`;
   el(svg,[[t,0,0,1,0],[t+.4,0,0,1,1],[t+12.6,0,0,1,1],[t+13,0,0,1,0]],'raw');
   const lg=mk('div','legend');lg.innerHTML=L.map((l,i)=>`<span style="color:${cols[i]}">● ${esc(l.label||'')}</span>`).join('')+(tot?`<span style="color:${cols[2]}">● 합계</span>`:'');
+  {const lw=tw(lg.textContent,40)/1.12+36*(L.length+(tot?1:0)-1);if(lw>1000)lg.style.fontSize=Math.max(26,Math.floor(40*1000/lw))+'px'}
   el(lg,[[t+.2,540,905,1,0],[t+.6,540,905,1,1],[t+12.6,540,905,1,1],[t+13,540,905,1,0]],'txt');
-  const ro=mk('div','readout');el(ro,[[t+4.2,540,1650,1,0],[t+4.6,540,1630,1,1],[t+12.6,540,1630,1,1],[t+13,540,1630,1,0]],'txt');
+  const ro=mk('div','readout'),ry=LAND?1610:1645;el(ro,[[t+4.2,540,ry+20,1,0],[t+4.6,540,ry,1,1],[t+12.6,540,ry,1,1],[t+13,540,ry,1,0]],'txt');
+  // 읽기 줄은 한 줄에 들어가게 글자 크기를 정한다 (가장 긴 경우: 범위 끝 값으로 어림)
+  {const vs=L.map(l=>ev(l,b)),w=tw(`${x} = ${fx(b)} · `+(tot?vs.map(fmt).join(' + ')+' = '+fmt(vs[0]+vs[1]):vs.map((v,i)=>`${L[i].label||''} ${fmt(v)}`).join(' · ')),44)/1.12;
+   if(w>980)ro.style.fontSize=Math.max(30,Math.floor(44*980/w))+'px'}
   const best=md==='min'?'합계가 가장 작은 곳':md==='zero'?`${esc(L[0].label||'선')} = 0인 곳`:'두 선이 같아지는 곳';
   EL.push({mode:'fn',draw(tt){[...svg.querySelectorAll('.ln')].forEach((p,i)=>p.style.strokeDashoffset=1-ease(clamp((tt-t-.6-i*1.1)/1.3)));
     const dots=svg.querySelectorAll('.dot'),scan=svg.querySelector('.scan'),hit=svg.querySelector('.hit'),k=clamp((tt-t-4.4)/5.2);
@@ -207,25 +244,37 @@ const SC={
  derive(s,t){const lines=(s.lines||[]).slice(0,4).map(String);const te=t+lines.length*1.5;
   lines.forEach((ln,i)=>{const d=mk('div','dline'+(i==lines.length-1?' last':''));d.textContent=ln;el(d,[[t+.4+i*1.5,540,950+i*125+24,1,0],[t+.85+i*1.5,540,950+i*125,1,1],[te+3.6,540,950+i*125,1,1],[te+4,540,950+i*125,1,0]],'txt')});
   const fp=s.from&&s.from.p;
-  if(fp){const ws=ids(fp,s.from.ids),b=box(ws);page(fp,t);hl(fp,ws,te,te+3.4);lift(fp,b,te+.4,[400,1530,fitW(fp,b,600,190)],te+3.6);text('ok',esc(s.ok||'교재 공식과 같아요')+' ✓',860,1530,te+1.4,te+3.6)}
+  if(fp){const ws=ids(fp,s.from.ids),b=box(ws);page(fp,t);hl(fp,ws,te,te+3.4);// ok 글자(42px) 폭만큼 오른쪽을 비우고 남은 칸에 교재 식을 둔다 (겹치지 않게)
+   const okS=(s.ok||'교재 공식과 같아요')+' ✓',okF=Math.max(30,Math.min(42,Math.floor(42*520/tw(okS,42)))),ow=tw(okS,okF),lw=1000-ow-30;
+   lift(fp,b,te+.4,[40+lw/2,1530,fitW(fp,b,lw,190)],te+3.6);text('ok',esc(okS),1040-ow/2,1530,te+1.4,te+3.6).e.style.fontSize=okF+'px'}
   cap(s.say,t+.4,te+3.6);return lines.length*1.5+4.2},
  // 교재 식·문장을 줄 단위로 들어 올려 조각마다 뜻을 풀어 준다. 장면 자막(say)은 결과가 나올 때부터
  explain(s,t){page(s.p,t);const ws=ids(s.p,s.ids),b=box(ws,8),z=zoomFor(s.p,b,2.2);
-  const parts=(s.parts||[]).slice(0,3).map(pt=>({pt,pw:ids(s.p,pt.ids)}));if(!parts.length)throw new Error('조각 없음');
-  let v=null;if(s.expr){v=evalExpr(s.expr,V);if(s.as&&!NAME.test(s.as))throw new Error('as 이름')}
+  // 조각이 기호 하나(3글자 이하, 예: S·Q*·h)면 그 글자가 들어 올린 줄의 제자리에서 글자로 바뀌어 카드로 날아온다
+  const tokOf=pw=>{if(pw.length!==1)return '';const z=bare(pw[0][4]).replace(/^[(\[]+|[)\],.;:]+$/g,'');return Array.from(z).length<=3&&typeable(z)?z:''};
+  const parts=(s.parts||[]).slice(0,3).map(pt=>{const pw=ids(s.p,pt.ids);return {pt,pw,tok:tokOf(pw)}});if(!parts.length)throw new Error('조각 없음');
+  let v=null,vs='';if(s.expr){v=evalExpr(s.expr,V);if(s.as&&!NAME.test(s.as))throw new Error('as 이름');
+   // 들어 올린 줄에 계산값과 1% 안으로 같은 수가 있으면 교재 수를 그대로 보여 주고 쓴다 (교재 12.24 ↔ 계산 12.25). 식에 직접 쓴 수는 후보에서 뺀다
+   const lit=new Set((String(s.expr).match(/\d+(?:\.\d+)?/g)||[]).map(Number)),cand=(ws.map(w=>w[4]).join(' ').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)||[]).map(z=>({z,n:+z.replace(/,/g,'')})).filter(c=>isFinite(c.n)&&!lit.has(c.n));
+   let bc=null;if(v!==0)for(const c of cand){const e=Math.abs(c.n-v)/Math.abs(v);if(e<=.01&&(!bc||e<bc.e))bc={...c,e}}
+   // 보여 준 대로 저장한다 (반올림한 수 = 뒤 장면이 쓰는 수)
+   if(bc){vs=bc.z;v=bc.n}else{vs=fmt(v);v=+vs.replace(/,/g,'')}}
   const unit=String(s.unit||'').trim().slice(0,10),then=String(s.then||'').trim().slice(0,40);
-  const cardH=Math.max(...parts.map(x=>Math.max(118,estH(x.pt.say||'',42,832,60,1.45)))),thH=then?estH(then,40,960,0,1.4):0,resH=(s.expr?100:0)+(then?thH+(s.expr?24:0):0);
+  const cardH=Math.max(...parts.map(x=>Math.max(118,estH(x.pt.say||'',42,x.tok?710:832,60,1.45)))),thH=then?estH(then,40,960,0,1.4):0,resH=(s.expr?100:0)+(then?thH+(s.expr?24:0):0);
   camHold(t);camTo(t+.6,s.p,b,z);camHold(t+1.3);camTo(t+2,s.p,b,Math.min(1.4,z));hl(s.p,ws,t+.5,t+1.5);
   let ti=t+1.6;const T0=parts.map(x=>{const a=ti;ti+=rd(x.pt.say,2.2,3.2);return a}),tr=ti;
   const tEnd=tr+(s.expr?2.6:then||s.say?2.4:.3);
   const L=liftLines(s.p,ws,t+1,tEnd,{top:895,Hmax:Math.max(220,1720-895-40-Math.max(cardH,resH))});
   const yc=(L.bottom+40+1720)/2;
-  parts.forEach(({pt,pw},i)=>{const a=T0[i],e=i<parts.length-1?T0[i+1]:tr;
+  parts.forEach(({pt,pw,tok},i)=>{const a=T0[i],e=i<parts.length-1?T0[i+1]:tr;
    markLift(L,pw,a,e-.35);hl(s.p,pw,a,e-.3);
-   const c=mk('div','part');c.innerHTML=`<span class="pn">${i+1}</span><span class="pt"></span>`;c.querySelector('.pt').textContent=pt.say||'';
+   const h=tok?inLift(L,pw)[0]:null,sg=!!h;
+   const c=mk('div','part'+(sg?' sy':''));c.innerHTML=`<span class="pn">${i+1}</span>`+(sg?'<span class="sg"></span>':'')+`<span class="pt"></span>`;c.querySelector('.pt').textContent=pt.say||'';
+   if(sg){const g=h.g,sb=symBox(pw,tok),cb=clipBox(s.p,padB(sb,1,1),pw);
+    liftTyped(s.p,cb,a+.15,[214,yc],e-.45,symHTML(tok),{F:72,maxW:96,from:{x:g.x+(cb.cx-g.b.x)*L.k*g.sc,y:g.y+(cb.cy-g.b.y)*L.k*g.sc,s:g.sc}})}
    el(c,[[a-.01,540,yc+20,1,0],[a+.4,540,yc,1,1],[e-.4,540,yc,1,1],[e-.05,540,yc,1,0]],'txt')});
   let ry=yc-resH/2;
-  if(s.expr){if(s.as)V[s.as]=v;text('res',(s.as?`${esc(s.as)} = `:'계산하면 ')+`<b>${esc(fmt(v))}</b>`+(unit?` <i>${esc(unit)}</i>`:''),540,ry+50,tr,tEnd);ry+=124}
+  if(s.expr){if(s.as)V[s.as]=v;text('res',(s.as?`${esc(s.as)} = `:'계산하면 ')+`<b>${esc(vs)}</b>`+(unit?` <i>${esc(unit)}</i>`:''),540,ry+50,tr,tEnd);ry+=124}
   if(then)text('then',rich(then),540,ry+thH/2,tr+(s.expr?.5:0),tEnd,960);
   cap(s.say,tr,tEnd);return tEnd-t+.5},
  // 긴 문장(지문·조문·정의) 한 덩어리를 줄 단위로 들어 올려, 조각마다 쉬운 말로 다시 쓴다. 다시 쓴 줄은 쌓여서 끝에 한눈에 보인다
@@ -252,13 +301,14 @@ const SC={
   if(nodes.length<2)throw new Error('가지 2개 이상');
   camHold(t);camTo(t+.8,s.p,rb,zoomFor(s.p,rb,2));hl(s.p,rw,t+.9,t+2);
   const n=nodes.length,D=2.9,t0=t+2.2,tEnd=t0+n*D+1.8,gap=n>4?132:n>3?160:190,y0=n>4?1150:1185,ch=n>4?116:n>3?140:165;
-  lift(s.p,rl,t+1.5,[540,975,fitW(s.p,rl,940,110)],tEnd);
-  if(s.rootLabel)text('lbl',esc(String(s.rootLabel).slice(0,16)),540,905,t+1.9,tEnd);
+  lift(s.p,rl,t+1.5,[540,s.rootLabel?990:975,fitW(s.p,rl,940,110)],tEnd);
+  if(s.rootLabel)text('lbl',esc(String(s.rootLabel).slice(0,16)),540,892,t+1.9,tEnd);
   const tr=mk('div','trunk');el(tr,[[t0-.01,0,0,1,0],[t0+.2,0,0,1,1],[tEnd,0,0,1,1],[tEnd+.3,0,0,1,0]],'raw');
   tr.style.cssText=`left:66px;top:1035px;width:6px;height:${(n-1)*gap+y0-1035}px`;
   nodes.forEach(({nd,nw,lb},i)=>{const nb=box(nw),ti=t0+i*D,y=y0+i*gap;
    camTo(ti,s.p,nb,zoomFor(s.p,nb,1.9));camHold(ti+D-.5);hl(s.p,nw,ti+.2,ti+D-.3);
-   const card=mk('div','tcard');card.style.height=ch+'px';card.innerHTML='<span class="tb">'+esc(lb)+'</span>';el(card,[[ti+.3,575,y,1,0],[ti+.7,575,y,1,1],[tEnd,575,y,1,1],[tEnd+.35,575,y,1,0]],'txt');
+   const card=mk('div','tcard');card.style.height=ch+'px';card.innerHTML='<span class="tb">'+esc(lb)+'</span>';
+   {let f=44;while(f>30&&Math.ceil(tw(lb,f)/1.12/(290-36))*f*1.25+24>ch)f-=2;card.firstChild.style.fontSize=f+'px'}el(card,[[ti+.3,575,y,1,0],[ti+.7,575,y,1,1],[tEnd,575,y,1,1],[tEnd+.35,575,y,1,0]],'txt');
    lift(s.p,nb,ti+.5,[750,y,fitW(s.p,nb,540,ch-24)],tEnd);
    cap(nd.say,ti+.4,ti+D-.15)});
   camHome(tEnd-1.6);cap(s.say,tEnd-1.4,tEnd);return tEnd-t+.5},
@@ -330,7 +380,7 @@ const SC={
   camHold(t);camTo(t+.6,p,rb,z);
   let ti=t+1;const T0=st.map(x=>{const a=ti;ti+=rd(x.x.say,2.6,3.6);return a}),tl=ti,tEnd=tl+2.4,pe=PG[p].e,u=1/z;
   // 라벨 칩 한 줄: 글자 크기를 줄여서라도 한 줄에 넣는다
-  const chips=mk('div','schips'),tot=f=>st.reduce((m,x)=>m+tw(x.lb||'·',f)+f*1.1,0)+(st.length-1)*f*1.3,f=clamp(Math.floor(34*Math.min(1,1000/tot(34))),20,34);
+  const chips=mk('div','schips'),tot=f=>st.reduce((m,x)=>m+tw(x.lb||'·',f)+f*1.1,0)+(st.length-1)*f*1.3,f=clamp(Math.floor(44*Math.min(1,1000/tot(44))),24,44);
   chips.style.fontSize=f+'px';chips.innerHTML=st.map((x,i)=>(i?'<i>→</i>':'')+`<span><b>${i+1}</b>${esc(x.lb||'')}</span>`).join('');
   const CH=[...chips.querySelectorAll('span')],AR=[...chips.querySelectorAll('i')];
   el(chips,[[T0[0]-.01,540,930,1,0],[T0[0]+.3,540,930,1,1],[tEnd,540,930,1,1],[tEnd+.35,540,930,1,0]],'txt');
@@ -410,13 +460,13 @@ function check(meta,T){const W=m=>LOG.push('검사: '+m);
 
 const LOG=[];
 function run(pages,script,list){P=pages;DIM.style.opacity=0;
- EL=[];CAM=[[0,0,0,1]];PG={};cur=null;V={};GATES=[];META=[];DK=[[0,0,0,1,0]];LOG.length=0;LAY.innerHTML='';PIN.innerHTML='';
+ EL=[];CAM=[[0,0,0,1]];PG={};cur=null;V={};GATES=[];META=[];DK=[[0,0,0,1,0]];CV=[];LOG.length=0;LAY.innerHTML='';PIN.innerHTML='';
  for(const p in P){const d=mk('div','pg',PIN);d.style.height=ph(p)+'px';const im=mk('img','',d);im.src=P[p].img;im.alt='원문 p.'+p;im.style.height=ph(p)+'px';PG[p]={e:d,K:[[0,0,0,1,0]]}}
  const head=mk('div','ttl');head.textContent=String(script&&script.title||'').slice(0,30);el(head,[[0,540,96,1,0],[.4,540,96,1,1]],'txt');
  let t=.2;const first=list.find(s=>s&&P[s.p]);page(first?first.p:+Object.keys(P)[0],0);
  for(const s of list){const f=s&&SC.hasOwnProperty(s.type)&&SC[s.type];if(!f){LOG.push(`"${s&&s.type}" 장면은 모르는 종류라 뺐어요`);continue}
-  const snap=[EL.length,CAM.length,cur,JSON.stringify(V),LAY.childElementCount,{...Object.fromEntries(Object.entries(PG).map(([k,v])=>[k,v.K.length]))},LOG.length,GATES.length,DK.length],V0={...V};
-  try{const d=f(s,t);META.push({s,t0:t,d,V:V0});t+=d}catch(e){EL.length=snap[0];CAM.length=snap[1];cur=snap[2];V=JSON.parse(snap[3]);for(const k in PG)PG[k].K.length=snap[5][k];LOG.length=snap[6];GATES.length=snap[7];DK.length=snap[8];
+  const snap=[EL.length,CAM.length,cur,JSON.stringify(V),LAY.childElementCount,{...Object.fromEntries(Object.entries(PG).map(([k,v])=>[k,v.K.length]))},LOG.length,GATES.length,DK.length],V0={...V},cv0=CV.length;
+  TRACK=1;try{const d=f(s,t);TRACK=0;META.push({s,t0:t,d,V:V0});t+=d}catch(e){TRACK=0;CV.length=cv0;EL.length=snap[0];CAM.length=snap[1];cur=snap[2];V=JSON.parse(snap[3]);for(const k in PG)PG[k].K.length=snap[5][k];LOG.length=snap[6];GATES.length=snap[7];DK.length=snap[8];
    while(LAY.childElementCount>snap[4])LAY.lastChild.remove();LOG.push(`${s.type} 장면을 뺐어요: ${e.message}`)}}
  for(const p in PG)el(PG[p].e,PG[p].K,'op');
  el(DIM,DK,'raw');return t+.6}
@@ -425,7 +475,10 @@ function build(pages,script){pages=Object.fromEntries(Object.entries(pages||{}).
  for(let n=0;n<6&&Tt>95;n++){const qz=META.filter(m=>m.s.type==='quiz'),body=p=>META.filter(m=>m.s.type!=='quiz'&&m.s.p==p).length;
   const rw=META.filter(m=>m.s.type==='rewrite'&&body(m.s.p)>1).sort((a,b)=>a.d-b.d),x=qz.length>1?qz[1]:rw[0];if(!x)break;
   cut.push(`${Tt.toFixed(1)}초라 ${x.s.type} 장면(${x.d.toFixed(1)}초)을 뺐어요`);list=list.filter(s=>s!==x.s);Tt=run(pages,script,list)}
- T=Tt;LOG.push(...cut.map(c=>'길이: '+c));check(META,T);return {log:LOG.slice(),T}}
+ T=Tt;LOG.push(...cut.map(c=>'길이: '+c));check(META,T);
+ // 보는 화면용: 장면 눈금(진행 막대), 빠진 장면 수, 쪽마다 쓴 단어 번호(칠하기·들어 올리기·퀴즈 힌트 포함; 마무리 체크리스트)
+ const coverage={};for(const [p,k] of CV)(coverage[p]=coverage[p]||new Set()).add(k);for(const p in coverage)coverage[p]=[...coverage[p]].sort((a,b)=>a-b);
+ return {log:LOG.slice(),T,scenes:META.map(m=>({type:m.s.type,t0:+m.t0.toFixed(2),t1:+(m.t0+m.d).toFixed(2)})),dropped:Math.max(0,((script&&script.scenes)||[]).length-META.length),coverage}}
 
 function draw(t){const c=camAt(t);PIN.style.transform=`translate(${c.tx}px,${c.ty}px) scale(${c.s})`;
  for(const o of EL){if(o.mode==='fn'){o.draw(t);continue}
@@ -434,7 +487,10 @@ function draw(t){const c=camAt(t);PIN.style.transform=`translate(${c.tx}px,${c.t
   if(o.mode==='hl'){o.e.style.transform=`scaleX(${x})`;o.e.style.opacity=a;continue}
   if(o.mode==='txt'){o.e.style.opacity=a;o.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`+(s!==1?` scale(${s})`:'');continue}
   let yy=y;if(r.length>5){const e=r[4],A=r[5],B=r[6],dist=Math.hypot(B[1]-A[1],B[2]-A[2]);yy-=Math.min(90,dist*.14)*Math.sin(Math.PI*e)}
-  o.e.style.opacity=a;o.e.style.transform=`translate(${x-o.w/2}px,${yy-o.h/2}px) scale(${s})`;o.e.classList.toggle('up',t>o.t0+.05&&a>0)}
+  o.e.style.opacity=a;o.e.style.transform=`translate(${x-o.w/2}px,${yy-o.h/2}px) scale(${s})`;
+  if(o.xf){const X=o.xf,q=clamp((t-X.t0)/(X.t1-X.t0)),u=t>o.t0+.05&&a>0?1-clamp((t-X.u0)/(X.u1-X.u0)):0;X.a.style.opacity=String(1-q);X.b.style.opacity=String(q);
+   o.e.style.backgroundColor=`rgba(255,255,255,${u.toFixed(3)})`;o.e.style.boxShadow=u>0?`0 10px 30px rgba(0,23,51,${(.18*u).toFixed(3)})`:'none';continue}
+  o.e.classList.toggle('up',t>o.t0+.05&&a>0)}
  if(LAND){let dm=0;for(const o of EL){if(o.e===DIM)dm=Math.max(dm,kf(o.K,t)[3]);else if(o.mode==='fly'){const a=kf(o.K,t)[3];dm=Math.max(dm,a*clamp((t-o.t0)/.6))}else if(o.mode==='raw'&&o.e!==DIM&&o.e.classList.contains('chart'))dm=Math.max(dm,+o.e.style.opacity||0)}DIM.style.opacity=String(dm)}}
 function clear(){EL=[];GATES=[];LAY.innerHTML='';PIN.innerHTML='';DIM.style.opacity=0;T=1}
 /** from에서 to로 갈 때 걸리는, 아직 답하지 않은 퀴즈 (그 자리에서 멈춘다) */
