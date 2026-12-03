@@ -605,7 +605,7 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       .map((M) => textOf(ws, M.ids.filter((j) => j < i - 1 || j > i + 1)))
       .filter(Boolean)
       .join(" ");
-    add("equation", `식 (${ws[i][4]}) ${body}`, ids);
+    add("equation", /=\s*=|[æöçèéø÷]/.test(body) || body.length > 24 ? `식 (${ws[i][4]})` : `식 (${ws[i][4]}) ${body}`, ids); // 분수가 쪼개져 뒤엉킨 식은 번호만
     ids.forEach((j) => used.add(j));
   }
 
@@ -693,7 +693,15 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       const rows = band([M], mainL.filter((O) => free(O) && (letters(O.t) < 0.6 || O.ids.length <= 4) && Math.abs(O.y0 - M.y0) < H * 6), H * 0.6);
       const ids = rows.flatMap((O) => O.ids);
       if (ids.length < 3) continue;
-      add("equation", "식: " + rows.map((O) => O.t).join(" "), ids);
+      // 분수·근호가 여러 줄로 쪼개진 식은 읽은 글자 순서가 뒤엉킨다 ("D DhC n* = = Q * 2S") → 바로 위 글줄을 이름으로 쓴다
+      const raw = rows.map((O) => O.t).join(" ");
+      const tk = raw.split(/\s+/).filter(Boolean);
+      const messy = /=\s*=|^\s*=|[æöçèéø÷]/.test(raw) || (rows.length > 1 && !/[,:]/.test(raw) && tk.filter((t) => t.length <= 2).length > tk.length * 0.6);
+      const top = Math.min(...rows.map((O) => O.y0));
+      const above = messy ? [...mainL].filter((O) => !O.side && O.y1 <= top + 1 && top - O.y1 < H * 4 && letters(O.t) >= 0.6 && !rows.includes(O)).sort((a, b) => b.y1 - a.y1)[0] : null;
+      const pre = raw.split("=")[0].trim();
+      const named = /[가-힣]{2,}|[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(pre) ? pre.slice(0, 24) : "";
+      add("equation", messy ? (named ? `식: ${named}` : above ? `식: ${above.t.replace(/^[•·\-–▪■□○●\s]+/, "").slice(0, 24)}` : "식 (번호 없음)") : "식: " + raw, ids);
       ids.forEach((i) => used.add(i));
       n++;
     }
