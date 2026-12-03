@@ -400,8 +400,8 @@ html[data-theme="dark"] .toss .film .trun .runner-rest { border-color: #B0B8C1; 
 html[data-theme="dark"] .toss .film :is(.watch, .flayer, .fbar) { background: #101215; }
 html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
 
-/* 처음 화면 큰 모션그래픽 (12/3): 9:16 영상을 화면 절반 남짓 크게, 아래 즉시 만들기 */
-.toss .film .thvid { flex: none; aspect-ratio: 9 / 16; width: min(100%, calc(56dvh * 9 / 16)); max-height: none; min-height: 0; margin: 4px auto 0; border-radius: 24px; box-shadow: var(--sh2); }
+/* 처음 화면 모션그래픽 (12/3): 4:3, 파란 버튼과 같은 너비. 처음 화면은 스크롤 없이 한 화면에 */
+.toss .film .thvid { flex: none; aspect-ratio: 4 / 3; width: 100%; height: auto; max-height: none; min-height: 0; margin: 0; border-radius: 20px; background: #E9EDF3; box-shadow: var(--sh2); }
 .toss .film .tbrand.tlite { margin: 16px 0 12px; padding: 0; background: none; color: var(--t-text); text-align: center; }
 .toss .film .tbrand.tlite b.twm { display: block; font: 900 28px/1 var(--t-font); letter-spacing: -0.02em; color: var(--t-text); }
 .toss .film .tbrand.tlite b.twm span { color: var(--t-blue-ink); }
@@ -422,3 +422,13 @@ html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
 .toss .film .thdots { position: absolute; right: 12px; bottom: 16px; display: flex; gap: 6px; padding: 6px 8px; border-radius: 999px; background: rgba(0, 0, 0, .28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .toss .film .thdots button { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 999px; background: #fff; opacity: .45; transition: width .25s var(--spring), opacity .2s; }
 .toss .film .thdots button.on { width: 18px; opacity: 1; }
+
+.toss .film .thome.fresh .tnav { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
+.toss .film .thome.fresh .tbrand.tlite { margin: 14px 0 10px; }
+.toss .film .thome.fresh .tbrand.tlite b.twm { font-size: 26px; }
+.toss .film .thome.fresh .tbrand.tlite .tsl { margin-top: 4px; font-size: 15px; }
+.toss .film .thome.fresh .tbrand.tlite .btn.primary.tcta { margin-top: 14px; }
+.toss .film .thvid video.st { object-fit: cover; }
+.toss .film .wrap:has(> .thome.fresh) { padding-bottom: 0; }
+.toss .film .thome.fresh { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+.toss .film .thome.fresh .thvid { max-height: calc(var(--fh, 100dvh) - 540px); }

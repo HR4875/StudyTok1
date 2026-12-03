@@ -22,14 +22,11 @@ export const Wordmark = ({ big }: { big?: boolean }) => (
   </b>
 );
 
-/** 홈 큰 모션그래픽: 좌우로 넘기는 예시 영상들, 오른쪽 아래 점으로 몇 번째인지 (12/3 사용자 요청) */
+/** 홈 모션그래픽: 원본 PDF에서 공식을 따 오는 4:3 예시 3개 (수능 · 경영학 전공 · 자격증). 좌우로 넘기고 오른쪽 아래 점으로 몇 번째인지 (12/3 사용자 요청) */
 const HERO: { src: string; name: string }[] = [
-  { src: HOST.heroVideo, name: "포지셔닝 맵" },
-  { src: HOST.designVideos + "a.mp4", name: "빛나는 입체" },
-  { src: HOST.designVideos + "b.mp4", name: "잉크와 종이" },
-  { src: HOST.designVideos + "c.mp4", name: "3D 콘솔" },
-  { src: HOST.designVideos + "d.mp4", name: "점과 칸" },
-  { src: HOST.designVideos + "e.mp4", name: "아이소메트릭" },
+  { src: HOST.heroDir + "suneung.mp4", name: "수능 수학" },
+  { src: HOST.heroDir + "biz.mp4", name: "경영학 전공 재무관리" },
+  { src: HOST.heroDir + "cert.mp4", name: "공인중개사" },
 ];
 
 function HeroCarousel({ paused, style }: { paused: boolean; style: React.CSSProperties }) {
@@ -77,7 +74,7 @@ export default function TossHome({ paused = false }: { paused?: boolean }) {
   let row = 0;
   const fresh = !due && !r && !mine.length && !vids.length;
   return (
-    <div className="thome">
+    <div className={"thome" + (fresh ? " fresh" : "")}>
       <header className="tnav">
         {fresh ? null : <Wordmark />}
         <ThemeSetting />
