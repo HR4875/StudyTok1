@@ -2,6 +2,7 @@
 // 원본 PDF 모션그래픽 만들기, 기기 쪽 (1202_C app.js에서 옮김): PDF를 기기에서 열어 쪽마다 단어 위치를 읽고,
 // 공식 기호가 가장 몰린 연속 1~3쪽을 앱이 고른다 (사용자에게 쪽 범위를 묻지 않는다). AI는 단어 목록만 받는다.
 import { getPdfJs, openPdf } from "@/lib/pdf";
+import { SEC, SEC_END, SEC_GOAL } from "./prompt";
 import { listed, secMap, type Concept, type ConceptKind, type PageData, type Pages, type Word } from "./types";
 
 type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
@@ -378,6 +379,8 @@ function strokeOf(g: Gray, s: number, w: Word): number {
 /** 고른 쪽의 그림·단어·곁글 번호·개념 지도. draw는 쪽 그림 그리기 (기본은 브라우저 canvas, 노드 하네스는 pdftoppm) */
 export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages> {
   const out: Pages = {};
+  // 6라운드 ④: 앞 쪽의 용어·학습목표를 다음 쪽 개념 지도에 넘긴다 (KEY TERMS 칸 합치기, 목표 낱말 ★)
+  const ctx: ConceptCtx = { terms: new Set(), goal: "" };
   for (const n of o.picked) {
     const pg = await o.doc.getPage(n);
     const v = pg.getViewport({ scale: 1 });
@@ -408,8 +411,12 @@ export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages>
         const f = fn ? fi[fn[i]] : undefined;
         return { fam: f ? famOf(f.name) || fn![i] : fn?.[i] || "", bold: !!f?.bold, italic: !!f?.italic, sw: gray ? strokeOf(gray, s, w) : NaN, cut: cutOf(i) };
       });
-      const cs = conceptsOf(d, sty);
+      const cs = conceptsOf(d, sty, ctx);
       if (cs.length) d.concepts = cs;
+      for (const c of cs) {
+        if (c.kind === "term") ctx.terms.add(normT(c.label));
+        if (c.kind === "goal") ctx.goal += " " + textOf(ws, c.ids);
+      }
     } catch {
       /* 개념 지도 없이 진행 */
     }
@@ -530,12 +537,34 @@ interface Ln {
 const INK = 1.35;
 /** 코드 줄 표지 */
 const CODE = /;\s*($|\/\/|\})|#(include|define)\b|\breturn\b[^,.]*;|\+\+|==|^\s*\d*\s*[{}]\s*$/;
-const PRI: Record<ConceptKind, number> = { equation: 0, table: 1, figure: 1, example: 2, goal: 2, term: 3, heading: 4, box: 5, point: 6 };
+/** 판정 규칙 개념 종류 (6라운드 ④, types.ts ConceptKind "rule") */
+const RULE: ConceptKind = "rule";
+const PRI: Record<string, number> = { equation: 0, table: 1, figure: 1, rule: 1, example: 2, goal: 2, term: 3, heading: 4, box: 5, point: 6 };
+/** 용어가 아닌 흔한 낱말 (6라운드 ④: 위치·증감·작성 같은 2음절 일반 명사). 이 낱말 하나뿐이거나 앞이 꾸밈말뿐인 용어는 뺀다 */
+const GENERIC = /^(노드|작성|증가|감소|발생|아래쪽|위쪽|왼쪽|오른쪽|앞쪽|뒤쪽|차이|이익|이론|문제|과정|방법|결과|경우|내용|대상|부분|사용|변화|관계|계산|기록|정리|단계|구분|비교|설명|의미|예시|합산|차감|자료|부분|형태|상태|요인|효과|기능|역할|목적|조건|특징|종류|가정|가치|기간|정도|수준|이유)$/;
+/** 꾸밈말뿐인 어절: 한 글자, 조사가 붙음, 관형형 어미 ("새 노드", "중점보다 위쪽", "작은 차이") */
+const modOnly = (w: string) => w.length === 1 || stripTail(w) !== w || /(보다|한|된|인|던|운|은|는|을|할|될)$/.test(w);
+/** 흔한 낱말 용어: 끝 어절이 GENERIC이고 앞이 꾸밈말뿐, 또는 가운뎃점으로 이은 흔한 낱말들 ("증가·감소·발생") */
+function genericTerm(label: string): boolean {
+  const w = label.trim().split(/\s+/);
+  if (w.length === 1 && /·/.test(w[0])) return w[0].split("·").every((x) => GENERIC.test(stripTail(x)));
+  return w.length <= 2 && GENERIC.test(stripTail(w[w.length - 1])) && w.slice(0, -1).every(modOnly);
+}
+/** 홀로 선 '-적' 꾸밈말 ("합리적", "관념적 사회적"): 어절이 모두 -적이고, 한 어절이면 3음절 이하 */
+const adjTerm = (label: string) => {
+  const w = label.trim().split(/\s+/);
+  return w.every((x) => /적$/.test(x)) && (w.length > 1 || nH(w[0]) <= 3);
+};
+/** 쪽 사이에 넘겨 받는 것 (pagesOf): 앞 쪽들에 이미 있는 용어(normT), 학습목표 글 */
+export interface ConceptCtx {
+  terms: Set<string>;
+  goal: string;
+}
 
 /** 개념 지도 (AI 없이, 정해진 규칙): 본문 속 굵은·다른 글꼴 낱말 = 용어, 크거나 번호 붙은 굵은 줄 = 제목,
  *  오른쪽 끝 "(4-2)" 번호가 달린 따로 선 줄 = 식, 캡션(표·그림·예제·학습목표) = 그 블록 전체, 곁글의 굵은 머리 = 상자.
  *  st가 없으면(글꼴·화소를 모를 때) 크기·번호·캡션만으로 찾는다. 쪽당 20개까지 (식·표·그림·예제·목표·용어 먼저) */
-export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
+export function conceptsOf(p: PageData, st?: Sty[], ctx?: ConceptCtx): Concept[] {
   const ws = p.words;
   if (ws.length < 5) return [];
   const sd = new Set(p.side ?? []);
@@ -633,8 +662,11 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
   const letters = (t: string) => (nH(t) + nL(t)) / Math.max(1, t.replace(/\s/g, "").length);
   const prose = (L: Ln) => !L.side && near(L.h, H) && L.x1 - L.x0 >= colW * 0.72 && L.cells === 0 && letters(L.t) >= 0.5;
 
-  const found: (Concept & { y: number; side: boolean; rule?: boolean })[] = [];
-  const edge = (L: Ln) => L.y1 < p.h * 0.05 || L.y0 > p.h * 0.955;
+  /** def = 정의문("~라 한다")의 용어, en = "한글 (English)" 병기 용어, kt = KEY TERMS 칸 */
+  type F = Concept & { y: number; side: boolean; rule?: boolean; def?: boolean; en?: boolean; kt?: boolean };
+  const found: F[] = [];
+  // 쪽 끝 띠의 머리글·꼬리말 (6라운드 ④: 본문 폭의 산문 줄은 쪽 끝까지 내려와도 본문이다 — u03 예제 풀이 끝 줄)
+  const edge = (L: Ln) => (L.y1 < p.h * 0.05 || L.y0 > p.h * 0.955) && !prose(L);
   const used = new Set<number>(); // 식·표·그림에 든 단어 (용어·제목 중복을 막는다)
   const lineOf = new Map<number, Ln>();
   for (const L of [...mainL, ...sideL]) for (const i of L.ids) lineOf.set(i, L);
@@ -746,11 +778,20 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
         const rx0 = Math.min(...rows.map((M) => M.x0));
         const rx1 = rows.length > 1 ? Math.max(...rows.map((M) => M.x1)) : L.x1 + colW;
         const below = (rows.length > 1 ? allL : sorted).filter((M) => M.y0 >= L.y1 - L.h * 0.3 && !rows.includes(M)).sort(byY);
+        // 6라운드 ④: 예제는 풀이까지 (풀이·해설 줄이 나오면 다음 블록·절 제목·새 문단 직전까지). 문제 문장만 잡으면 풀이를 들어 올려도 못 다룸이 된다
+        const ex = kind === "example" && !seed;
+        let sol = false;
+        const SOL = /^\s*[[<(]?\s*(풀이|해설|해답|정답|답\s*[:：])/;
+        const CONT = /^\s*(\(?\d{1,2}[.)]|[①-⑳]|[[<(]?\s*(풀이|해설|해답|답)|따라서|그러므로|즉|이때|이므로|여기서|단계|=)/;
         for (const M of below) {
-          if (M.y0 - bot > hh * 1.3 || isCap(M) || (M.side ? sideTitle(M) : M.h >= H * 1.12) || rows.length > 24) break;
+          const g = M.y0 - bot;
+          if (ex && !sol && SOL.test(M.t) && g <= hh * 2.5 && !isCap(M)) sol = true;
+          if (g > hh * (sol ? 2.2 : 1.3) || isCap(M) || (M.side ? sideTitle(M) : M.h >= H * 1.12) || rows.length > (sol ? 60 : 24)) break;
+          if (sol && (edge(M) || /^\d+(\.\d+)+\s*[가-힣]/.test(M.t) || (prose(M) && /[.。]\s*$/.test(rows[rows.length - 1].t) && !CONT.test(M.t)))) break;
           if (Math.min(M.x1, rx1) - Math.max(M.x0, rx0 - colW * 0.1) <= 0 || edge(M)) continue;
           rows.push(M);
           bot = Math.max(bot, M.y1);
+          if (ex && SOL.test(M.t)) sol = true;
         }
       }
       const ids = rows.flatMap((M) => M.ids);
@@ -840,6 +881,11 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       const lg = g[g.length - 1];
       if (c && c > 0 && c < ws[lw][4].length && nH(ws[lw][4].slice(c)) <= 3 && (r.length > 1 || nH(ws[lw][4].slice(0, c)) >= 2 || nL(ws[lw][4].slice(0, c)) >= 3)) lg.t = lg.t.slice(0, lg.t.length - (ws[lw][4].length - c));
       g.forEach((x) => (x.t = x.t.replace(/^[■□●○◆◇▶▷•·\-–—\s]+/, "")));
+      // 6라운드 ④: 번호 목록 머리("2. 현금흐름 할인:", "① 계산:")는 풀이 단계 이름이지 용어가 아니다
+      if (/[:：]$/.test(g[g.length - 1].t) || /^[:：]/.test(ws[r[r.length - 1] + 1]?.[4] ?? "")) {
+        const L0 = lineOf.get(r[0]);
+        if (L0 && /^\s*(\(?\d{1,2}[.)]|[①-⑳]|[가-하][.)])/.test(L0.t)) continue;
+      }
       // "한글 (English)": 괄호 영어는 이름에서 빼고 용어로 둔다 (어절 수로 point가 되지 않게)
       const en = g.findIndex((x, k) => k > 0 && /^\(\s*[A-Za-z]/.test(x.t));
       const tm = termOf(en > 0 ? g.slice(0, en) : g);
@@ -856,6 +902,8 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       if (/\($/.test(t)) t = t.slice(0, -1).trim();
       if (nH(t) < 2 && nL(t) < 3) continue;
       if (/^[\d\s.,%()+\-=×÷/]+$/.test(t)) continue;
+      // 6라운드 ④: 흔한 2음절 낱말("새 노드", "중점보다 위쪽", "증가·감소·발생")과 홀로 선 -적 꾸밈말("합리적")은 용어가 아니다
+      if (tm.kind === "term" && (genericTerm(t) || adjTerm(t))) continue;
       // 같은 용어(띄어쓰기·끝 조사 무시)가 또 굵게 나오면 하나로 (뒤 자리는 alt)
       const key = tm.kind + ":" + normT(t);
       const old = seen.get(key);
@@ -866,6 +914,116 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       add(tm.kind, t, tm.ids);
       const nw = found[found.length - 1];
       if (nw && nw.label === cut(t.replace(/\s+/g, " ").trim())) seen.set(key, nw);
+    }
+  }
+
+  // 3-1) 6라운드 ④: 굵지 않아도 용어로 잡는 두 신호 — "한글 (English)" 병기, 정의문("X라 한다", "X라고 부른다", "X(English)이란 …").
+  //      이미 있는 용어면 표시(def·en)만 달고, 새 용어는 더한다. 표·그림·식 칸 속 낱말은 뺀다
+  // 3-2) 판정 규칙(rule): "X이면 채택/기각", "~할수록 ~" 문장 (본문, 블록 밖), 쪽당 2개까지 ★
+  {
+    const Ls = [...mainL].filter((L) => !edge(L) && !XREF.test(L.t)).sort(byY);
+    let txt = "";
+    const at: number[] = [];
+    for (const L of Ls)
+      L.ids.forEach((i, k) => {
+        if (txt) {
+          const a = ws[k ? L.ids[k - 1] : at[at.length - 1]];
+          const b = ws[i];
+          // 줄이 바뀌면 띄우되, 줄 끝 한 글자 + 다음 줄 첫 한글은 붙인다 ("거 래의" → "거래의")
+          const sp = !k ? !(/^[가-힣]$/.test(a?.[4] ?? "") && !ONE.test(a[4]) && /^[가-힣]/.test(b[4])) : b[0] - a[2] > Math.min(hOf(a), hOf(b)) * 0.12;
+          if (sp) {
+            txt += " ";
+            at.push(-1);
+          }
+        }
+        for (let c = 0; c < ws[i][4].length; c++) at.push(i);
+        txt += ws[i][4];
+      });
+    const idsAt = (a: number, b: number) => [...new Set(at.slice(a, b).filter((i) => i >= 0))];
+    /** end 앞의 어절 n개 (띄어쓰기로 나눈 토막, 앞뒤 따옴표·괄호 뗌) */
+    const toksBefore = (end: number, n: number) => {
+      const out: { t: string; a: number; b: number }[] = [];
+      let e = end;
+      while (e > 0 && txt[e - 1] === " ") e--;
+      while (out.length < n && e > 0) {
+        let s = e;
+        while (s > 0 && txt[s - 1] !== " ") s--;
+        out.unshift({ t: txt.slice(s, e).replace(/^[‘“'"「『〈《<\[]+|[’”'"」』〉》>\],.:;]+$/g, ""), a: s, b: e });
+        e = s;
+        while (e > 0 && txt[e - 1] === " ") e--;
+      }
+      return out;
+    };
+    const STOPW = /^(이를|이것을|이것이|이것|그것|이|그|저|또는|및|즉|곧|바로|이처럼|이렇게|먼저|또한|흔히|이른바|소위|특히|한편|이때|여기서|이러한|이런)$/;
+    const nounish = (w: string) => /^[가-힣A-Za-z0-9·\-]+$/.test(w) && nH(w) >= 1 && !STOPW.test(w) && !VERB_END.test(w) && !ADV.test(w);
+    const blk = new Set(found.filter((c) => c.kind === "table" || c.kind === "figure" || c.kind === "equation").flatMap((c) => c.ids));
+    const putTerm = (tk: { t: string; a: number; b: number }[], flag: { def?: boolean; en?: boolean }) => {
+      if (!tk.length) return;
+      const label = tk.map((x) => x.t).join(" ");
+      const last = tk[tk.length - 1].t;
+      if ((nH(label) < 2 && !/^[A-Z]{2,}$/.test(label)) || genericTerm(label) || adjTerm(label) || stripTail(last) !== last) return;
+      const ids = idsAt(tk[0].a, tk[tk.length - 1].b);
+      if (!ids.length || ids.some((i) => blk.has(i) || used.has(i))) return;
+      const k = normT(label);
+      const old = found.find((c) => (c.kind === "term" || c.kind === "point") && (normT(c.label) === k || c.ids.some((i) => ids.includes(i))));
+      if (old) {
+        if (old.kind === "term") Object.assign(old, flag.def ? { def: true } : {}, flag.en ? { en: true } : {});
+        return;
+      }
+      add("term", label, ids);
+      const nw = found[found.length - 1];
+      if (nw && nw.kind === "term") Object.assign(nw, flag);
+    };
+    // "한글 (English)": 영어 낱말 수(of·the 빼고)만큼 앞 어절을 붙인다 (조사 없는 명사, "~의"는 영어에 of가 있을 때만)
+    const EN = /\(\s*([A-Za-z][A-Za-z.\-' ]*?[A-Za-z.])\s*(?:,[^()]{0,12})?\)/g;
+    for (let m; (m = EN.exec(txt)); ) {
+      const en = m[1].trim();
+      const w = en.split(/[\s-]+/).filter(Boolean);
+      if (w.length > 6 || (w.length >= 2 && w.every((x) => /^[A-Z]/.test(x)))) continue; // 사람·책 이름 (Robert Jervis, Politics Among Nations)
+      const nEn = w.filter((x) => !/^(of|the|a|an|and|in|as|to|for|on)$/i.test(x)).length;
+      const hasOf = /\bof\b/i.test(en);
+      const tk = toksBefore(m.index, 3);
+      if (!tk.length || !nounish(tk[tk.length - 1].t)) continue;
+      let k = 1;
+      while (k < Math.min(3, nEn, tk.length)) {
+        const pv = tk[tk.length - 1 - k].t;
+        if (!nounish(pv) || /(한|된|던|운|는|을|할|될|인)$/.test(pv)) break;
+        if (stripTail(pv) !== pv && !(hasOf && /의$/.test(pv))) break;
+        k++;
+      }
+      const after = txt.slice(m.index + m[0].length, m.index + m[0].length + 12);
+      putTerm(tk.slice(tk.length - k), { en: true, def: /^\s*(이)?(라고|라|란)(\s|$|[,.]|고)/.test(after) });
+    }
+    // 정의문 "X라 한다", "X라고 부른다" (괄호 영어가 없는 것): X와, 앞 어절이 "~의"면 그것까지
+    const DEF = /([^\s()]+?)(?:이라|라)(?:고)?\s*(?:한다|하며|하고|부른다|불린다)/g;
+    for (let m; (m = DEF.exec(txt)); ) {
+      const end = m.index + m[1].length;
+      const tk = toksBefore(end, 2);
+      if (!tk.length || !nounish(tk[tk.length - 1].t)) continue;
+      const pv = tk.length > 1 ? tk[0].t : "";
+      putTerm(pv && /의$/.test(pv) && nounish(pv) ? tk : tk.slice(-1), { def: true });
+    }
+    // 판정 규칙: 문장 단위 (소수점은 문장 끝이 아니다)
+    const inBlk = new Set(found.filter((c) => /^(table|figure|equation|example|box|goal)$/.test(c.kind)).flatMap((c) => c.ids));
+    const RULE_RE = /((이면|라면|으면|면|일 때|할 때|때|경우)[^.]{0,30}(채택|기각))|([가-힣](수록|일수록)[\s,])/;
+    let nr = 0;
+    const SENT = /(?:[^.?!]|[.](?=\d))+[.?!]?/g;
+    for (let m; nr < 2 && (m = SENT.exec(txt)); ) {
+      const s = m[0].trim();
+      if (s.length < 12 || !RULE_RE.test(s)) continue;
+      const a = m.index + m[0].indexOf(s);
+      // 문장 끝 표지가 없는 표·식 줄이 앞에 붙어 올 수 있으니, 블록 밖 본문 번호만 남기고 규칙 꼴이 그 안에 있을 때만
+      const own = idsAt(a, a + s.length).filter((i) => !inBlk.has(i) && !used.has(i));
+      const ts = textOf(ws, own);
+      if (own.length < 5 || !RULE_RE.test(ts + " ")) continue;
+      // 바로 이어지는 규칙 문장("~할수록 … 또한 ~할수록")은 앞 규칙에 붙인다
+      const last = found[found.length - 1];
+      if (last && last.kind === RULE && own[0] - last.ids[last.ids.length - 1] <= 3) {
+        last.ids = [...new Set([...last.ids, ...own])].sort((x, y) => x - y);
+        continue;
+      }
+      add(RULE, ts, own);
+      nr++;
     }
   }
 
@@ -940,8 +1098,12 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       for (const q of parts) {
         const tm = termOf(eojeolOf(ws, q));
         if (tm.label && nH(tm.label) + nL(tm.label) >= 2) {
-          add("term", tm.label, tm.ids, c.side);
           n++;
+          // 6라운드 ④: 앞 쪽에서 이미 나온(정의된) 용어는 다시 세지 않는다 (같은 쪽 앞 정의와는 9)에서 alt로 합친다)
+          if (ctx?.terms.has(normT(tm.label))) continue;
+          add("term", tm.label, tm.ids, c.side);
+          const nw = found[found.length - 1];
+          if (nw && nw.kind === "term") nw.kt = true;
         }
       }
     }
@@ -1042,17 +1204,28 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       // 상자 머리와 같은 굵은 낱말, 상자를 거의 다 덮는 표는 상자 하나로
       // 목표·곁글 상자 속 굵은 낱말은 상자가 대신한다 (예제 속 용어는 둔다)
       !(c.kind === "term" && plain.some((b) => inside(c, b))) &&
-      !(c.kind === "term" && boxes.some((b) => inside(c, b) && b.label.replace(/\s/g, "").startsWith(c.label.replace(/\s/g, "")))) &&
+      // 6라운드 ④: 블록 캡션 글에 든 굵은 낱말("예제 3-4 분개장 작성"의 "분개장 작성")도 블록이 대신한다
+      !(c.kind === "term" && [...boxes, ...blk].some((b) => inside(c, b) && b.label.replace(/\s/g, "").includes(c.label.replace(/\s/g, "")))) &&
+      // 6라운드 ④: 곁글(날개 주석) 속 항목은 장면이 번호로 닿을 수 없으니 개념 지도·커버 분모에서 뺀다 (학습목표는 intro가 쓰니 둔다)
+      !(c.side && c.kind !== "goal") &&
       !((c.kind === "table" || c.kind === "heading") && boxes.some((b) => inside(c, b) && c.ids.length >= b.ids.length * 0.6)) &&
       // 블록 머리·블록 속 굵은 구절은 블록이 대신한다
       !(c.kind === "point" && [...blk, ...boxes].some((b) => inside(c, b)))
   );
   // 쪽당 24개까지 (point는 체크리스트·AI 입력에 안 쓰니 세지 않고 8개까지 둔다)
-  const rank = (a: { c: Concept; k: number }, b: { c: Concept; k: number }) => PRI[a.c.kind] - PRI[b.c.kind] || a.k - b.k;
+  // 6라운드 ④: 용어 안에서는 정의문 용어 → 영어 병기 용어 → 그 밖 굵은 낱말 순으로 자리를 준다
+  const sub = (c: F) => (c.kind !== "term" ? 0 : c.def ? 0 : c.en ? 1 : 2);
+  const rank = (a: { c: F; k: number }, b: { c: F; k: number }) => PRI[a.c.kind] - PRI[b.c.kind] || sub(a.c) - sub(b.c) || a.k - b.k;
   const ranked = keep.map((c, k) => ({ c, k }));
-  const pick = [...ranked.filter((x) => x.c.kind !== "point").sort(rank).slice(0, 24), ...ranked.filter((x) => x.c.kind === "point").slice(0, 8)].map((x) => x.c);
+  let pick = [...ranked.filter((x) => x.c.kind !== "point").sort(rank).slice(0, 24), ...ranked.filter((x) => x.c.kind === "point").slice(0, 8)].map((x) => x.c);
   pick.sort((a, b) => Number(a.side) - Number(b.side) || a.y - b.y || a.ids[0] - b.ids[0]);
-  const star = starOf(pick, keep, gIds.size ? textOf(ws, [...gIds].sort((a, b) => a - b)) : "");
+  const goal = [ctx?.goal || "", gIds.size ? textOf(ws, [...gIds].sort((a, b) => a - b)) : ""].join(" ");
+  const star = starOf(pick, keep, goal);
+  // 6라운드 ④: 다른 ★ 용어 속에 어절째 든 용어("합리적 의사결정 모형" 속 "의사결정")는 그 ★가 대신한다 (제 정의문·영어 병기가 있으면 둔다)
+  const eoj = (t: string) => t.split(/\s+/).map(stripTail);
+  const within = (a: string[], b: string[]) => b.length > a.length && b.some((_, i) => a.every((x, j) => b[i + j] === x));
+  const stT = pick.filter((c) => c.kind === "term" && star.has(c)).map((c) => ({ c, e: eoj(c.label) }));
+  pick = pick.filter((c) => !(c.kind === "term" && !c.def && !c.en && stT.some((o) => o.c !== c && within(eoj(c.label), o.e))));
   return pick.map((c, k) => ({ id: `c${k + 1}`, kind: c.kind, label: c.label, ids: c.ids, ...(star.has(c) ? { star: true } : {}), ...(c.alt?.length ? { alt: c.alt } : {}), ...(c.quizSeed ? { quizSeed: true } : {}) }));
 }
 
@@ -1064,10 +1237,17 @@ function starOf<C extends { kind: ConceptKind; label: string; side?: boolean; ru
   const GEN = /^(관계|방법|분류|종류|특징|순서|계산|정리|요약|과정|원리|구조|변화|의미|개념|정의|이해)$/;
   const nouns = (t: string) => t.split(/[\s·,]+/).map(stripTail).filter((w) => nH(w) >= 2 && !GEN.test(w));
   const hot = sq(hd.join("|") + "|" + goal);
+  const gl = sq(goal);
+  // 6라운드 ④: 학습목표 글에 나오는 용어도 ★, 판정 규칙(rule)은 늘 ★
   const ok = (c: C) =>
     c.kind === "equation"
       ? /^식 \(/.test(c.label)
-      : c.kind === "figure" || c.kind === "table" || c.kind === "example" || (c.kind === "box" && !!c.rule && nouns(c.label).some((w) => hot.includes(w))) || (c.kind === "term" && sq(c.label).length >= 2 && hd.some((h) => h.includes(sq(c.label))));
+      : c.kind === RULE ||
+        c.kind === "figure" ||
+        c.kind === "table" ||
+        c.kind === "example" ||
+        (c.kind === "box" && !!c.rule && nouns(c.label).some((w) => hot.includes(w))) ||
+        (c.kind === "term" && sq(c.label).length >= 2 && (hd.some((h) => h.includes(sq(c.label))) || (sq(c.label).length >= 3 && gl.includes(sq(c.label)))));
   return new Set(cs.filter((c) => !c.side && ok(c)));
 }
 
@@ -1085,14 +1265,14 @@ export const rangesOf = (ids: number[]): string => {
   }
   return out.join(",");
 };
-const KO: Record<ConceptKind, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "목표", heading: "제목", box: "상자", point: "구절" };
+const KO: Record<string, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "목표", heading: "제목", box: "상자", point: "구절", rule: "규칙" };
 /** 개념 지도 입력 줄: "[c3] ★식 (4-2) @583-635", "[c4] 용어 중간점 방법 @344-345" (@ 뒤는 단어 번호, ★는 꼭 다룰 것).
  *  토큰을 아끼려고 제목은 빼고(입력에 이미 줄로 보임), 용어만 이름을 다 쓰고(캡션·상자 머리는 12자까지, 식은 번호만), 블록 번호는 처음-끝만 쓴다 */
 export const conceptLines = (cs: Concept[]): string[] =>
   cs
     .filter((c) => c.kind !== "heading" && c.kind !== "point")
     .map((c) => {
-      const label = c.kind === "term" ? `용어 ${c.label}` : c.kind === "equation" ? c.label.replace(/^(식 \([^)]*\)).*$/, "$1") : `${KO[c.kind]} ${cut(c.label, 12)}`;
+      const label = c.kind === "term" ? `용어 ${c.label}` : c.kind === "equation" ? c.label.replace(/^(식 \([^)]*\)).*$/, "$1") : `${KO[c.kind] ?? c.kind} ${cut(c.label, c.kind === RULE ? 22 : 12)}`;
       const ids = c.kind === "term" ? rangesOf(c.ids) : c.ids.length > 1 ? `${c.ids[0]}-${c.ids[c.ids.length - 1]}` : `${c.ids[0]}`;
       return `[${c.id}] ${c.star ? "★" : ""}${label} @${ids}${c.quizSeed ? " 퀴즈감" : ""}`;
     });
@@ -1135,9 +1315,25 @@ export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
     }
   };
   put(main);
+  // 6라운드 ④: 곁글(날개 주석)은 번호가 없어 장면에 못 쓰니 AI 입력에서 뺀다 (u04 입력 약 20% 절감 → 패치 1회 여유).
+  // 퀴즈감 곁글(생각해 봅시다·확인 학습·CASE)만 퀴즈 소재로 남긴다: 머리 줄부터 큰 틈·다른 머리 줄 전까지
   if (side.length) {
-    out.push("### 곁글 (번호 없음, 참고만)");
-    put(side, false);
+    const keepS: number[] = [];
+    let on = false;
+    let bot = 0;
+    for (const l of linesOf(ws, side)) {
+      const t = textOf(ws, l);
+      const top = Math.min(...l.map((i) => ws[i][1]));
+      const h = med(l.map((i) => hOf(ws[i])));
+      if (BLOCK.test(t)) on = SEED.test(t);
+      else if (on && (top - bot > h * 1.3 || top < bot - h * 3)) on = false;
+      if (on) keepS.push(...l);
+      bot = Math.max(...l.map((i) => ws[i][3]));
+    }
+    if (keepS.length) {
+      out.push("### 곁글 퀴즈감 (번호 없음, 퀴즈 소재로만)");
+      put(keepS, false);
+    }
   }
   // 곁글 안에만 있는 개념은 번호를 못 쓰니 지도에서도 뺀다
   const cl = concepts && p.concepts ? conceptLines(p.concepts.filter((c) => !c.ids.length || !c.ids.every((i) => sd.has(i)))) : [];
@@ -1145,7 +1341,8 @@ export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
   return out.join("\n");
 }
 
-/** 장면 예산 (5라운드 ④): 쪽마다 ★ 수 → 권장 초(본문 56초 = 70 − intro 8 − quiz 6을 ★ 비율로, 쪽당 8초 이상), 그 쪽의 절(★ 수). 100토큰 안팎 */
+/** 장면 예산 (5라운드 ④, 6라운드 ①): 쪽마다 ★ 수 → 권장 초(본문 44초 = 합계 62 − intro 8 − quiz 6 − 끝 정리 4를 ★ 비율로, 쪽당 8초 이상), 그 쪽의 절(★ 수). 100토큰 안팎.
+ *  초는 실제 렌더 길이(장면마다 고정 약 4.5초 포함) 기준이라 지시문의 초 예산 계수와 같은 자로 잰다 */
 export function budgetOf(pages: Pages, picked: number[]): string {
   const sec = secMap(pages);
   const rows = picked.map((n) => {
@@ -1161,7 +1358,8 @@ export function budgetOf(pages: Pages, picked: number[]): string {
     return { n, st: cs.length, by };
   });
   const all = rows.reduce((m, r) => m + r.st, 0);
-  const BODY = 56, MIN = 8;
+  // 7라운드: 본문 초는 지시문 계수에서 (62 − intro 8 − quiz 6.5 − 끝 정리 4 = 43.5)
+  const BODY = SEC_GOAL - SEC.intro[0] - SEC.quiz[0] - SEC_END, MIN = 8;
   const raw = rows.map((r) => Math.max(MIN, all ? (BODY * r.st) / all : BODY / rows.length));
   const k = BODY / raw.reduce((m, v) => m + v, 0);
   const out = rows.map((r, i) => {
@@ -1171,7 +1369,7 @@ export function budgetOf(pages: Pages, picked: number[]): string {
       .map(([x, v]) => (v ? `${x}(★${v})` : x));
     return `p${r.n} ★${r.st} → 약 ${Math.round(raw[i] * k)}초${ss.length ? " · 절 " + ss.join(" ") : ""}`;
   });
-  return ["### 장면 예산 (intro 8초·quiz 6초 빼고 본문 56초, 합계 70초 이하)", ...out].join("\n");
+  return [`### 장면 예산 (intro ${SEC.intro[0]}초·quiz ${SEC.quiz[0]}초·끝 정리 ${SEC_END}초 빼고 본문 ${BODY}초, 합계 ${SEC_GOAL}초 이하)`, ...out].join("\n");
 }
 
 /** AI에 보내는 자료: 쪽마다 "## p쪽" + 줄 단위 [번호]단어, 끝에 장면 예산 */

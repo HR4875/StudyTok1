@@ -2,14 +2,15 @@
 // 쪽 그림은 보내지 않는다. 움직임은 브라우저의 장면 틀(lib/pdfm/player.ts)이 정한다.
 // 비용 ($0.05/영상): 첫 호출 출력 상한은 입력 어림(시스템 캐시가 식은 최악 = 쓰기값)으로 정한다 (planOf).
 // 자료(input)는 그래도 출력 1,800토큰 이상이 남을 때만 캐시 블록으로 보낸다: 첫 호출은 캐시 쓰기(1.25배), 패치 재요청은 캐시 읽기(0.1배).
-// 남지 않으면(큰 자료) 캐시하지 않는다: 캐시 쓰기 덤을 안 내고, 패치 재요청도 사실상 못 한다.
+// 남지 않아도(큰 자료) 출력 여유가 1,400토큰 이상이면 캐시한다 (6라운드: 패치가 거의 늘 필요한데, 캐시하지 않으면 패치가 자료를 입력가로 다시 내야 해서 $0.05를 넘어 막힌다).
+// 그보다도 남지 않으면 캐시하지 않는다: 캐시 쓰기 덤을 안 내고, 패치 재요청도 사실상 못 한다.
 // 출력 여유가 900토큰도 안 남으면(대본이 잘린다) 부르지 않고 413 TOO_BIG: 기기(lib/pdfm/make writeScript)가 개념 지도를 빼거나 쪽을 줄여 같은 식(firstPlan)으로 미리 맞춘다.
 // 자료 글자 수 상한(60,000자)도 넘으면 자르지 않고 TOO_BIG.
 import { AiError, callText } from "@/lib/server/claude";
 import { isMock, jsonError, preflight, readJson } from "@/lib/server/http";
 import { findModel } from "@/lib/models";
 import { SAMPLE, SYSTEM_PROMPT } from "@/lib/pdfm/prompt";
-import { MAX_USD, estTok, firstPlan } from "@/lib/pdfm/types";
+import { MAX_USD, OUT_MIN, estTok, firstPlan } from "@/lib/pdfm/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,8 +22,22 @@ const SYS_TOK = estTok(SYSTEM_PROMPT);
 const TAIL = "JSON만 출력. 코드 펜스 없이.";
 /** 이 서버 프로세스가 지시문을 마지막으로 캐시에 올린 때. 4분 안이면 시스템 캐시가 따뜻하다고 본다 (API 캐시 5분, 맞을 때마다 연장) */
 let sysAt = 0;
-/** 첫 호출 계획: 자료를 캐시할지, 출력 상한, 최악 비용 어림. 시스템 캐시가 식었으면 시스템도 쓰기값으로 친다 */
-const planOf = (input: string) => firstPlan(estTok("# 자료\n" + input), SYS_TOK, PR, Date.now() - sysAt < 240_000);
+/** 큰 자료도 첫 호출 출력 여유가 이만큼 남으면 자료를 캐시한다 (대본은 900~1,300토큰, 62초 목표라 더 짧다) */
+const CACHE_PATCH_OUT = 1400;
+/** 첫 호출 계획: 자료를 캐시할지, 출력 상한, 최악 비용 어림. 시스템 캐시가 식었으면 시스템도 쓰기값으로 친다.
+ *  firstPlan이 캐시하지 않기로 한 큰 자료(u04 차가운 캐시 등)도 캐시한 꼴의 출력 여유가 CACHE_PATCH_OUT 이상이면 캐시한다:
+ *  첫 호출은 자료 쓰기값(1.25배)만큼 더 들지만 최악 비용은 여전히 $0.05 안이고(출력 상한을 여유만큼으로), 패치는 자료를 읽기값(0.05배)으로 받아 예산 안에 든다 */
+function planOf(input: string) {
+  const warm = Date.now() - sysAt < 240_000;
+  const p = firstPlan(estTok("# 자료\n" + input), SYS_TOK, PR, warm);
+  if (p.cache) return p;
+  const W = PR.cacheWritePerM / 1e6, I = PR.inputPerM / 1e6, O = PR.outputPerM / 1e6, R = PR.cacheReadPerM / 1e6;
+  const inC = p.sys * (warm ? R : W) + p.mat * W + 30 * I;
+  const room = Math.floor((MAX_USD - inC - 0.0005) / O);
+  if (room < CACHE_PATCH_OUT) return p;
+  const maxTokens = Math.min(2500, room);
+  return { ...p, cache: true, room, maxTokens, estUsd: inC + maxTokens * O, ok: room >= OUT_MIN };
+}
 const MAX_IN = 60_000;
 
 export async function POST(req: Request) {
@@ -79,6 +94,8 @@ export async function POST(req: Request) {
       signal: req.signal,
     });
     if (r.usage.cacheRead + r.usage.cacheWrite > 0) sysAt = Date.now();
+    // 7라운드: 패치는 캐시 읽기값으로 막았으니, 캐시를 못 읽고 다시 썼으면 서버 기록에 경보를 남긴다 (그때는 $0.05 어림이 빗나갈 수 있다)
+    if (patch && plan.cache && r.usage.cacheWrite > r.usage.cacheRead) console.warn(`[pdfm] patch cache miss: read ${r.usage.cacheRead} write ${r.usage.cacheWrite} usd ${r.usage.usd}`);
     // stop_reason: 거절은 callText가 오류로 던지므로 여기서는 잘림(max_tokens)과 정상 끝만 남는다. 원문(text)은 늘 돌려줘 JSON이 깨져도 디버그 창에서 본다
     return Response.json({ text: r.text, usage: r.usage, model: r.model, ms: Date.now() - t0, truncated: r.truncated, stop_reason: r.truncated ? "max_tokens" : "end_turn", plan: { cache: plan.cache, maxTokens, estUsd: +plan.estUsd.toFixed(5), over: plan.room < 1300 } }, { headers: { "cache-control": "no-store" } });
   } catch (e) {

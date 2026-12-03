@@ -12,7 +12,8 @@ export interface PageData {
   /** 개념 지도 (앱이 정해진 규칙으로 찾음, AI 아님): 학생이 놓치면 안 되는 굵은 용어·식·표·그림·예제·학습목표·제목·곁글 상자 */
   concepts?: Concept[];
 }
-export type ConceptKind = "term" | "equation" | "table" | "figure" | "example" | "goal" | "heading" | "box" | "point";
+/** rule = 판정 규칙 문장 ("NPV > 0이면 채택", "~할수록 ~"): read.ts가 늘 ★로 낸다 */
+export type ConceptKind = "term" | "equation" | "table" | "figure" | "example" | "goal" | "heading" | "box" | "point" | "rule";
 /** 개념 지도 한 항목: 쪽 안에서 c1, c2… (읽는 차례), label은 쪽에 보이는 글자 (30자 이하), ids는 단어 번호.
  *  point = 굵은 글씨지만 용어가 아닌 구절(4어절 넘음·용언으로 끝남): 체크리스트·★·AI 입력에서 뺀다 */
 export interface Concept {
@@ -34,9 +35,12 @@ export interface Cov {
   all: Set<number>;
   fly?: Set<number>;
   wide?: Set<number>;
+  /** 6라운드: 엔진(player)이 쪽 글자 자리를 보고 미리 판정한 개념 (개념 id → 다룸). 있으면 doneOf가 이것을 따른다
+   *  (표·그림 = 단계로 짚은 행이 뜻 있는 행의 60% 이상(행이 많으면 5행: table 장면 단계 상한) · 규칙 = 가르친 장면(intro·퀴즈 말고)이 번호 절반 이상 · 예제 = 문제나 풀이 한쪽 절반 이상 · 용어 = 같은 쪽 어느 자리든 가르친 장면이 짚음) */
+  judged?: Record<string, boolean>;
 }
 /** player build()의 coverageBy 한 쪽: fly·hl은 번호 목록 또는 구간(번호 목록의 목록). wide는 넓은 칠하기로만 닿은 번호 (없으면 hl 구간에서 센다) */
-export type CovBy = { fly?: (number | number[])[]; hl?: (number | number[])[]; wide?: number[] };
+export type CovBy = { fly?: (number | number[])[]; hl?: (number | number[])[]; wide?: number[]; judged?: Record<string, boolean> };
 /** 150단어 넘는 칠하기 한 번은 반만 친다 */
 export const WIDE_HL = 150;
 /** build()의 coverage·coverageBy → 쪽마다 Cov (coverageBy가 없으면 all만) */
@@ -47,6 +51,7 @@ export function covOf(coverage: Record<string, number[]> | undefined, by?: Recor
     const b = by?.[p];
     const all = new Set<number>([...(coverage?.[p] || []), ...flat(b?.fly), ...flat(b?.hl)]);
     const c: Cov = { all };
+    if (b && b.judged) c.judged = b.judged;
     if (b && Array.isArray(b.fly)) c.fly = new Set(flat(b.fly));
     if (b) {
       // 넓은 칠하기로만 닿은 번호: wide를 주면 그것, hl이 구간 목록이면 150단어 넘는 구간에만 든 번호 (들어 올렸거나 좁은 칠하기에도 든 번호는 뺀다)
@@ -68,6 +73,7 @@ export function covOf(coverage: Record<string, number[]> | undefined, by?: Recor
 export const doneOf = (c: Concept, cv: Set<number> | Cov): boolean => {
   const v: Cov = cv instanceof Set ? { all: cv } : cv;
   if (!c.ids.length || !listed(c)) return false;
+  if (v.judged && Object.prototype.hasOwnProperty.call(v.judged, c.id)) return !!v.judged[c.id];
   const half = (s: Set<number>) => c.ids.filter((i) => s.has(i)).length * 2 >= c.ids.length;
   if (c.kind === "term") return [c.ids, ...(c.alt || [])].some((a) => a.length > 0 && a.every((i) => v.all.has(i)));
   if (c.kind === "equation") return half(v.fly || v.all);
@@ -78,6 +84,36 @@ export const doneOf = (c: Concept, cv: Set<number> | Cov): boolean => {
   return half(v.all);
 };
 export type Pages = Record<string, PageData>;
+/** 6라운드: player build()가 돌려주는 구조화된 경고 (make.ts problemsOf가 패치 사유로 쓴다). 개념 라벨은 cut.stars와 같은 꼴 "p<쪽> <라벨 20자>",
+ *  i는 원래 대본의 장면 번호 (길이 컷으로 바뀐 사본도 원래 번호), t는 초 */
+export interface BuildFlags {
+  /** 다듬기·압축·컷·템포 압축 전 첫 조립의 본문 길이(초, 끝 정리 카드 뺌 = player TC). make.ts LONG_T0와 같은 기준 */
+  T0: number;
+  /** 같은 화면 꼴이 3장면 연달아 (lay: lift·table·steps…) */
+  sameShape3: { lay: string; types: string[]; i: number[]; t0: number; t1: number }[];
+  /** 훅의 답 자리(intro.answer): ok · none(어느 장면도 안 짚음) · hlOnly(칠하기만) · late(앞 60% 뒤에 들어 올림) · null(answer 없음) */
+  hook: "ok" | "none" | "hlOnly" | "late" | null;
+  /** hook이 late일 때 들어 올린 때(초) */
+  hookT: number | null;
+  /** ★식인데 본문 장면이 식 번호 절반 이상을 들어 올리지 않음 */
+  starEqNotLifted: string[];
+  /** ★그림인데 본문 장면(intro·퀴즈 말고)이 그림 번호 30% 이상을 짚지 않음 */
+  starFigNotLifted: string[];
+  /** 최종 길이가 65초 미만인데 체크리스트(doneOf)에서 못 다룬 ★가 있음: free = 75초 상한까지 남은 초 */
+  shortUncovered: { T: number; free: number; stars: string[] } | null;
+  /** 컷·다듬기 뒤 퀴즈 정답(·해설의 ★ 용어) 낱말을 남은 본문 장면이 가르치지 않음 */
+  quizUntaught: { i: number; q: string; miss: string[] }[];
+  /** explain 식의 숫자가 들어 올린 줄·앞 vars에 없음: lifted = 그 숫자가 든 원문 줄을 엔진이 들어 올림에 더함, dropped = 못 찾아 식(expr/as/unit)을 뺌 */
+  numSrc: { i: number; nums: number[]; fix: "lifted" | "dropped" }[];
+  /** explain 식을 계산하지 못해 expr/as/unit만 빼고 parts·then은 보임 */
+  exprDropped: { i: number; reason: string }[];
+  /** 세로 화면 아래쪽(쪽 창 밑)이 0.8초 넘게 빈 구간 */
+  bottomGaps: { t0: number; t1: number }[];
+  /** 75초 상한을 지키려고 템포 압축(읽기 시간 ×0.85, 식 결과 1.8초, 단계 2.4초)을 켰음 */
+  tempo: boolean;
+  /** 끝 정리 카드: full(칩 포함) · short · mini(결론 한 줄 1.5초) · none */
+  recap: "full" | "short" | "mini" | "none";
+}
 /** 절 번호: 제목 개념 글에 든 2단계 번호(4.1). 4.1.2 같은 3단계는 그 위 절(4.1)에 든다 */
 const SEC = /(?:^|\s)(\d{1,2}\.\d{1,2})(?![.\d])/;
 /** 쪽·단어 번호 → 절 이름 ("4.1"). 그 쪽 앞쪽 제목이 없으면 앞 쪽의 마지막 절을 잇는다. 첫 절 앞은 "0", 자료에 절 번호가 하나도 없으면 쪽("p3") */

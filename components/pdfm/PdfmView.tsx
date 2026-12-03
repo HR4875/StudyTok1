@@ -576,7 +576,7 @@ interface Item {
 }
 /** 원본 보기 최대 배율 (저장된 쪽 그림 해상도 안에서) */
 const MAXZ = 4;
-const KIND: Record<string, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "학습목표", heading: "제목", box: "상자", point: "구절" };
+const KIND: Record<string, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "학습목표", heading: "제목", box: "상자", point: "구절", rule: "규칙" };
 
 /** 개념 지도 → 체크리스트 항목. 제목·구절·학습목표는 빼고(listed), 다뤘나는 doneOf (용어는 한 자리 전부, 식은 들어 올림, 표·그림·예제는 절반) */
 function itemsOf(pages: Pages, coverage: Record<string, Cov>, extra: Record<string, Concept[]>): Item[] {
