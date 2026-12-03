@@ -51,6 +51,9 @@
 /* 퀴즈: 보기 줄 + 디자인 A안 오답 */
 .pdfm .lay > .quiz { left: 56px; width: 968px; padding: 40px 36px 36px; border-radius: 36px; background: #F2F4F6; }
 .pdfm .quiz h3 { margin: 0 0 28px; font: 700 46px/1.4 var(--F); color: var(--ink); letter-spacing: -.02em; }
+/* 힌트: "힌트 보기"를 눌러야 무대 위 힌트 공식이 보인다 */
+.pdfm .hintgate:not(.on) { visibility: hidden; }
+.pdfm .quiz button.hbtn { display: inline-flex; min-height: 0; margin: 0 0 24px; padding: 18px 30px; border-radius: 999px; background: #FFD43B; color: #191F28; font: 800 34px/1 var(--F); box-shadow: none; }
 .pdfm .quiz .ch { display: flex; flex-direction: column; gap: 16px; }
 .pdfm .quiz button { display: flex; align-items: center; gap: 24px; min-height: 120px; padding: 0 32px; border: 0; border-radius: 28px; background: #fff; color: var(--ink); font: 700 42px/1.2 var(--F); text-align: left; box-shadow: inset 0 0 0 3px #E5E8EB; cursor: pointer; transition: transform .12s; }
 .pdfm .quiz button:active { transform: scale(.98); }
