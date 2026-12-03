@@ -22,11 +22,10 @@ export const Wordmark = ({ big }: { big?: boolean }) => (
   </b>
 );
 
-/** 홈 모션그래픽: 원본 PDF에서 공식을 따 오는 4:3 예시 3개 (수능 · 경영학 전공 · 자격증). 좌우로 넘기고 오른쪽 아래 점으로 몇 번째인지 (12/3 사용자 요청) */
+/** 홈 모션그래픽: '원본 PDF 모션그래픽' 엔진을 가로 4:3으로 뽑은 예시 (9강 EOQ · 민법 조문). 좌우로 넘기고 점으로 몇 번째인지 (12/3 사용자 요청) */
 const HERO: { src: string; name: string }[] = [
-  { src: HOST.heroDir + "suneung.mp4", name: "수능 수학" },
-  { src: HOST.heroDir + "biz.mp4", name: "경영학 전공 재무관리" },
-  { src: HOST.heroDir + "cert.mp4", name: "공인중개사" },
+  { src: HOST.heroDir + "eoq9.mp4", name: "공급사슬관리 9강 EOQ" },
+  { src: HOST.heroDir + "civil.mp4", name: "민법 제245조 점유취득시효" },
 ];
 
 function HeroCarousel({ paused, style }: { paused: boolean; style: React.CSSProperties }) {

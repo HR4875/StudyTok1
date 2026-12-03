@@ -107,3 +107,9 @@
 .stdbg .stdbg-reset button:disabled { opacity: .6; cursor: default; }
 .stdbg summary { cursor: pointer; font-weight: 700; }
 .stdbg-a { display: inline-block; margin: 2px 0 4px; color: #0A5FC4; font-weight: 700; }
+
+/* 가로 4:3 무대 (1080×810, 홈 예시 영상): 쪽 창을 화면 가득, 설명은 그 위에 (player.ts layout:"landscape") */
+.pdfm .stage.land { width: 1080px; height: 810px; }
+.pdfm .stage.land .win, .pdfm .stage.land .dim { left: 0; top: 23px; width: 1000px; height: 707px; transform: scale(1.08); transform-origin: 0 0; border-radius: 0; border: 0; box-shadow: none; }
+.pdfm .stage.land .dim { top: 23px; background: rgba(255,255,255,.9); }
+.pdfm .stage.land .hook, .pdfm .stage.land .cap { background: rgba(255,255,255,.94); padding: 14px 26px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,23,51,.12); }

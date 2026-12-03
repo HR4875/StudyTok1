@@ -432,3 +432,6 @@ html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
 .toss .film .wrap:has(> .thome.fresh) { padding-bottom: 0; }
 .toss .film .thome.fresh { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .toss .film .thome.fresh .thvid { max-height: calc(var(--fh, 100dvh) - 540px); }
+/* 4:3 엔진 영상은 아래쪽에 자막이 있어서, 재생 표시는 빼고 점은 오른쪽 위로 */
+.toss .film .thvid .hplay { display: none; }
+.toss .film .thdots { top: 10px; bottom: auto; right: 10px; }
