@@ -11,7 +11,7 @@ import { onShortReady, useProgress } from "@/lib/film/progress";
 import { pagesIn } from "@/lib/film/plan";
 import { COPY, type Rich } from "@/lib/film/copy";
 import { Icon } from "@/components/film/icons";
-import { submit } from "@/components/film/MakeView";
+import { FilterLine, submit } from "@/components/film/MakeView";
 import { FILE_ACCEPT, setDraft, takeFiles, useDraft, type MakeDraft } from "@/components/film/makeDraft";
 import { GameShell } from "@/components/film/games/GameShell";
 import RollingNumber from "./RollingNumber";
@@ -83,8 +83,11 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
   max.current = Math.max(max.current, Math.min(finished && run?.stage === "done" ? 100 : 92, raw));
   const pct = max.current;
 
+  // 다 만들면 "6편 완성됐어요" (12/3 기획 확정 5: 그 밑에 원문 확인 한 줄)
   const head: Rich = finished
-    ? { a: COPY.waitDone }
+    ? run?.stage === "done" && ready
+      ? { a: "", b: `${ready}편`, c: " 완성됐어요" }
+      : { a: COPY.waitDone }
     : ready
       ? COPY.waitReady(ready)
       : at >= 3
@@ -129,6 +132,7 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
       <h1 className="t2 thead" role="status">
         <RichText r={head} />
       </h1>
+      {finished && sid ? <FilterLine sid={sid} className="t6 tsub tfilter" style={{ margin: "-4px 0 16px" }} /> : null}
       <div className="tprog" aria-hidden="true">
         <i style={{ transform: `scaleX(${pct / 100})` }} />
       </div>
@@ -276,6 +280,7 @@ export default function TossMake() {
           }}
         />
       </label>
+      <p className="t7 townuse">{COPY.makeOwnUse}</p>
 
       {d.reading ? (
         <div className="tskel" aria-hidden="true">

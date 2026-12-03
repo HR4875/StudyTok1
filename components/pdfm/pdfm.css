@@ -18,7 +18,10 @@
 .pdfm .pbar .tr b { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; }
 .pdfm .pbar .tr s { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #0E1116; text-decoration: none; }
 .pdfm .pbar .tr u { position: absolute; top: -3px; width: 4px; height: 10px; margin-left: -2px; border-radius: 2px; background: #FFD43B; }
-.pdfm .ptip { margin-top: 4px; text-align: center; font: 500 13px/1.4 var(--F); color: rgba(255,255,255,.72); min-height: 18px; }
+.pdfm .prow { position: relative; margin-top: 4px; min-height: 20px; }
+.pdfm .ptip { margin: 0; text-align: center; font: 500 13px/1.4 var(--F); color: rgba(255,255,255,.72); min-height: 18px; }
+/* 장면마다 원문 쪽 (12/3 기획 확정 5): 재생 막대 아래 오른쪽 작은 칩. 무대 밖이라 내용을 가리지 않는다 */
+.pdfm .psrc { position: absolute; right: 0; top: 0; font: 700 11px/1 var(--F); color: rgba(255,255,255,.78); background: rgba(255,255,255,.12); padding: 4px 8px; border-radius: 999px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 
 /* 1080×1920 무대 (1202_C) */
 .pdfm .stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; background: #fff; color: var(--ink); overflow: hidden; cursor: pointer; font-family: var(--F); }
@@ -193,6 +196,8 @@
 .pdfm .pfin .btn { display: flex; align-items: center; justify-content: center; height: 56px; border: 0; border-radius: 16px; font: 700 17px/1 var(--F); text-decoration: none; cursor: pointer; }
 .pdfm .pfin .row2 { display: flex; gap: 8px; } .pdfm .pfin .row2 .btn { flex: 1; min-width: 0; padding: 0 8px; font-size: 16px; }
 .pdfm .pfin .score .sub { font-size: 13px; }
+/* 완성 화면의 원문 확인 한 줄 (걸러냈다는 느낌: 회색 글, 경고색 없음) */
+.pdfm .pfin .pcheck { margin: 10px 0 0; max-width: 340px; font: 600 14px/1.5 var(--F); color: var(--sub); background: #F2F4F6; padding: 10px 14px; border-radius: 14px; }
 .pdfm .pfin .fnote { margin: 14px 0 0; max-width: 340px; font: 500 13px/1.5 var(--F); color: var(--sub); }
 .pdfm .pfin .btn.primary { background: var(--blue); color: #fff; }
 .pdfm .pfin .btn.ghost { background: var(--soft); color: var(--blue); }

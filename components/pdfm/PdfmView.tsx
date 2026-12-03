@@ -1,12 +1,15 @@
 "use client";
 // 원본 PDF 모션그래픽 재생기 (#m-<id>, 예시는 #m-ex). 손동작: 탭 재생/멈춤 · 꾹 누르는 동안 멈춤 · 두 번 탭 5초 뒤로
 // · 아래쪽 오른편 꾹 = 누르는 동안 2배, 아래쪽 왼편 꾹 = 누르는 동안 0.5배 (인스타 릴스 방식).
-// 퀴즈 장면에서는 답을 고를 때까지 멈춰 기다리고(10초 뒤 "답 보기"), 끝나면 원본 쪽 + 체크리스트 → 마무리 화면(점수 · 다음 할 일).
+// 퀴즈 장면에서는 답을 고를 때까지 멈춰 기다리고(10초 뒤 "답 보기": 정답+해설, 넘긴 문제는 틀린 문제처럼 복습에), 끝나면 원본 쪽 + 체크리스트 → 마무리 화면(점수 · 다음 할 일).
+// 막 만든 영상은 재생 전에 완성 화면(원문 확인 한 줄)을 한 번 보인다. 재생 중에는 장면마다 작은 "원문 p.N"만.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPlayer } from "@/lib/pdfm/player";
 import { SAMPLE } from "@/lib/pdfm/prompt";
 import { getVideo, loadExamplePages, markResult, setDebug } from "@/lib/pdfm/store";
 import { covOf, doneOf, listed, type Concept, type Cov, type CovBy, type Pages, type PdfmScript } from "@/lib/pdfm/types";
+import { filteredOf, filterLine, pagesOfScene, srcLabel, type Filtered } from "@/lib/film/store";
+import { looseSid, recordLoose } from "@/lib/film/study";
 import "./pdfm.css";
 
 interface Loaded {
@@ -14,14 +17,19 @@ interface Loaded {
   script: PdfmScript;
   tag: string;
   title: string;
+  /** 방금 만든 영상: 재생 전에 완성 화면을 한 번 보인다 */
+  fresh?: boolean;
 }
 type P = ReturnType<typeof createPlayer>;
 /** player.build()의 반환값 (장면 눈금 · 빠진 장면 수 · 쪽마다 쓴 단어 번호) */
 interface Built {
   T: number;
   log: string[];
-  scenes?: { type: string; t0: number; t1: number }[];
+  /** pages: 그 장면이 쓴 원문 쪽 (엔진이 주면) */
+  scenes?: { type: string; t0: number; t1: number; pages?: number[] }[];
   dropped?: number;
+  /** 코드 검사에서 빠진 장면 (i = 원래 대본 장면 번호). 길이 컷은 여기 없다 */
+  fails?: { i?: number; type?: string; pages?: number[] }[];
   coverage?: Record<string, number[]>;
   /** 쪽마다 들어 올린(fly)·칠하기만 한(hl) 번호 (없으면 coverage만) */
   coverageBy?: Record<string, CovBy>;
@@ -38,6 +46,9 @@ const TIP_KEY = "st.pdfm.tip2";
 const HOLD_MS = 250;
 /** 퀴즈에서 이만큼 기다리면 "답 보기"를 띄운다 */
 const REVEAL_MS = 10_000;
+/** 만든 지 이만큼 안에 처음 열면 완성 화면부터 */
+const FRESH_MS = 5 * 60_000;
+const freshKey = (id: string) => "st.pdfm.made." + id;
 
 export default function PdfmView({ id }: { id: string }) {
   const [data, setData] = useState<Loaded | null>(null);
@@ -58,7 +69,13 @@ export default function PdfmView({ id }: { id: string }) {
           return;
         }
         if (v.stats) setDebug({ stats: v.stats, script: v.script, note: "" });
-        setData({ pages: v.pages, script: v.script, tag: `${v.file} · 원문 PDF p.${Object.keys(v.pages).join(", ")}`, title: v.script.title || v.file });
+        let fresh = Date.now() - v.created < FRESH_MS;
+        try {
+          if (fresh && localStorage.getItem(freshKey(id))) fresh = false;
+        } catch {
+          /* storage blocked */
+        }
+        setData({ pages: v.pages, script: v.script, tag: `${v.file} · 원문 PDF p.${Object.keys(v.pages).join(", ")}`, title: v.script.title || v.file, fresh });
       } catch {
         if (live) setErr("숏폼을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.");
       }
@@ -115,16 +132,28 @@ function Top({ title, speed, onSpeed }: { title: string; speed?: number; onSpeed
   );
 }
 
-/** 빠진 장면을 사용자 말로 (디버그 창이 아니어도 보이게) */
-function dropNote(r: Built): string {
-  const n = r.dropped || 0;
-  if (!n) return "";
-  const len = r.log.filter((x) => x.startsWith("길이:")).length;
-  const miss = Math.max(0, n - len);
-  const parts: string[] = [];
-  if (miss) parts.push(`원문에서 자리를 찾지 못한 장면 ${miss}개`);
-  if (len) parts.push(`너무 길어진 장면 ${len}개`);
-  return `${parts.join(", ")}는 빼고 보여 드려요`;
+/** 원문에서 확인이 안 돼 뺀 장면 (길이 컷은 빼고). fails가 없는 예전 엔진이면 로그로 센다 */
+function filteredIn(r: Built, script: PdfmScript, pages: Pages): Filtered[] {
+  const win = Object.keys(pages).map(Number).sort((a, b) => a - b);
+  const sc = script.scenes || [];
+  if (Array.isArray(r.fails)) return r.fails.map((f) => filteredOf(f.pages?.length ? f : f.i != null && f.i >= 0 ? sc[f.i] : null, win));
+  const n = Math.max(0, (r.dropped || 0) - r.log.filter((x) => x.startsWith("길이:")).length);
+  return Array.from({ length: n }, () => filteredOf(null, win));
+}
+/** 남은 장면마다 원문 쪽: 조립 결과의 pages, 없으면 빠진 장면을 지운 대본과 종류로 차례 맞추기 */
+function scenePagesOf(r: Built, script: PdfmScript): number[][] {
+  const out = (r.scenes || []).map((x) => pagesOfScene(x));
+  if (out.every((x) => x.length)) return out;
+  const gone = new Set((r.fails || []).map((f) => f.i));
+  const rest = (script.scenes || []).map((s, i) => ({ s, i })).filter((x) => !gone.has(x.i));
+  let j = 0;
+  return (r.scenes || []).map((x, n) => {
+    if (out[n].length) return out[n];
+    const at = rest.findIndex((y, m) => m >= j && y.s.type === x.type);
+    if (at < 0) return [];
+    j = at + 1;
+    return pagesOfScene(rest[at].s);
+  });
 }
 
 function Stage({ id, data }: { id: string; data: Loaded }) {
@@ -139,7 +168,7 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
   const knob = useRef<HTMLElement>(null);
   const player = useRef<P | null>(null);
   // rate: 꾹 누르는 동안의 배속 (0이면 없음) · gate: 지금 기다리는 퀴즈 · gateAt: 기다리기 시작한 시각
-  const st = useRef({ now: 0, playing: true, held: false, rate: 0, last: null as number | null, speed: 1, ended: false, gate: null as Gate | null, gateAt: 0 });
+  const st = useRef({ now: 0, playing: true, held: false, rate: 0, last: null as number | null, speed: 1, ended: false, gate: null as Gate | null, gateAt: 0, src: "" });
   const answers = useRef(new Map<object, boolean>());
   const skipped = useRef(new Set<object>());
   const [speed, setSpeed] = useState(1);
@@ -149,12 +178,25 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
   const [finish, setFinish] = useState<null | Res>(null);
   const [orig, setOrig] = useState(false);
   const [coverage, setCoverage] = useState<Record<string, Cov>>({});
-  const [note, setNote] = useState("");
-  const [noteOn, setNoteOn] = useState(false);
+  // 완성 화면 (막 만든 영상만, 재생 전): 원문 확인 한 줄
+  const [made, setMade] = useState(!!data.fresh);
+  const [check, setCheck] = useState("");
+  // 장면 눈금과 장면마다 원문 쪽 · 지금 보이는 출처 표시
+  const spans = useRef<{ t0: number; t1: number; ps: number[] }[]>([]);
+  const [src, setSrc] = useState("");
   const [tip, setTip] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [hold, setHold] = useState(0);
+  // 푼 퀴즈(넘긴 것 포함)를 복습에 남긴다: 시리즈가 없으니 문제를 같이 남겨 오늘 복습(#r-today)에 나오게
+  const keep = useRef<(g: Gate, ok: boolean) => void>(() => {});
+  keep.current = (g: Gate, ok: boolean) => {
+    const sc = data.script.scenes || [];
+    const i = sc.findIndex((x) => x.type === "quiz" && String(x.q || "") === String((g as Gate & { q?: string }).q || ""));
+    const x = sc[i];
+    if (!x || !Array.isArray(x.choices) || x.choices.length < 2 || !Number.isInteger(x.answer)) return;
+    recordLoose(looseSid(id), i + 1, { q: String(x.q), choices: x.choices.map(String), answer: x.answer, why: x.why ? String(x.why) : undefined, title: data.title }, ok);
+  };
 
   // 무대를 화면에 맞춘다 (9:16, 남는 곳은 어둡게)
   useLayoutEffect(() => {
@@ -188,7 +230,10 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
       lay: lay.current!,
       dim: dim.current!,
       onAnswer: (ok: boolean, g: object) => {
-        if (!answers.current.has(g)) answers.current.set(g, ok);
+        if (!answers.current.has(g)) {
+          answers.current.set(g, ok);
+          keep.current(g as Gate, ok);
+        }
         skipped.current.delete(g);
         flash.current(ok ? "정답이에요" : "아쉬워요");
         try {
@@ -204,16 +249,12 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
     setQuizMarks((p.gates as Gate[]).map((g) => g.t / r.T));
     setTicks((r.scenes || []).map((x) => x.t0 / r.T).filter((k) => k > 0.01 && k < 0.99));
     setCoverage(covOf(r.coverage, r.coverageBy));
-    const dn = dropNote(r);
-    setNote(dn);
-    let noteT = 0;
-    if (dn) {
-      setNoteOn(true);
-      noteT = window.setTimeout(() => setNoteOn(false), 5000);
-    }
+    setCheck(filterLine(filteredIn(r, data.script, data.pages)));
+    const sp = scenePagesOf(r, data.script);
+    spans.current = (r.scenes || []).map((x, i) => ({ t0: x.t0, t1: x.t1, ps: sp[i] || [] }));
     const s = st.current;
     s.now = 0;
-    s.playing = true;
+    s.playing = !data.fresh;
     try {
       if (!localStorage.getItem(TIP_KEY)) {
         setTip("탭 멈춤 · 두 번 탭 5초 뒤로 · 아래 오른쪽 꾹 2배 · 왼쪽 꾹 0.5배");
@@ -257,6 +298,10 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
       }
       s.last = ts;
       p.draw(s.now);
+      // 지금 장면의 원문 쪽 (퀴즈를 기다리는 중·끝난 뒤에는 숨긴다)
+      const cur = s.gate || s.ended ? undefined : spans.current.find((x) => s.now >= x.t0 && s.now < x.t1);
+      const lb = cur ? srcLabel(cur.ps) : "";
+      if (lb !== s.src) setSrc((s.src = lb));
       const k = s.now / r.T;
       if (fill.current) fill.current.style.width = k * 100 + "%";
       if (knob.current) knob.current.style.left = k * 100 + "%";
@@ -265,7 +310,6 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(noteT);
       p.clear();
     };
   }, [data, id]);
@@ -386,8 +430,11 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
     const s = st.current;
     const g = s.gate;
     if (!g) return;
-    g.picked = 99; // 보기 번호가 아닌 값: 정답 칸만 표시되고 "내 답"은 없다
-    if (!answers.current.has(g)) skipped.current.add(g);
+    g.picked = 99; // 보기 번호가 아닌 값: 정답 칸과 해설(why)이 같이 보이고 "내 답"은 없다
+    if (!answers.current.has(g) && !skipped.current.has(g)) {
+      skipped.current.add(g);
+      keep.current(g, false);
+    }
     s.playing = true;
     s.gate = null;
     setReveal(false);
@@ -442,14 +489,9 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
               {hold === 2 ? "2x ▶▶" : "0.5x ▶"}
             </div>
           ) : null}
-          {noteOn && note ? (
-            <div className="pnote" role="status" onClick={() => setNoteOn(false)}>
-              {note}
-            </div>
-          ) : null}
           {waiting ? (
             <div className="pwait">
-              <span className="ptoast">답을 고르면 이어서 재생돼요</span>
+              {/* "보기를 누르면 이어서 재생돼요"는 퀴즈 칸 안에 이미 있다. 여기에는 10초 뒤 "답 보기"만 (시간을 세는 표시 없음) */}
               {reveal ? (
                 <button type="button" className="preveal" onClick={showAnswer}>
                   답 보기
@@ -487,14 +529,32 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
             <b ref={knob} />
           </span>
         </div>
-        <p className="ptip">{tip}</p>
+        <div className="prow">
+          <p className="ptip">{tip}</p>
+          {src && !tip ? <span className="psrc">{src}</span> : null}
+        </div>
       </div>
+      {made ? (
+        <Made
+          title={data.title}
+          line={check}
+          onGo={() => {
+            try {
+              localStorage.setItem(freshKey(id), "1");
+            } catch {
+              /* storage blocked */
+            }
+            setMade(false);
+            st.current.playing = true;
+            st.current.last = null;
+          }}
+        />
+      ) : null}
       {finish && orig ? <Original pages={data.pages} coverage={coverage} onDone={() => setOrig(false)} /> : null}
       {finish && !orig ? (
         <Finish
           script={data.script}
           res={finish}
-          note={note}
           onAgain={() => restart(0)}
           onOrig={() => setOrig(true)}
           onRetry={firstMiss() != null ? () => restart(firstMiss()!) : null}
@@ -955,14 +1015,12 @@ function learned(sc: PdfmScript): string[] {
 function Finish({
   script,
   res,
-  note,
   onAgain,
   onOrig,
   onRetry,
 }: {
   script: PdfmScript;
   res: Res;
-  note: string;
   onAgain: () => void;
   onOrig: () => void;
   onRetry: (() => void) | null;
@@ -997,7 +1055,6 @@ function Finish({
             </ul>
           </div>
         ) : null}
-        {note ? <p className="fnote">{note}. 원본에서 한 번 더 확인해 주세요.</p> : null}
       </div>
       <div className="dock">
         {onRetry ? (
@@ -1020,6 +1077,30 @@ function Finish({
         <a className="textbtn" href="#home" style={{ display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}>
           홈으로
         </a>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── 완성 화면 (막 만든 영상, 재생 전 한 번) ─────────────────────────
+
+/** "숏폼 한 편 완성됐어요" 밑에 원문 확인 한 줄 (재생 중에는 띄우지 않는다) */
+function Made({ title, line, onGo }: { title: string; line: string; onGo: () => void }) {
+  return (
+    <div className="pfin pmade" role="dialog" aria-label="완성">
+      <div className="mid">
+        <svg className="big" viewBox="0 0 96 96" aria-hidden="true">
+          <circle cx="48" cy="48" r="44" />
+          <path d="M30 49 l12 12 l24 -26" />
+        </svg>
+        <h2>숏폼 한 편 완성됐어요</h2>
+        <p className="sub">{title}</p>
+        {line ? <p className="pcheck">{line}</p> : null}
+      </div>
+      <div className="dock">
+        <button type="button" className="btn primary" onClick={onGo}>
+          바로 보기
+        </button>
       </div>
     </div>
   );

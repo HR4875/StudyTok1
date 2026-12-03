@@ -4,7 +4,7 @@ import { findModel } from "../models";
 import { createPlayer } from "./player";
 import { inputOf, pagesOf, readDoc } from "./read";
 import { getJob, saveVideo, setDebug, setJob } from "./store";
-import { MAX_USD, covOf, doneOf, listed, type CovBy, type MakeStats, type Pages, type PdfmScript, type Scene } from "./types";
+import { MAX_USD, covOf, doneOf, listed, secMap, type CovBy, type MakeStats, type Pages, type PdfmScript, type Scene } from "./types";
 
 const KRW_PER_USD = 1430;
 export const krw = (usd: number) => Math.round(usd * KRW_PER_USD);
@@ -33,10 +33,18 @@ export interface Dry {
   warn: string[];
   /** 살아남은 장면 수 */
   built: number;
+  /** 살아남은 퀴즈 수 */
+  quiz: number;
+  /** 훅의 답 자리를 어느 본문 장면도 들어 올리지 않음 (player check "훅의 답 자리" 경고) */
+  hookMiss: boolean;
+  /** 체크리스트로는 다뤘지만(intro·머리글 칠하기) 길이 컷이 설명 장면을 뺀 ★ */
+  cutDone: Miss[];
+  /** ★가 있는데 하나도 못 다룬 절 ("4.3 ★3") */
+  emptySec: string[];
 }
-type Built = { T: number; log: string[]; dropped?: number; fails?: Fail[]; scenes?: { type: string }[]; coverage?: Record<string, number[]>; coverageBy?: Record<string, CovBy>; cut?: { type?: string; reason?: string; stars?: string[] }[]; capped?: boolean };
-/** 정확도 경고로 치는 검사 줄 */
-const ACC = /조건|한정|인과|원문에 없는|계수|~율|식의 숫자|이름만/;
+type Built = { T: number; log: string[]; dropped?: number; fails?: Fail[]; scenes?: { type: string; pages?: number[] }[]; coverage?: Record<string, number[]>; coverageBy?: Record<string, CovBy>; cut?: { type?: string; reason?: string; stars?: string[] }[]; capped?: boolean };
+/** 정확도 경고로 치는 검사 줄 (5라운드 ③: 말한 단계 수와 화면 단계 수가 다른 것도) */
+const ACC = /조건|한정|인과|원문에 없는|계수|~율|식의 숫자|이름만|화면 단계는/;
 /** 장면 틀로 한 번 조립해 본다: 영상 길이, 코드 검사에서 뺀 장면, ★ 필수 개념을 다뤘는지 (끝 화면 체크리스트와 같은 doneOf·coverageBy) */
 export function dryBuild(pages: Pages, script: PdfmScript): Dry {
   const box = document.createElement("div");
@@ -72,6 +80,23 @@ export function dryBuild(pages: Pages, script: PdfmScript): Dry {
         if (!doneOf(c, cv[pg] || { all: new Set<number>() })) items.push({ p: pg, id: c.id, kind: c.kind, label: c.label, cut: cutStars.has(`p${pg} ${c.label.slice(0, 20)}`) });
       }
   const warn = r.log.filter((x) => x.startsWith("검사:") && ACC.test(x)).map((x) => x.slice(3).trim());
+  // 절마다 ★ 수와 다룬 수 (길이 컷으로 잃은 ★도 못 다룬 것으로)
+  const cutDone: Miss[] = [];
+  const sec = secMap(pages);
+  const by = new Map<string, [number, number]>();
+  for (const [pg, d] of Object.entries(pages))
+    for (const c of d.concepts || [])
+      if (c.star && listed(c) && c.ids.length) {
+        const k = sec(pg, c.ids[0]);
+        const v = by.get(k) || [0, 0];
+        v[0]++;
+        const dn = doneOf(c, cv[pg] || { all: new Set<number>() }),
+          ct = cutStars.has(`p${pg} ${c.label.slice(0, 20)}`);
+        if (dn && !ct) v[1]++;
+        if (dn && ct) cutDone.push({ p: pg, id: c.id, kind: c.kind, label: c.label, cut: true });
+        by.set(k, v);
+      }
+  const emptySec = [...by].filter(([k, v]) => k !== "0" && v[0] > 0 && v[1] === 0).map(([k, v]) => `${/^p/.test(k) ? k : k + "절"} ★${v[0]}`);
   return {
     T: r.T,
     log: r.log,
@@ -82,6 +107,10 @@ export function dryBuild(pages: Pages, script: PdfmScript): Dry {
     star: { all, miss: items.map((m) => `p${m.p} [${m.id}] ${m.label.slice(0, 20)}${m.cut ? " (길이 컷)" : ""}`), items },
     warn,
     built: r.scenes ? r.scenes.length : Math.max(0, sc.length - (r.dropped ?? 0)),
+    quiz: r.scenes ? n(r.scenes, /^quiz$/) : n(sc, /^quiz$/) - lost.quiz,
+    hookMiss: r.log.some((x) => /^검사: 훅의 답 자리.*(짚지 않았|칠하기만)/.test(x)),
+    cutDone,
+    emptySec,
   };
 }
 
@@ -119,14 +148,22 @@ function hotOf(pages: Pages, title: string): string {
 }
 const keyStar = (m: Miss, hot: string) => m.kind === "example" || m.kind === "figure" || (sq(m.label).length >= 2 && hot.includes(sq(m.label)));
 
-/** 다시 받을 까닭 (없으면 빈 목록): 장면 3개 이상 빠짐 · table/steps·퀴즈 빠짐 · ★ 못 다룸(예제·그림·제목·목표에 걸린 것 1개, 그 밖 2개) · 정확도 경고 */
+/** 다시 받을 까닭 (없으면 빈 목록): 장면 3개 이상 빠짐 · table/steps·퀴즈 빠짐 · ★ 못 다룸(예제·그림·제목·목표에 걸린 것 1개, 그 밖 2개) · 정확도 경고(단계 수 불일치 포함)
+ *  5라운드 ③: 훅의 답 미회수 · 퀴즈 0개 · ★ 커버 50% 미만 · ★가 있는 절을 하나도 못 다룸 (패치 비용은 patchBudget이 $0.05 안으로 막는다) */
 function problemsOf(r: Dry, hot: string): string[] {
   const out: string[] = [];
+  if (r.hookMiss) out.push("훅의 답 자리(intro.answer)를 본문 장면이 들어 올리지 않았어요");
+  if (!r.quiz) out.push("퀴즈가 하나도 남지 않았어요 (hint.ids는 앞 장면 ids 안에서)");
+  if (r.star.all && (r.star.all - r.star.items.length) * 2 < r.star.all) out.push(`★ 커버가 ${r.star.all - r.star.items.length}/${r.star.all}로 절반이 안 돼요`);
+  if (r.emptySec.length) out.push(`★가 있는 절을 하나도 못 다뤘어요: ${r.emptySec.slice(0, 3).join(", ")}`);
   if (r.dropped >= RETRY_DROPS) out.push(`장면 ${r.dropped}개가 장면 틀에 맞지 않아 빠졌어요`);
   if (r.lost.ts) out.push(`table·steps 장면 ${r.lost.ts}개가 빠졌어요`);
   if (r.lost.quiz) out.push(`퀴즈 ${r.lost.quiz}개가 빠졌어요 (hint.ids는 앞 장면에서 짚은 자리여야 해요)`);
-  // 75초 상한으로 잘린 ★(cut)는 끝 화면 체크리스트에 남으니 다시 받을 까닭이 아니다. 핵심 ★만 센다 (패치가 장면을 더 짧게 쓰게 한다)
+  // 75초 상한으로 잘린 ★(cut)는 끝 화면 체크리스트에 남으니 다시 받을 까닭이 아니다. 핵심 ★만 센다 (패치가 장면을 더 짧게 쓰게 한다).
+  // 체크리스트로는 다뤘어도(intro·머리글 칠하기) 길이 컷이 그 ★의 설명 장면을 뺐으면 핵심일 때 센다
   const key = r.star.items.filter((m) => keyStar(m, hot));
+  const cutKey = r.cutDone.filter((m) => keyStar(m, hot));
+  if (cutKey.length) out.push(`길이 컷이 핵심 ★ ${cutKey.length}개의 설명 장면을 뺐어요 (${cutKey.slice(0, 2).map((m) => m.label.slice(0, 16)).join(", ")})`);
   const miss = r.star.items.filter((m) => !m.cut || keyStar(m, hot));
   if (key.length || miss.length >= 2) out.push(`★ 필수 ${r.star.all}개 중 ${r.star.items.length}개를 못 다뤘어요${key.length ? ` (핵심 ${key.length}개)` : ""}`);
   if (r.warn.length) out.push(`정확도 경고 ${r.warn.length}개`);
@@ -160,8 +197,11 @@ function sceneLine(s: Scene, i: number): string {
 /** 패치 요청 글: 앞 대본 요약 + 고칠 것 (빠진 장면·못 다룬 ★·정확도 경고) + 답 형식 */
 function patchNote(script: PdfmScript, r: Dry, probs: string[]): string {
   const fl = r.fails.slice(0, 4).map((f) => `- ${f.i != null ? `장면 ${f.i} ` : ""}${f.type} 빠짐: ${f.reason.slice(0, 70)}`);
-  const st = r.star.items.slice(0, 6).map((m) => `- 못 다룬 ★ p${m.p} [${m.id}] ${m.label.slice(0, 24)}${m.cut ? " (길이 때문에 잘림: 더 짧게)" : ""}`);
+  const st = [...r.star.items, ...r.cutDone].slice(0, 6).map((m) => `- 못 다룬 ★ p${m.p} [${m.id}] ${m.label.slice(0, 24)}${m.cut ? " (길이 때문에 잘림: 더 짧게)" : ""}`);
   const wn = r.warn.slice(0, 4).map((w) => `- ${w.slice(0, 90)}`);
+  const an = (script.scenes || []).find((s) => s?.type === "intro")?.answer;
+  if (r.hookMiss && an) wn.push(`- 훅의 답 자리 p${an.p} ${JSON.stringify(an.ids).slice(0, 30)}를 앞쪽 본문 장면 ids·parts에 넣어 들어 올리기`);
+  for (const x of r.emptySec.slice(0, 2)) wn.push(`- ${x}: 이 절에 본문 장면 하나 (짧게)`);
   return [
     "# 고치기 (패치)",
     `앞 대본 "${String(script.title || "").slice(0, 20)}" (줄 앞 수 = 장면 번호):`,

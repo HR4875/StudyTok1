@@ -2,7 +2,7 @@
 // 원본 PDF 모션그래픽 만들기, 기기 쪽 (1202_C app.js에서 옮김): PDF를 기기에서 열어 쪽마다 단어 위치를 읽고,
 // 공식 기호가 가장 몰린 연속 1~3쪽을 앱이 고른다 (사용자에게 쪽 범위를 묻지 않는다). AI는 단어 목록만 받는다.
 import { getPdfJs, openPdf } from "@/lib/pdf";
-import type { Concept, ConceptKind, PageData, Pages, Word } from "./types";
+import { listed, secMap, type Concept, type ConceptKind, type PageData, type Pages, type Word } from "./types";
 
 type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 
@@ -1106,7 +1106,8 @@ export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
   const side: number[] = [];
   ws.forEach((_, i) => (sd.has(i) ? side : main).push(i));
   const out: string[] = [];
-  const put = (idx: number[]) => {
+  // 곁글은 번호를 붙이지 않는다 (지시문: 곁글은 장면에 쓰지 않는 참고 글. 번호 토큰만 쪽당 300~500개 아낀다). 단어 번호 자체는 그대로라 본문 번호가 바뀌지 않는다
+  const put = (idx: number[], num = true) => {
     for (const l of linesOf(ws, idx)) {
       const gm = med(l.slice(1).map((i, k) => ws[i][0] - ws[l[k]][2]));
       let s = "";
@@ -1126,7 +1127,7 @@ export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
           }
         }
         // 구두점만 있는 낱말은 번호를 떼어 토큰을 아낀다 (번호는 그대로 i라 "12-16" 범위에는 들어간다. 대괄호는 번호와 헷갈려 그대로 둔다)
-        s += PUNCT.test(w[4]) ? w[4] : `[${i}]${w[4]}`;
+        s += !num || PUNCT.test(w[4]) ? w[4] : `[${i}]${w[4]}`;
         plain += w[4];
       });
       if (BLOCK.test(plain)) out.push(`### 블록: ${plain.trim().slice(0, 30)}`);
@@ -1135,13 +1136,44 @@ export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
   };
   put(main);
   if (side.length) {
-    out.push("### 곁글");
-    put(side);
+    out.push("### 곁글 (번호 없음, 참고만)");
+    put(side, false);
   }
-  const cl = concepts && p.concepts ? conceptLines(p.concepts) : [];
+  // 곁글 안에만 있는 개념은 번호를 못 쓰니 지도에서도 뺀다
+  const cl = concepts && p.concepts ? conceptLines(p.concepts.filter((c) => !c.ids.length || !c.ids.every((i) => sd.has(i)))) : [];
   if (cl.length) out.push("### 개념 지도", ...cl);
   return out.join("\n");
 }
 
-/** AI에 보내는 자료: 쪽마다 "## p쪽" + 줄 단위 [번호]단어 */
-export const inputOf = (pages: Pages, picked: number[], concepts = CONCEPTS_IN_INPUT): string => picked.map((n) => `## p${n}\n` + pageInput(pages[n], concepts)).join("\n");
+/** 장면 예산 (5라운드 ④): 쪽마다 ★ 수 → 권장 초(본문 56초 = 70 − intro 8 − quiz 6을 ★ 비율로, 쪽당 8초 이상), 그 쪽의 절(★ 수). 100토큰 안팎 */
+export function budgetOf(pages: Pages, picked: number[]): string {
+  const sec = secMap(pages);
+  const rows = picked.map((n) => {
+    const cs = (pages[n]?.concepts || []).filter((c) => c.star && listed(c) && c.ids.length);
+    const by = new Map<string, number>();
+    for (const c of cs) by.set(sec(n, c.ids[0]), (by.get(sec(n, c.ids[0])) || 0) + 1);
+    // ★ 없는 절도 이름은 적는다 (절마다 장면 1개)
+    for (const c of pages[n]?.concepts || [])
+      if (c.kind === "heading" && c.ids.length) {
+        const k = sec(n, c.ids[0]);
+        if (!by.has(k)) by.set(k, 0);
+      }
+    return { n, st: cs.length, by };
+  });
+  const all = rows.reduce((m, r) => m + r.st, 0);
+  const BODY = 56, MIN = 8;
+  const raw = rows.map((r) => Math.max(MIN, all ? (BODY * r.st) / all : BODY / rows.length));
+  const k = BODY / raw.reduce((m, v) => m + v, 0);
+  const out = rows.map((r, i) => {
+    const ss = [...r.by]
+      .filter(([x]) => /^\d/.test(x) && x !== "0")
+      .sort((a, b) => +a[0].split(".")[0] - +b[0].split(".")[0] || +a[0].split(".")[1] - +b[0].split(".")[1])
+      .map(([x, v]) => (v ? `${x}(★${v})` : x));
+    return `p${r.n} ★${r.st} → 약 ${Math.round(raw[i] * k)}초${ss.length ? " · 절 " + ss.join(" ") : ""}`;
+  });
+  return ["### 장면 예산 (intro 8초·quiz 6초 빼고 본문 56초, 합계 70초 이하)", ...out].join("\n");
+}
+
+/** AI에 보내는 자료: 쪽마다 "## p쪽" + 줄 단위 [번호]단어, 끝에 장면 예산 */
+export const inputOf = (pages: Pages, picked: number[], concepts = CONCEPTS_IN_INPUT): string =>
+  picked.map((n) => `## p${n}\n` + pageInput(pages[n], concepts)).join("\n") + "\n" + budgetOf(pages, picked);

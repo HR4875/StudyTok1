@@ -78,6 +78,31 @@ export const doneOf = (c: Concept, cv: Set<number> | Cov): boolean => {
   return half(v.all);
 };
 export type Pages = Record<string, PageData>;
+/** 절 번호: 제목 개념 글에 든 2단계 번호(4.1). 4.1.2 같은 3단계는 그 위 절(4.1)에 든다 */
+const SEC = /(?:^|\s)(\d{1,2}\.\d{1,2})(?![.\d])/;
+/** 쪽·단어 번호 → 절 이름 ("4.1"). 그 쪽 앞쪽 제목이 없으면 앞 쪽의 마지막 절을 잇는다. 첫 절 앞은 "0", 자료에 절 번호가 하나도 없으면 쪽("p3") */
+export function secMap(pages: Pages): (p: string | number, k: number) => string {
+  const ks = Object.keys(pages).sort((a, b) => +a - +b);
+  const H: Record<string, [number, string][]> = {};
+  for (const p of ks)
+    H[p] = (pages[p].concepts || [])
+      .filter((c) => c && c.kind === "heading" && c.ids && c.ids.length)
+      .flatMap((c): [number, string][] => {
+        const m = SEC.exec(c.label);
+        return m ? [[c.ids[0], m[1]]] : [];
+      })
+      .sort((a, b) => a[0] - b[0]);
+  const any = ks.some((p) => H[p].length);
+  return (p, k) => {
+    if (!any) return "p" + p;
+    const i = ks.indexOf(String(p));
+    for (let j = i; j >= 0; j--) {
+      const c = j === i ? H[ks[j]].filter((x) => x[0] <= k) : H[ks[j]];
+      if (c.length) return c[c.length - 1][1];
+    }
+    return "0";
+  };
+}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Scene = { type: string; [k: string]: any };
 export interface PdfmScript {

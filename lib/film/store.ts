@@ -690,3 +690,68 @@ export function resetSaved(): void {
   parsed.clear();
   emit();
 }
+
+// ---------- 원문 확인 한 줄 (12/3 기획 확정 5): 만들기 완료 화면에만, 재생 중에는 안 보인다 ----------
+/** 원문에서 확인이 안 돼 영상에서 뺀 장면 하나: 장면의 쪽(exact) 또는 그 장면을 만들던 구간 쪽들 */
+export interface Filtered {
+  pages: number[];
+  exact: boolean;
+}
+/** 장면 대본(또는 조립 결과)이 다루는 쪽: pages가 있으면 그것, 없으면 p (없으면 from·answer·hint의 p) */
+export function pagesOfScene(s: unknown): number[] {
+  if (!s || typeof s !== "object") return [];
+  const o = s as { pages?: unknown; p?: unknown; from?: { p?: unknown }; answer?: { p?: unknown }; hint?: { p?: unknown } };
+  const ok = (v: unknown) => Number.isInteger(Number(v)) && Number(v) > 0;
+  if (Array.isArray(o.pages)) {
+    const ps = [...new Set(o.pages.filter(ok).map(Number))].sort((a, b) => a - b);
+    if (ps.length) return ps;
+  }
+  for (const v of [o.p, o.from?.p, o.answer?.p, o.hint?.p]) if (ok(v)) return [Number(v)];
+  return [];
+}
+/** 빠진 장면 하나의 쪽: 장면이 한 쪽을 가리키면 그 쪽, 아니면 구간(win) 쪽들 */
+export function filteredOf(scene: unknown, win: number[]): Filtered {
+  const ps = pagesOfScene(scene);
+  if (ps.length === 1) return { pages: ps, exact: true };
+  const w = (ps.length ? ps : win).filter((n) => n > 0);
+  return w.length === 1 ? { pages: w, exact: true } : { pages: w, exact: false };
+}
+/** "원문에서 확인 안 된 내용 1개(p.12)는 영상에서 뺐어요" · "원문에서 확인 안 된 p.12~14 내용 중 1개는 영상에서 뺐어요" · "모든 장면 원문 확인 완료" */
+export function filterLine(xs: Filtered[]): string {
+  if (!xs.length) return "모든 장면 원문 확인 완료";
+  const exact = [...new Set(xs.filter((x) => x.exact).map((x) => x.pages[0]))].sort((a, b) => a - b);
+  const ranges = new Map<string, number>();
+  for (const x of xs)
+    if (!x.exact && x.pages.length) {
+      const a = Math.min(...x.pages), b = Math.max(...x.pages);
+      const key = a === b ? `p.${a}` : `p.${a}~${b}`;
+      ranges.set(key, (ranges.get(key) || 0) + 1);
+    }
+  const parts = [...exact.map((p) => `p.${p}`), ...[...ranges].map(([r, n]) => `${r} 내용 중 ${n}개`)];
+  const more = parts.length > 3 ? " 외" : "";
+  if (!exact.length && ranges.size === 1) return `원문에서 확인 안 된 ${parts[0]}는 영상에서 뺐어요`;
+  return `원문에서 확인 안 된 내용 ${xs.length}개(${parts.slice(0, 3).join(", ")}${more})는 영상에서 뺐어요`;
+}
+/** 재생 중 장면 옆 작은 출처 표시: "원문 p.12" · "원문 p.12~14" · "원문 p.12, 15" */
+export function srcLabel(ps: number[]): string {
+  if (!ps.length) return "";
+  const a = [...new Set(ps)].sort((x, y) => x - y);
+  if (a.length === 1) return `원문 p.${a[0]}`;
+  return a.every((n, i) => !i || n === a[i - 1] + 1) ? `원문 p.${a[0]}~${a[a.length - 1]}` : `원문 p.${a.slice(0, 3).join(", ")}`;
+}
+/** 조립 로그의 빠진 장면 줄 → [장면 종류, 길이 컷인가] (예전 장면 틀 stage.ts와 lib/pdfm/player 둘 다) */
+function dropOf(x: string): [string, boolean] | null {
+  const m = /^"(.*)" 장면은 모르는 종류/.exec(x) || /^(\S+) 장면을 뺐어요:/.exec(x);
+  if (m) return [m[1], false];
+  const c = /^길이: (explain)은/.exec(x) || /^길이: .*?([a-z]+) 장면\(/.exec(x);
+  return c ? [c[1], true] : null;
+}
+/** 조립 로그로 빠진 장면을 짚는다 (로그는 장면 차례대로라 뒤에서부터 종류가 같은 장면과 짝짓는다). i = 대본 장면 번호 */
+export function dropsOf(scenes: unknown[], log: string[], max = 14): { i: number; len: boolean }[] {
+  const ds = log.map(dropOf).filter((x): x is [string, boolean] => !!x);
+  const out: { i: number; len: boolean }[] = [];
+  const list = scenes.slice(0, max);
+  for (let i = list.length - 1, j = ds.length - 1; i >= 0 && j >= 0; i--)
+    if (String((list[i] as { type?: unknown } | null)?.type) === ds[j][0]) out.unshift({ i, len: ds[j--][1] });
+  return out;
+}
