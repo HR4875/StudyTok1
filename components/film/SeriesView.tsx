@@ -1,16 +1,17 @@
 "use client";
 // 시리즈 한 개: 트랙 라벨, 제목, 편 목록. 있는 편은 바로 보고, 없는 편은 그 자리에서 만든다.
 import MockBan from "./MockBan";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { blocking, initGen, makeShort, stopGen, useGen, type GenState } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
 import type { LedgerItem } from "@/lib/film/ledger";
 import { checkCoverage, type Coverage } from "@/lib/film/plan";
 import { FILM_LIMITS } from "@/lib/film/types";
-import { coverOf, coversOfFile, nextRangeOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, sourceInfoOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
+import { coverOf, coversOfFile, nextRangeOf, nextSetOf, setOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, sourceInfoOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
 import { SourceCrop } from "./ExplainSheet";
 import { secs } from "./format";
 import { continueRange } from "./makeDraft";
+import { SetNotice } from "./NextSet";
 import { MoreBox } from "./MoreQuiz";
 import { Icon } from "./icons";
 import { Back, Check, busyLine, useNow } from "./parts";
@@ -23,6 +24,9 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
   const sn = seenOf(sid, k);
   const title = titleOf(sid, k);
   const pg = pagesOf(sid, k);
+  // 세트로 나눈 시리즈는 세트 안 순번 ("2/6편")
+  const st = setOf(sid, k);
+  const num = st ? String(st.i) : String(k);
   const head = (
     <>
       <span className="t">
@@ -33,11 +37,11 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
   if (sh && sh.scenes) {
     const quiz = (sh.script.quiz || []).length;
     const got = sn?.quiz ? sn.quiz.filter(Boolean).length : 0;
-    let meta = secs(sh.dur) + (sn?.done ? (sn.quiz && sn.quiz.length ? ` · 문제 ${got}/${quiz} 맞힘` : " · 다 봤어요") : quiz ? ` · 문제 ${quiz}` : "") + (pg ? ` · ${pg}` : "");
+    let meta = (st ? `${st.i}/${st.n}편 · ` : "") + secs(sh.dur) + (sn?.done ? (sn.quiz && sn.quiz.length ? ` · 문제 ${got}/${quiz} 맞힘` : " · 다 봤어요") : quiz ? ` · 문제 ${quiz}` : "") + (pg ? ` · ${pg}` : "");
     if (sh.entry.from === "mine") meta += " · 내가 만든 편";
     return (
       <a className={"row" + (sn?.done ? " done" : "")} href={`#w-${sid}-${k}`}>
-        <span className="num">{sn?.done ? <Icon name="check" /> : String(k)}</span>
+        <span className="num">{sn?.done ? <Icon name="check" /> : num}</span>
         <span>
           {head}
           <span className="m">{meta}</span>
@@ -75,7 +79,7 @@ function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: bool
   else action = <span className="chip">미공개</span>;
   return (
     <div className={"row locked" + (busy ? " making" : "")}>
-      <span className="num">{String(k)}</span>
+      <span className="num">{num}</span>
       <span>
         {head}
         <span className="m">{m}</span>
@@ -97,6 +101,22 @@ function CoverBox({ id }: { id: string }) {
   });
   const pct = (n: number) => (n / c.last) * 100 + "%";
   const nextPart = next && next.made ? coverOf(next.made)?.part : 0;
+  // 세트로 나눈 시리즈: 남은 세트를 알리고 바로 만들 수 있게 (말없이 자르지 않는다)
+  if (nextSetOf(id)) {
+    const x = nextSetOf(id)!;
+    return (
+      <section className="pcover" aria-label="다룬 쪽">
+        <div className="ch">
+          <b>{`${x.set - 1}세트까지 · p.${c.start}–${c.end}`}</b>
+          <span>{`${c.last}쪽 중 ${c.end - c.start + 1}쪽 다뤘어요`}</span>
+        </div>
+        <div className="cbar" role="img" aria-label={`${c.last}쪽 중 ${c.end - c.start + 1}쪽`}>
+          <i className="me" style={{ left: pct(c.start - 1), width: pct(c.end - c.start + 1) }} />
+        </div>
+        <SetNotice sid={id} className="inbox" />
+      </section>
+    );
+  }
   return (
     <section className="pcover" aria-label="다룬 쪽">
       <div className="ch">
@@ -401,9 +421,15 @@ export default function SeriesView({ id }: { id: string }) {
       {/* 미리 만드는 편은 목록의 그 줄에서만 알린다: 누르지 않은 것 때문에 화면이 밀려 내려가지 않게 */}
       {mine && !mine.ahead ? <Making s={s} k={mine.k} message={mine.message} t0={mine.t0} have={have} /> : null}
       <div className="list">
-        {shown.map((k) => (
-          <ShortRow key={k} s={s} k={k} first={k === next} gen={gen} now={now} />
-        ))}
+        {shown.map((k) => {
+          const st = setOf(id, k);
+          return (
+            <Fragment key={k}>
+              {st && st.sets > 1 && st.i === 1 ? <p className="sethead">{`${st.set}세트`}</p> : null}
+              <ShortRow s={s} k={k} first={k === next} gen={gen} now={now} />
+            </Fragment>
+          );
+        })}
         {folded.length ? (
           <button className="fold" type="button" aria-expanded="false" onClick={() => setOpen(true)}>
             {`${folded.length}편 더 만들 수 있어요`}
@@ -411,11 +437,12 @@ export default function SeriesView({ id }: { id: string }) {
           </button>
         ) : null}
       </div>
+      {coverOf(id) ? null : <SetNotice sid={id} />}
       {have.length ? <MoreBox sid={id} /> : null}
       {have.length < n && noteOf(gen, id) ? <p className="note">{noteOf(gen, id)}</p> : null}
       {s.kind === "mine" ? (
         <>
-          {s.cut ? <p className="fine ex">자료나 계획이 길어서 다 담지 못한 부분은 뺐어요.</p> : null}
+          {s.cut && !setOf(id, 1) ? <p className="fine ex">자료나 계획이 길어서 다 담지 못한 부분은 뺐어요.</p> : null}
           <DeleteSeries key={id} id={id} />
         </>
       ) : null}

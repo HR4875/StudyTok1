@@ -8,6 +8,7 @@ import { briefOf, checkScript, isV2Plan, parsePlan, usablePlan, type Checked, ty
 import { BUILT_DESIGN, designForShort, type DesignPick } from "./design";
 import { SKINS, forcedSkin } from "./skins";
 import type { PdfmShort } from "./pdfm";
+import { pagesLabel, type PdfmSet } from "./sets";
 
 export const BRAND = "StudyTok";
 export const SPEEDS: readonly number[] = [1, 1.1, 1.25, 1.5];
@@ -61,6 +62,10 @@ export interface MadeSeries {
   blank?: number[];
   /** 원본 PDF 모션그래픽 시리즈: 편마다 쓸 쪽 (1편부터). 있으면 편을 /api/film/pdfm/series 로 만든다 */
   pdfm?: number[][];
+  /** 분량 많은 PDF: 6편씩 나눈 세트 전부 (lib/film/sets.ts). pdfm에는 연 세트의 편만 이어 붙인다 */
+  pdfmSets?: PdfmSet[];
+  /** 연(만들기 시작한) 세트 수. 없으면 1 */
+  pdfmOpen?: number;
 }
 
 /** 내가 만든 한 편 */
@@ -214,8 +219,19 @@ function cleanV2(d: Record<string, unknown>): Partial<MadeSeries> {
   const blank = pageList(d.blank);
   if (blank) out.blank = blank;
   if (Array.isArray(d.pdfm)) {
-    const w = (d.pdfm as unknown[]).map(pageList).filter((x): x is number[] => !!x && x.length > 0).slice(0, 12);
+    const w = (d.pdfm as unknown[]).map(pageList).filter((x): x is number[] => !!x && x.length > 0).slice(0, 60);
     if (w.length) out.pdfm = w;
+  }
+  if (Array.isArray(d.pdfmSets)) {
+    const sets = (d.pdfmSets as unknown[])
+      .filter(isObj)
+      .map((x) => ({ from: num(x.from), to: num(x.to), w: (Array.isArray(x.w) ? (x.w as unknown[]).map(pageList) : []).filter((y): y is number[] => !!y && y.length > 0).slice(0, 6) }))
+      .filter((x) => x.from > 0 && x.to >= x.from && x.w.length)
+      .slice(0, 40);
+    if (sets.length) {
+      out.pdfmSets = sets;
+      out.pdfmOpen = Math.min(sets.length, Math.max(1, num(d.pdfmOpen) || 1));
+    }
   }
   return out;
 }
@@ -406,7 +422,7 @@ function coverOfMade(d: MadeSeries): Omit<Cover, "part"> | null {
   // 계획은 앞에서부터 최대 몇 편까지만 세운다. 편 수가 꽉 찼는데 계획이 인용한 마지막 쪽이 고른 범위보다 앞이면,
   // 뒤쪽은 다루지 못한 것이라 그 쪽까지만 다룬 것으로 본다 (계획에 쪽 표시가 없으면 고른 범위의 끝을 쓴다).
   let end = d.to;
-  if (plan && plan.shorts.length >= FILM_LIMITS.planDefault && cited.length) end = Math.min(d.to, Math.max(...cited));
+  if (!d.pdfmSets && plan && plan.shorts.length >= FILM_LIMITS.planDefault && cited.length) end = Math.min(d.to, Math.max(...cited));
   return { file: d.file, start: Math.min(start, end), end, last: d.last };
 }
 /** 같은 파일에서 만든 시리즈들 (만든 순서대로) */
@@ -431,7 +447,8 @@ export function coversOfFile(sid: string): { sid: string; start: number; end: nu
 /** 같은 PDF의 다음 쪽부터 이어서 만들 수 있으면 그 범위. 그 쪽부터 만든 시리즈가 이미 있으면 made에 그 id */
 export function nextRangeOf(sid: string): { file: string; from: number; last: number; made?: string } | null {
   const c = coverOf(sid);
-  if (!c || c.end >= c.last) return null;
+  // 아직 열지 않은 세트가 있으면 이어 만들기 대신 "n세트 만들기" (nextSetOf)
+  if (!c || c.end >= c.last || nextSetOf(sid)) return null;
   const from = c.end + 1;
   const made = coversOfFile(sid).find((x) => x.sid !== sid && x.start <= from && from <= x.end)?.sid;
   return { file: c.file, from, last: c.last, ...(made ? { made } : {}) };
@@ -537,6 +554,64 @@ export function addShort(sid: string, k: number, rec: Omit<MadeShort, "at">): vo
 export function pdfmOf(sid: string): { doc: string; windows: number[][] } | null {
   const d = init().made.series.find((x) => x.id === sid);
   return d && d.pdfm && d.doc ? { doc: d.doc, windows: d.pdfm } : null;
+}
+
+/** 세트로 나눈 시리즈: 세트들과 연 세트 수. 세트가 없으면 null */
+function setsOfMade(sid: string): { sets: PdfmSet[]; open: number } | null {
+  const d = init().made.series.find((x) => x.id === sid);
+  return d && d.pdfmSets && d.pdfmSets.length ? { sets: d.pdfmSets, open: Math.min(d.pdfmSets.length, d.pdfmOpen || 1) } : null;
+}
+/** k편이 몇 세트의 몇 번째 편인지 (세트, 세트 안 순번, 그 세트 편 수, 세트 수). 세트가 없는 시리즈면 null */
+export function setOf(sid: string, k: number): { set: number; i: number; n: number; sets: number } | null {
+  const m = setsOfMade(sid);
+  if (!m) return null;
+  let at = 0;
+  for (let j = 0; j < m.open; j++) {
+    const n = m.sets[j].w.length;
+    if (k <= at + n) return { set: j + 1, i: k - at, n, sets: m.sets.length };
+    at += n;
+  }
+  return null;
+}
+/** 편 표시: "2/6편" (세트가 여럿이면 "2/6편 · 2세트"). 시리즈 밖이면 빈 값 */
+export function epLabel(sid: string, k: number): string {
+  const x = setOf(sid, k);
+  if (x) return `${x.i}/${x.n}편` + (x.sets > 1 ? ` · ${x.set}세트` : "");
+  const s = getSeries(sid);
+  const n = s && s.kind !== "ex" ? totalOf(s) : 0;
+  return n ? `${k}/${n}편` : "";
+}
+/** 다음에 만들 세트 (아직 열지 않은 첫 세트). 없으면 null. made: 지금까지 연 세트가 다룬 쪽 */
+export function nextSetOf(sid: string): { set: number; from: number; to: number; n: number; w: number[][]; sets: number; made: { from: number; to: number } } | null {
+  const m = setsOfMade(sid);
+  if (!m || m.open >= m.sets.length) return null;
+  const x = m.sets[m.open];
+  return { set: m.open + 1, from: x.from, to: x.to, n: x.w.length, w: x.w, sets: m.sets.length, made: { from: m.sets[0].from, to: m.sets[m.open - 1].to } };
+}
+/** 덜 만든 것을 알리는 말: "앞 48페이지까지만 만들었어요. 2세트(49–96쪽)는 원할 때 만들 수 있어요". 다 열었으면 빈 값 */
+export function setNotice(sid: string): string {
+  const x = nextSetOf(sid);
+  if (!x) return "";
+  const head = x.made.from === 1 ? `앞 ${x.made.to}페이지까지만 만들었어요.` : `${pagesLabel(x.made.from, x.made.to)}까지만 만들었어요.`;
+  return `${head} ${x.set}세트(${pagesLabel(x.from, x.to)})는 원할 때 만들 수 있어요.`;
+}
+/** 다음 세트를 연다: 그 세트의 편을 pdfm 뒤에 붙이고, 다룬 쪽(to)을 늘린다. 새로 생긴 편 번호들을 돌려준다 */
+export function openNextSet(sid: string, planText: (windows: number[][]) => string): number[] {
+  const s = init();
+  pull(s, "made");
+  const d = s.made.series.find((x) => x.id === sid);
+  if (!d || !d.pdfmSets || !d.pdfm) return [];
+  const open = Math.min(d.pdfmSets.length, d.pdfmOpen || 1);
+  if (open >= d.pdfmSets.length) return [];
+  const add = d.pdfmSets[open];
+  const windows = [...d.pdfm, ...add.w];
+  const ks = add.w.map((_, i) => d.pdfm!.length + i + 1);
+  const nd: MadeSeries = { ...d, pdfm: windows, pdfmOpen: open + 1, planText: planText(windows), ...(d.to ? { to: add.to } : {}), cut: open + 1 < d.pdfmSets.length };
+  s.made = { series: s.made.series.map((x) => (x.id === sid ? nd : x)), shorts: s.made.shorts };
+  s.series = build(s.made);
+  write("made", s.made);
+  emit();
+  return ks;
 }
 
 /** v2 시리즈의 원문 정보: 1단계 목록, 원문 PDF 지문, 쪽 분류. v1 시리즈면 null */

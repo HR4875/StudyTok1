@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { pickPages, blocksOf, type SourcePage } from "@/lib/film/plan";
 import { FILM_LIMITS, type FilmImage } from "@/lib/film/types";
 import { readDocx } from "@/lib/film/docx";
-import { hashBytes, isScannedDoc, openPdf, pageKinds, readPdfPages } from "@/lib/pdf";
+import { chaptersOf, hashBytes, isScannedDoc, openPdf, pageKinds, readPdfPages, type Chapter } from "@/lib/pdf";
 import { filmPdfm, filmV2 } from "@/lib/film/flags";
 import { metaOf, needsImage, prerender, putMeta, setOpenDoc, type PageMeta } from "@/lib/film/pages";
 
@@ -31,6 +31,8 @@ export interface MakeDraft {
   /** v2 (FILM_V2): PDF의 쪽 분류 (lib/pdf.ts pageKinds)와 파일 지문. v1이나 PDF가 아니면 없다 */
   kinds?: PageMeta[] | null;
   doc?: string;
+  /** PDF의 단원 (목차나 머리글). 분량이 많을 때 범위 고르기에 쓴다 */
+  chapters?: Chapter[];
 }
 
 let draft: MakeDraft = { topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", skin: "", images: [] };
@@ -46,7 +48,7 @@ export const getDraft = (): MakeDraft => draft;
 /** 새 자료로 처음부터: 읽던 파일과 적은 것을 모두 비운다 (읽는 중인 파일의 결과도 버린다) */
 export function resetDraft(): void {
   readSeq++;
-  setDraft({ topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", images: [], resume: null, kinds: null, doc: undefined });
+  setDraft({ topic: "", paste: "", range: "", file: "", pages: null, note: "", reading: false, err: "", images: [], resume: null, kinds: null, doc: undefined, chapters: [] });
 }
 
 export function useDraft(): MakeDraft {
@@ -120,7 +122,8 @@ async function takeImages(pics: File[]): Promise<void> {
 /** 파일을 이 기기에서 읽어 쪽으로 나눈다. 파일 자체는 어디에도 보내지 않는다. */
 export async function takeFile(f: File): Promise<void> {
   const seq = ++readSeq;
-  setDraft({ file: f.name, pages: null, images: [], range: "", reading: true, note: "읽는 중", err: "", kinds: null, doc: "" });
+  setDraft({ file: f.name, pages: null, images: [], range: "", reading: true, note: "읽는 중", err: "", kinds: null, doc: "", chapters: [] });
+  let chapters: Chapter[] = [];
   let pages: SourcePage[] | null = null;
   let note = "";
   let v2: { kinds: PageMeta[]; doc: string } | null = null;
@@ -156,6 +159,7 @@ export async function takeFile(f: File): Promise<void> {
             await putMeta(hash, info);
             void prerender(hash, info.filter(needsImage).map((x) => x.n));
             v2 = { kinds: info.map(metaOf), doc: hash };
+            chapters = await chaptersOf(doc, info).catch(() => []);
             const fig = info.filter((x) => x.kind === "figure").length;
             const eq = info.filter((x) => x.kind === "formula").length;
             note = `${read.length}쪽, 글자 ${chars.toLocaleString("ko-KR")}자를 읽었어요.` + (fig || eq ? ` 그림 쪽 ${fig}개, 수식 쪽 ${eq}개는 그림으로도 읽어요.` : "");
@@ -188,7 +192,7 @@ export async function takeFile(f: File): Promise<void> {
     note = "이 파일은 열지 못했어요. 다른 파일로 해 보세요.";
   }
   if (seq !== readSeq) return;
-  if (v2) setDraft({ kinds: v2.kinds, doc: v2.doc });
+  if (v2) setDraft({ kinds: v2.kinds, doc: v2.doc, chapters });
   const r = draft.resume;
   if (pages && pages.length && r && r.file === f.name && r.from <= pages[pages.length - 1].n) {
     setDraft({ pages, reading: false, resume: null, range: `${r.from}-${pages[pages.length - 1].n}`, note: `${note} 지난번에 이어서 ${r.from}쪽부터 만들어요.` });
@@ -201,6 +205,18 @@ export function continueRange(next: { file: string; from: number; last: number }
   if (d.pages && d.file === next.file) setDraft({ range: `${next.from}-${next.last}`, topic: "", paste: "", err: "", resume: null, note: `지난번에 이어서 ${next.from}쪽부터 만들어요.` });
   else setDraft({ file: "", pages: null, range: "", topic: "", paste: "", err: "", resume: { file: next.file, from: next.from }, note: `‘${next.file}’을 다시 골라 주세요. ${next.from}쪽부터 이어서 만들어요.` });
   window.location.hash = "#make";
+}
+
+/** 닫힌 PDF를 다시 연다 (다음 세트를 만들 때 쪽 그림이 없으면). 같은 파일(지문이 같으면)일 때만 true */
+export async function reopenPdf(f: File, doc: string): Promise<boolean> {
+  try {
+    const buf = await f.arrayBuffer();
+    if ((await hashBytes(buf)) !== doc) return false;
+    setOpenDoc(doc, await openPdf(buf));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 계획 모델에 보낼 자료: 파일의 고른 쪽과 붙여 넣은 글 */

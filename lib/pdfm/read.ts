@@ -203,12 +203,12 @@ export function sideOf(ws: Word[], pw: number): number[] {
   return [...side].sort((a, b) => a - b);
 }
 
-/** 연속 1~3쪽 중 공식 점수가 가장 높은 곳 */
+/** 연속 1~2쪽 중 공식 점수가 가장 높은 곳 (한 편 75초 상한이라 2쪽까지) */
 export function pickBest(info: OpenDoc["info"], n: number): number[] {
   let best = [1];
   let bs = -1;
   for (let i = 1; i <= n; i++)
-    for (let L = 1; L <= 3 && i + L - 1 <= n; L++) {
+    for (let L = 1; L <= 2 && i + L - 1 <= n; L++) {
       const r = Array.from({ length: L }, (_, k) => i + k);
       if (r.some((p) => (info[p]?.score ?? 0) < 6)) continue;
       const v = r.reduce((m, p) => m + info[p].score, 0) / (1 + 0.35 * (L - 1));
@@ -220,7 +220,7 @@ export function pickBest(info: OpenDoc["info"], n: number): number[] {
   return best;
 }
 
-/** AI 입력 상한 (UTF-8 바이트, 3쪽일 때만 본다). 쪽을 빼면 그 쪽 개념이 체크리스트에서도 사라지니, 한 번 호출이 $0.05에 가까워지는 크기에서만 줄인다 */
+/** AI 입력 상한 (UTF-8 바이트, 3쪽일 때만 본다: pickBest는 2쪽까지라 고정 쪽(9강 예시 17~19쪽)에만 걸린다). 쪽을 빼면 그 쪽 개념이 체크리스트에서도 사라지니, 한 번 호출이 $0.05에 가까워지는 크기에서만 줄인다 */
 export const MAX_INPUT_BYTES = 32_000;
 export const bytesOf = (t: string) => new TextEncoder().encode(t).length;
 /** 쪽 그림·개념 지도 전에 어림한 입력 크기 (개념 지도 줄 몫 6%를 더한다) */

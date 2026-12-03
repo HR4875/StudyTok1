@@ -18,8 +18,9 @@ const say = (base: string, toss: string): string => (tossOn() ? toss : base);
 import ProblemCard, { MisCard } from "./ProblemCard";
 import RecallCard from "./RecallCard";
 import { blocking, makeShort, initGen, useGen } from "@/lib/film/gen";
-import { entryOf, getSeries, markSeen, seenOf, titleOf, totalOf, useFilmStore, type Series, type ShortEntry } from "@/lib/film/store";
+import { entryOf, epLabel, getSeries, nextSetOf, markSeen, seenOf, titleOf, totalOf, useFilmStore, type Series, type ShortEntry } from "@/lib/film/store";
 import { burstFrom } from "./fx";
+import { NextSetButton } from "./NextSet";
 import Still from "./Still";
 import { usd } from "./format";
 import { blip } from "./PlayerAudio";
@@ -230,6 +231,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: 
         {waited ? `다음 ${k + 1}편 다시 만들기 →` : `다음 ${k + 1}편 만들기 →`}
       </button>
     );
+  else if (!more && nextSetOf(sid)) next = <NextSetButton sid={sid} />;
   else
     next = (
       <a className="btn primary" href={"#s-" + sid}>
@@ -405,7 +407,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: 
         <h2 ref={finRef} tabIndex={-1}>
           완주했어요!
         </h2>
-        <p className="sub">{(s && s.kind !== "ex" ? (s.title || "") + " · " + k + "편" : "맛보기") + (s && s.kind !== "ex" && n ? ` / ${n}편` : "")}</p>
+        <p className="sub">{s && s.kind !== "ex" ? (s.title || "") + " · " + (epLabel(sid, k) || k + "편") : "맛보기"}</p>
         <div className="stats">
           <div>
             <b>{askOk === true ? "맞힘" : askOk === false ? say("아깝다", "아쉬워요") : "-"}</b>

@@ -1,0 +1,26 @@
+/* 분량 많은 PDF: 범위 고르기 시트와 "앞 n쪽까지만 만들었어요" 알림 (12/3) */
+.film .trange .rsub { margin: -8px 0 16px; }
+.film .trange .rsec { margin-top: 16px; }
+.film .trange .rsec h3 { margin: 0 0 8px; }
+.film .trange .rrow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; }
+.film .trange .rrow .t { font-weight: 600; }
+.film .trange .rmeta { font-size: 13px; font-weight: 500; color: var(--t-sub, var(--muted)); }
+.film .trange .rchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.film .trange .rchip { min-height: 40px; padding: 0 14px; box-shadow: inset 0 0 0 1px var(--t-line, var(--rule)); }
+.film .trange .rtype { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.film .trange .rtype input { width: 72px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--g50, var(--chip)); box-shadow: inset 0 0 0 1px var(--t-line, var(--rule)); color: inherit; font: inherit; font-size: 16px; font-weight: 600; text-align: center; }
+.film .trange .rtype .btn.small { margin-left: auto; }
+.film .trange .rall { width: 100%; margin-top: 24px; }
+.film .setnote { margin-top: 16px; padding: 16px; border-radius: 18px; background: var(--surface, #FFFFFF); }
+.film .setnote p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; font-weight: 600; color: var(--ink); }
+.film .setnote .btn.small { width: 100%; margin-top: 0; background: var(--blue-soft, var(--chip)); color: var(--ocean, inherit); }
+.film .setnote .fine { margin: 8px 0 0; }
+.film .twait .setnote, .film .tfin .setnote { text-align: left; }
+.film .tpicked { margin-top: 8px; font-size: 14px; color: var(--t-sub, var(--muted)); }
+.film .tpicked button { margin-left: 6px; color: var(--t-blue-ink, var(--ocean)); font-weight: 600; background: none; border: 0; padding: 0; }
+.film .list > .sethead { margin: 0; padding: 14px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.film .list > .sethead + .row { border-top: 0; }
+.film .list > .row + .sethead { border-top: 1px solid var(--line1); padding-top: 16px; }
+.film .fend .setline { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.film .pcover .setnote.inbox { margin: 0; padding: 0; background: none; }
+.film .pcover .setnote.inbox p { font-weight: 500; color: var(--muted); }

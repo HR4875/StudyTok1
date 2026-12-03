@@ -8,11 +8,12 @@ import type { Usage } from "../schema";
 import { FILM_LIMITS, type FilmImage, type FilmInventoryRequest, type FilmInventoryResult, type FilmMapResult, type FilmPageImage, type FilmPlanResult, type FilmQuizResult, type FilmShort2Result, type FilmShortResult, type PageKind } from "./types";
 import { addMoreSet, moreAsked } from "./more";
 import { quizLines } from "./script";
-import { addSeries, addShort, getSeries, loadShort, madeKs, pdfmOf, sourceInfoOf, subscribe, updatePlanText } from "./store";
+import { addSeries, addShort, getSeries, loadShort, madeKs, nextSetOf, openNextSet, pdfmOf, sourceInfoOf, subscribe, totalOf, updatePlanText } from "./store";
 import { checkCoverage, isCompleteShort, pageNo, pagesIn, parsePlan, planToText, usablePlan, withMarks, type SourcePage } from "./plan";
 import { checkInventory, fitSeriesBlock, parseLedger } from "./ledger";
-import { docPages, ensurePage, hiresUrl, needsImage, pageBase64, pageTextsOf, type PageMeta } from "./pages";
-import { pdfmShortsFor, formulaScore, parsePdfm, pdfmInput, pdfmShell, pdfmUsd, pickWindows, wordsOf, type PdfmScript } from "./pdfm";
+import { docPages, ensurePage, hiresUrl, needsImage, openDocId, pageBase64, pageTextsOf, type PageMeta } from "./pages";
+import { formulaScore, parsePdfm, pdfmInput, pdfmShell, pdfmUsd, wordsOf, type PdfmScript } from "./pdfm";
+import { setsOf, type PdfmSet } from "./sets";
 import { addTerms, addUsd, doneProgress, failProgress, pauseProgress, setSeries, shortReady, startProgress, stepProgress } from "./progress";
 import { HOST } from "./host";
 
@@ -1247,8 +1248,10 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
       scores.set(n, formulaScore(wordsOf(texts[n] || [], 1.414)));
       chars.set(n, (c.text.get(n) || "").length);
     }
-    const windows = pickWindows(scores, chars, pdfmShortsFor(use.length)).filter((w) => w.length);
-    console.info("[film pdfm] 공식 점수", [...scores.entries()].filter(([, v]) => v >= 6).map(([n, v]) => `p${n}:${v}`).join(" "), "→", windows.map((w) => w.join("-")).join(", "));
+    // 8쪽에 한 편, 6편이 한 세트 (12/3 결정). 1세트만 지금 만들고, 나머지 세트는 사람이 누를 때 만든다
+    const sets = setsOf(use, scores, chars);
+    const windows = sets.length ? sets[0].w : [];
+    console.info("[film pdfm] 공식 점수", [...scores.entries()].filter(([, v]) => v >= 6).map(([n, v]) => `p${n}:${v}`).join(" "), "→", sets.map((x, i) => `${i + 1}세트 p${x.from}-${x.to}: ${x.w.map((w) => w.join("-")).join(", ")}`).join(" / "));
     if (!windows.length) throw new ApiError("읽을 글자가 있는 쪽을 찾지 못했어요. 다른 자료로 해 주세요", "BAD_INPUT");
     const formulaPages = [...scores.values()].filter((v) => v >= 6).length;
     addTerms(formulaPages, []);
@@ -1271,13 +1274,15 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
       kicker: "내 자료 · " + (inp.label || inp.topic || "주제").slice(0, 40),
       planText: pdfmPlanText(series, windows),
       secs: Math.round((Date.now() - t0) / 1000),
-      cut: false,
+      cut: sets.length > 1,
       usd: 0,
-      ...(inp.file && last ? { file: inp.file, start: use[0], to: use[use.length - 1], last } : {}),
+      ...(inp.file && last ? { file: inp.file, start: use[0], to: sets.length > 1 ? sets[0].to : use[use.length - 1], last } : {}),
       doc: c.doc,
       pages: use.length,
       pdfm: windows,
+      ...(sets.length > 1 ? { pdfmSets: sets, pdfmOpen: 1 } : {}),
     });
+    if (sets.length > 1) prerenderSet(c.doc, sets[1]);
     c.sid = sid;
     used = true;
     aheadOff = false;
@@ -1303,6 +1308,43 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
     }
     return null;
   }
+}
+
+/** 다음 세트의 쪽 그림을 쉬는 틈에 미리 그린다 (파일이 열려 있는 동안만. 나중에 파일 없이 그 세트를 만들 수 있게) */
+function prerenderSet(doc: string, set: PdfmSet | undefined): void {
+  if (!set) return;
+  const ns = [...new Set(set.w.flat())];
+  void (async () => {
+    for (const n of ns) {
+      if (openDocId() !== doc) return;
+      await new Promise((r) => setTimeout(r, 300));
+      await hiresUrl(doc, n).catch(() => null);
+    }
+  })();
+}
+
+/**
+ * 다음 세트 만들기 (사람이 "n세트 만들기"를 눌렀을 때). 쪽 그림이 없고 파일도 닫혔으면 "file" (파일을 다시 골라 달라고 한다).
+ * 비용은 편마다 같다: 이 세트의 편 수만큼 대본을 쓴다.
+ */
+export async function makeNextSetPdfm(sid: string): Promise<"ok" | "file" | "busy" | "none"> {
+  const nx = nextSetOf(sid);
+  const pm = pdfmOf(sid);
+  const s = getSeries(sid);
+  if (!nx || !pm || !s || !s.plan) return "none";
+  if (gen.avail !== "ok" || (run2 && run2.sid !== sid && !run2.stopped && run2.inflight.size)) return "busy";
+  for (const n of new Set(nx.w.flat())) if (!(await hiresUrl(pm.doc, n).catch(() => null))) return "file";
+  const titles: Record<number, string> = {};
+  s.plan.shorts.forEach((x, i) => (titles[i + 1] = x.title));
+  const series = s.plan.series;
+  const ks = openNextSet(sid, (w) => pdfmPlanText(series, w, titles));
+  if (!ks.length) return "none";
+  const after = getSeries(sid);
+  if (after) setSeries(sid, totalOf(after));
+  const more = nextSetOf(sid);
+  if (more) prerenderSet(pm.doc, { from: more.from, to: more.to, w: more.w });
+  resumePdfm(sid);
+  return "ok";
 }
 
 /** 원본 PDF 시리즈의 문맥 (다시 연 시리즈에서 한 편을 누를 때) */

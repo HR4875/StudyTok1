@@ -25,7 +25,7 @@ export interface Dry {
   dropped: number;
   /** 코드 검사에서 빠진 장면 (player가 fails를 주면 그것(i = 원래 장면 번호), 없으면 로그 "x 장면을 뺐어요: …"에서) */
   fails: Fail[];
-  /** 빠진 table·steps·quiz 수 (95초 길이로 자른 것은 빼고) */
+  /** 빠진 table·steps·quiz 수 (75초 상한·explain 2개 상한으로 자른 것은 빼고) */
   lost: { ts: number; quiz: number };
   /** ★ 필수 개념: 전체 수와 못 다룬 것 ("p2 [c8] 총수입"), 같은 것의 자세한 꼴 */
   star: { all: number; miss: string[]; items: Miss[] };
@@ -34,7 +34,7 @@ export interface Dry {
   /** 살아남은 장면 수 */
   built: number;
 }
-type Built = { T: number; log: string[]; dropped?: number; fails?: Fail[]; scenes?: { type: string }[]; coverage?: Record<string, number[]>; coverageBy?: Record<string, CovBy>; cut?: { type?: string; reason?: string; stars?: string[] }[] };
+type Built = { T: number; log: string[]; dropped?: number; fails?: Fail[]; scenes?: { type: string }[]; coverage?: Record<string, number[]>; coverageBy?: Record<string, CovBy>; cut?: { type?: string; reason?: string; stars?: string[] }[]; capped?: boolean };
 /** 정확도 경고로 치는 검사 줄 */
 const ACC = /조건|한정|인과|원문에 없는|계수|~율|식의 숫자|이름만/;
 /** 장면 틀로 한 번 조립해 본다: 영상 길이, 코드 검사에서 뺀 장면, ★ 필수 개념을 다뤘는지 (끝 화면 체크리스트와 같은 doneOf·coverageBy) */
@@ -47,7 +47,7 @@ export function dryBuild(pages: Pages, script: PdfmScript): Dry {
   const t = performance.now();
   const p = createPlayer({ pin, lay, dim });
   const r = p.build(pages, script) as Built;
-  // 95초를 넘겨 자른 장면("길이:")은 빠진 장면 수에서 뺀다 (잃은 ★는 star.items의 cut으로 따로 센다)
+  // 길이(75초 상한)·explain 2개 상한으로 자른 장면("길이:")은 빠진 장면 수에서 뺀다 (잃은 ★는 star.items의 cut으로 따로 센다)
   const cuts = r.log.filter((x) => x.startsWith("길이:"));
   const fails: Fail[] = Array.isArray(r.fails)
     ? r.fails.map((f) => ({ type: String(f?.type || "?"), reason: String(f?.reason || ""), ...(Number.isInteger(f?.i) && (f.i as number) >= 0 ? { i: f.i } : {}) }))
@@ -125,8 +125,10 @@ function problemsOf(r: Dry, hot: string): string[] {
   if (r.dropped >= RETRY_DROPS) out.push(`장면 ${r.dropped}개가 장면 틀에 맞지 않아 빠졌어요`);
   if (r.lost.ts) out.push(`table·steps 장면 ${r.lost.ts}개가 빠졌어요`);
   if (r.lost.quiz) out.push(`퀴즈 ${r.lost.quiz}개가 빠졌어요 (hint.ids는 앞 장면에서 짚은 자리여야 해요)`);
+  // 75초 상한으로 잘린 ★(cut)는 끝 화면 체크리스트에 남으니 다시 받을 까닭이 아니다. 핵심 ★만 센다 (패치가 장면을 더 짧게 쓰게 한다)
   const key = r.star.items.filter((m) => keyStar(m, hot));
-  if (key.length || r.star.items.length >= 2) out.push(`★ 필수 ${r.star.all}개 중 ${r.star.items.length}개를 못 다뤘어요${key.length ? ` (핵심 ${key.length}개)` : ""}`);
+  const miss = r.star.items.filter((m) => !m.cut || keyStar(m, hot));
+  if (key.length || miss.length >= 2) out.push(`★ 필수 ${r.star.all}개 중 ${r.star.items.length}개를 못 다뤘어요${key.length ? ` (핵심 ${key.length}개)` : ""}`);
   if (r.warn.length) out.push(`정확도 경고 ${r.warn.length}개`);
   return out;
 }
@@ -168,7 +170,7 @@ function patchNote(script: PdfmScript, r: Dry, probs: string[]): string {
     ...fl,
     ...st,
     ...wn,
-    '고칠 장면만 JSON 하나로: {"replace":[{"i":장면 번호,"scene":{…}}],"add":[{…}],"drop":[번호]}. 빠진 장면·경고 난 장면은 replace(같은 번호), 못 다룬 ★는 add(★ 하나에 장면 하나, 단계·줄 3개 이하로 짧게), 영상이 85초를 넘을 것 같으면 덜 중요한 장면을 drop. 바꾸거나 더할 장면은 모두 3개 이하, 장면 형식은 지시문 그대로. 코드 펜스 없이.',
+    '고칠 장면만 JSON 하나로: {"replace":[{"i":장면 번호,"scene":{…}}],"add":[{…}],"drop":[번호]}. 빠진 장면·경고 난 장면은 replace(같은 번호), 못 다룬 ★는 add(★ 하나에 장면 하나, 단계·줄 3개 이하로 짧게), 영상이 70초를 넘을 것 같으면 덜 중요한 장면을 drop(코드가 75초에서 자른다). explain은 한 편에 2개까지. 바꾸거나 더할 장면은 모두 3개 이하, 장면 형식은 지시문 그대로. 코드 펜스 없이.',
   ].join("\n");
 }
 type Patch = { replace?: { i?: unknown; scene?: Scene }[]; add?: Scene[]; drop?: unknown[] };

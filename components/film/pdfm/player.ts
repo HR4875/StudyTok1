@@ -2,7 +2,7 @@
 // 원본 PDF 모션그래픽 편의 재생기. 피드의 다른 편과 같은 PlayerApi / PlayerView 를 따른다:
 // 재생 막대의 칸(장면마다), 꾹 누르면 멈춤, 왼쪽 두 번 탭 5초 전, 끌어서 옮기기, 끝나면 다음 장으로.
 import type { FilmInfo } from "@/lib/film";
-import { getPrefs, markSeen, pdfmOf, setPrefs, type Prefs } from "@/lib/film/store";
+import { epLabel, getPrefs, markSeen, pdfmOf, setPrefs, type Prefs } from "@/lib/film/store";
 import { hiresUrl, pageTextsOf } from "@/lib/film/pages";
 import { wordsOf, type PdfmPage, type PdfmShort } from "@/lib/film/pdfm";
 import { EMPTY_VIEW, spanOf, type PlayerApi, type PlayerEls, type PlayerView } from "../PlayerEngine";
@@ -273,7 +273,8 @@ export function createPdfmPlayer(o: { sid: string; k: number; pdfm: PdfmShort; e
       host.innerHTML = '<div class="pm-missing">이 기기에서 원본 PDF 쪽 그림을 찾지 못했어요.<br>자료를 다시 올리면 볼 수 있어요.</div>';
       return;
     }
-    const r = stage.build(pages, o.pdfm.script);
+    // 영상 안에도 몇 번째 편인지 ("2/6편")
+    const r = stage.build(pages, o.pdfm.script, { badge: epLabel(sid, k).split(" · ")[0] || undefined });
     if (r.log.length) console.info("[film pdfm] 뺀 장면", sid, k, r.log);
     if (!r.beats.length) {
       host.innerHTML = '<div class="pm-missing">이 편의 장면을 그리지 못했어요.<br>목록에서 다시 만들어 주세요.</div>';

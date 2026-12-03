@@ -3,7 +3,7 @@
 //   처음 들어온 사람: 예시 영상이 화면 절반 → "자료 올리기"
 //   한 편이라도 열어 본 사람: 오늘 복습 → 이어보기 → 새 자료 올리기 중 지금 할 일 하나 → 그 주 버튼
 import type { ReactNode } from "react";
-import { getSeries, entryOf, madeKs, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
+import { epLabel, getSeries, entryOf, madeKs, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
 import { isDemo, demoDaysLabel } from "@/lib/demo";
 import { clockDays, dueReviews, hasWatched, lastProgress, setClockDays, spacedOn, stepsLabel, useStudy, waitingReviews } from "@/lib/film/study";
 import { HOST } from "@/lib/film/host";
@@ -53,7 +53,7 @@ function FirstHome({ paused }: { paused: boolean }) {
       <h1 className="htitle">
         PDF 한 권이
         <br />
-        이런 <em>60초 영상</em>이 돼요
+        이런 <em>1분 내외 영상</em>이 돼요
       </h1>
       <div className="home-cta">
         <p className="fine center">PDF · 워드 · 사진(PNG, JPG) 모두 올릴 수 있어요</p>
@@ -84,7 +84,9 @@ export function resumeInfo() {
   const subject = s.kicker.replace(/^내 자료 · /, "").split(" · ")[0];
   const href = `#w-${p.sid}-${p.k}`;
   const action = n > 1 ? `${p.k}편부터 이어보기` : "이어보기";
-  return { sid: s.id, k: p.k, n, done, name, subject, href, action };
+  // "2/6편 보는 중" (세트가 여럿이면 "2/6편 · 2세트")
+  const ep = s.kind === "ex" ? "" : epLabel(s.id, p.k);
+  return { sid: s.id, k: p.k, n, done, name, subject, href, action, ep };
 }
 
 /**
@@ -136,7 +138,7 @@ function BackHome() {
                 <i style={{ width: Math.round((Math.max(r.done, r.k - 1) / r.n) * 100) + "%" }} />
               </span>
             ) : null}
-            <span className="m">{r.n > 1 ? `${r.n}편 중 ${r.k}편 보는 중` : "보던 곳부터"}</span>
+            <span className="m">{r.n > 1 && r.ep ? `${r.ep} 보는 중` : "보던 곳부터"}</span>
           </span>
           <span className="chev" aria-hidden="true">
             <Icon name="chev" />

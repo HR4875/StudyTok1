@@ -224,7 +224,7 @@ export default function Home({
         >
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-bold">모션 쇼츠 새 화면 미리 보기</span>
-            <span className="mt-0.5 block text-[13px] font-medium text-[var(--muted)]">어려운 단원을 60초 그림 여러 편으로 나눠 설명해요</span>
+            <span className="mt-0.5 block text-[13px] font-medium text-[var(--muted)]">어려운 단원을 1분 내외 그림 여러 편으로 나눠 설명해요</span>
           </span>
           <span aria-hidden="true" className="text-[18px] font-bold">
             →

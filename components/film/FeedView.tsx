@@ -8,7 +8,7 @@ import { H, W, type Script } from "@/lib/film";
 import { filmV2 } from "@/lib/film/flags";
 import { initGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
-import { getPrefs, getSeries, listSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
+import { epLabel, getPrefs, getSeries, listSeries, nextSetOf, setNotice, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
 import { dueReviews, finishProgress, introSeen, progressOf, recordReview, reviewSteps, saveProgress, seeIntro, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import { continueRange } from "./makeDraft";
 import { answerMoreKey, isMoreKey, moreKey, moreQ, moreSet, moreWrongKs, useMore } from "@/lib/film/more";
@@ -30,6 +30,7 @@ import { sourceInfoOf } from "@/lib/film/store";
 import { tossOn } from "@/components/toss/ui";
 import TossQuiz from "@/components/toss/TossQuiz";
 import TossFinish from "@/components/toss/TossFinish";
+import { NextSetButton } from "./NextSet";
 
 /** 퀴즈 장의 꼬리표: review는 간격 복습으로 다시 나온 것, wrong은 틀린 문제 다시 풀기 */
 export type Tag = "" | "review" | "wrong" | "more";
@@ -459,6 +460,7 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
       <DoneMark />
       <h2>{more ? `${have}편까지 다 봤어요` : "다 봤어요"}</h2>
       <p className="sub">{label + (sid !== "ex" && total > 1 ? ` · ${total}편 중 ${have}편` : "")}</p>
+      {!more && setNotice(sid) ? <p className="setline">{setNotice(sid)}</p> : null}
       {answered.length ? (
         <div className="fres">
           <div>
@@ -484,6 +486,8 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
           <a className="btn primary" href={"#s-" + sid}>
             {`${have + 1}편 만들기`}
           </a>
+        ) : nextSetOf(sid) ? (
+          <NextSetButton sid={sid} />
         ) : next && next.made ? (
           <a className="btn primary" href={"#s-" + next.made}>
             {`다음 범위 보기 · ${next.from}쪽~ →`}
@@ -700,7 +704,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const quizN = items.filter((it) => it.kind === "quiz").length;
   const quizAt = items.slice(0, index + 1).filter((it) => it.kind === "quiz").length;
   // 제목 아래 작은 줄: 몇 편째(또는 몇 문제째)와 쪽
-  const count = cur?.kind === "end" ? "" : drill ? `${Math.min(quizAt, quizN)} / ${quizN}` : total && s?.kind !== "ex" ? `${curK} / ${total}편` : "";
+  const count = cur?.kind === "end" ? "" : drill ? `${Math.min(quizAt, quizN)} / ${quizN}` : total && s?.kind !== "ex" ? epLabel(sid, curK) : "";
   const pg = cur?.kind === "short" ? pagesOf(sid, cur.k) : "";
   const sline = [count, pg].filter(Boolean).join(" · ");
 

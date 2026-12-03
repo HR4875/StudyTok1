@@ -57,7 +57,7 @@ export default function BrowseView({ paused }: { paused: boolean }) {
             <span className="tab">NEW : 원본 PDF 풀이</span>
             <div>
               <h3>EOQ: 한 번에 몇 개씩 주문할까?</h3>
-              <div className="meta">공급사슬관리 9강 p.17~19 · 60초 · 퀴즈 1개</div>
+              <div className="meta">공급사슬관리 9강 p.17~19 · 1분 내외 · 퀴즈 1개</div>
             </div>
             <div className="poster">
               <img src="/pdfm/eoq9-poster.jpg" alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />

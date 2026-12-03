@@ -2,10 +2,11 @@
 // design-final §8.5 Finish: check (draws in) → confetti → score with RollingNumber → chips → the 1·3·7 review timeline.
 // Shown in place of FeedView's EndCard for a plain series run in the grey-ramp UI. The data are the same as EndCard's.
 import { useEffect, useRef, useState } from "react";
-import { coverOf, loadShort, nextRangeOf, seenOf, useFilmStore } from "@/lib/film/store";
+import { coverOf, loadShort, nextRangeOf, nextSetOf, seenOf, setNotice, useFilmStore } from "@/lib/film/store";
 import { dueReviews, now, reviewSteps, spacedOn, useStudy } from "@/lib/film/study";
 import { COPY } from "@/lib/film/copy";
 import { continueRange } from "@/components/film/makeDraft";
+import { NextSetButton } from "@/components/film/NextSet";
 import { nextSeriesAfter, wrongKs } from "@/components/film/FeedView";
 import { confetti, haptic, reducedMotion } from "./motion";
 import RollingNumber from "./RollingNumber";
@@ -103,8 +104,11 @@ export default function TossFinish({ sid, label, ks, active, onTop }: { sid: str
           </div>
         ) : null}
       </div>
+      {setNotice(sid) ? <p className="t6 tsub tcenter tsetline">{setNotice(sid)}</p> : null}
       <div className="tdock">
-        {next && next.made ? (
+        {nextSetOf(sid) ? (
+          <NextSetButton sid={sid} />
+        ) : next && next.made ? (
           <a className="btn primary" href={"#s-" + next.made}>
             {COPY.finRangeGo(next.from)}
           </a>

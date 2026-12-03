@@ -18,7 +18,9 @@ import RollingNumber from "./RollingNumber";
 import Toast from "./Toast";
 import PdfmWaiting from "@/components/pdfm/PdfmWaiting";
 import { makeFromPdf } from "@/lib/pdfm/make";
-import { pdfmShortsFor } from "@/lib/film/pdfm";
+import { SET_PAGES, pagesLabel, setsFor, shortsFor } from "@/lib/film/sets";
+import { SetNotice } from "@/components/film/NextSet";
+import RangeSheet from "./RangeSheet";
 import { setDebug, useJob } from "@/lib/pdfm/store";
 
 // 원본 PDF 모션그래픽(1202_C 방식)은 PDF 원본 바이트가 필요하다. 고른 PDF를 여기 들고 있는다 (탭을 닫으면 사라진다).
@@ -158,6 +160,7 @@ function Waiting({ run, plan, file }: { run: V2Run | null; plan: { message: stri
           <GameShell />
         </section>
       ) : null}
+      {finished && sid ? <SetNotice sid={sid} /> : null}
       <div className="tdock">
         {/* 알림은 아래 버튼 바로 위에 (디자인팀장 12/2 피드백 3: 제목이나 단계 목록을 가리지 않게) */}
         {toast ? (
@@ -198,6 +201,7 @@ export default function TossMake() {
   }, []);
   const [over, setOver] = useState(false);
   const [topicOpen, setTopicOpen] = useState(() => !!d.topic.trim() && !d.pages);
+  const [rangeOpen, setRangeOpen] = useState(false);
 
   const run = gen.v2;
   if (job) return <PdfmWaiting onRetry={startPdfm} />;
@@ -213,6 +217,15 @@ export default function TossMake() {
   const shorts = Math.max(1, Math.round(pages / 3));
   const krw = pages * USD_PER_PAGE * KRW_PER_USD;
   const isPdf = !!(d.pages && lastPdf && d.file === lastPdf.name);
+  // 분량 많은 PDF (12/3): 읽을 쪽이 한 세트(48쪽)를 넘으면 만들기 전에 범위를 묻는다
+  const all = d.pages ? d.pages.length : 0;
+  const big = !!(d.kinds && d.doc && d.pages) && all > SET_PAGES;
+  const want = pagesIn(d.range);
+  const rangeText = want.size ? pagesLabel(Math.min(...want), Math.max(...want)) : "";
+  const go = () => {
+    if (!topicOpen && d.topic && d.pages) setDraft({ topic: "" });
+    void submit(v2);
+  };
   const err = d.err || (gen.error && gen.error.kind === "plan" ? gen.error.message : "") || (gen.avail === "none" ? "지금은 새로 만들 수 없어요. 이미 있는 시리즈는 그대로 볼 수 있어요." : "") || (gen.avail === "down" ? "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." : "");
 
   const onDrop = (e: DragEvent<HTMLLabelElement>) => {
@@ -275,10 +288,16 @@ export default function TossMake() {
             <b>
               <RollingNumber value={pages} suffix="쪽" />
             </b>
-            {isPdf ? (
+            {isPdf && pages > SET_PAGES ? (
+              <>
+                {" 자료예요 · 숏폼 6편씩 "}
+                <b>{`${setsFor(pages)}세트`}</b>
+                {"로 나눠 1세트를 먼저 만들어요"}
+              </>
+            ) : isPdf ? (
               <>
                 {" 자료예요 · 공식이 몰린 쪽으로 숏폼 "}
-                <b>{`약 ${pdfmShortsFor(pages)}편`}</b>
+                <b>{`약 ${shortsFor(pages)}편`}</b>
                 {"을 만들어요"}
               </>
             ) : (
@@ -289,6 +308,14 @@ export default function TossMake() {
               </>
             )}
           </p>
+          {d.range && big ? (
+            <p className="tpicked">
+              {`고른 범위: ${rangeText}`}
+              <button type="button" onClick={() => setRangeOpen(true)}>
+                바꾸기
+              </button>
+            </p>
+          ) : null}
           <DebugCost text={COPY.makeCost(pages, krw)} />
         </div>
       ) : null}
@@ -338,15 +365,28 @@ export default function TossMake() {
             disabled={!has || !ok || d.reading || making}
             onClick={() => {
               if (!ok || blocking(gen) || d.reading) return;
-              // PDF: 공식이 몰린 쪽 묶음마다 한 편씩, 최대 6편 시리즈 (1202_C). 시리즈·오답노트·1·3·7 복습과 이어진다
-              if (!topicOpen && d.topic && d.pages) setDraft({ topic: "" });
-              void submit(v2);
+              // PDF: 8쪽 묶음마다 한 편, 6편이 한 세트 (12/3). 분량이 많으면 범위부터 묻는다
+              if (big && !d.range) return setRangeOpen(true);
+              go();
             }}
           >
             {COPY.makeCta}
           </button>
         )}
       </div>
+      {rangeOpen && d.pages ? (
+        <RangeSheet
+          first={d.pages[0].n}
+          last={d.pages[d.pages.length - 1].n}
+          chapters={d.chapters || []}
+          onClose={() => setRangeOpen(false)}
+          onPick={(range) => {
+            setRangeOpen(false);
+            setDraft({ range, err: "" });
+            go();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

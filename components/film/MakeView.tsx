@@ -14,6 +14,7 @@ import { Icon } from "./icons";
 import { FILE_ACCEPT, getDraft, resetDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
 import { GameShell } from "./games/GameShell";
+import { SET_PAGES } from "@/lib/film/sets";
 
 type Way = "" | "pdf" | "topic" | "paste";
 const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
@@ -524,7 +525,7 @@ export default function MakeView() {
         ) : null}
         {how === "pdf" && d.pages && d.pages.length > 1 ? (
           <div className="pick">
-            <h2>어디까지 만들까요?</h2>
+            <h2>{d.pages.length > SET_PAGES ? "분량이 많아요. 어느 부분부터 만들까요?" : "어디까지 만들까요?"}</h2>
             <p className="sub">{`전체 ${last}쪽` + (amount ? ` · 고른 ${amount.pages}쪽 약 ${amount.chars.toLocaleString("ko-KR")}자` : "")}</p>
             {chips.length ? (
               <div className="chips" role="group" aria-label="읽을 쪽 빨리 고르기">

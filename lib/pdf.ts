@@ -252,3 +252,66 @@ export async function renderPageBlob(doc: PdfDoc, n: number, maxSide = 1024, qua
     canvas.width = canvas.height = 0;
   }
 }
+
+/** 단원 하나: 이름과 쪽 범위 */
+export interface Chapter {
+  title: string;
+  from: number;
+  to: number;
+}
+/** 단원 머리글로 보는 글: "제3장", "Chapter 2", "Part 1", "3장", "단원 4", "Unit 5", "Lecture 6", "9강" */
+const HEAD_RE = /^(제\s*\d+\s*[장편부강절]|chapter\s*\d+|part\s*\d+|unit\s*\d+|lecture\s*\d+|\d+\s*[장강](?=\s|$|[.:·])|단원\s*\d+|\d+\s*단원)/i;
+
+/** 목차(책갈피) → 단원들. 맨 위 단계만 쓰고, 쪽 순서대로 */
+async function outlineOf(doc: PdfDoc): Promise<{ title: string; from: number }[]> {
+  const ol = await doc.getOutline().catch(() => null);
+  if (!ol || !ol.length) return [];
+  const out: { title: string; from: number }[] = [];
+  for (const it of ol.slice(0, 80)) {
+    try {
+      let dest: unknown = it.dest;
+      if (typeof dest === "string") dest = await doc.getDestination(dest);
+      if (!Array.isArray(dest) || !dest[0]) continue;
+      const ref = dest[0] as { num: number; gen: number } | number;
+      const n = typeof ref === "number" ? ref + 1 : (await doc.getPageIndex(ref)) + 1;
+      const title = String(it.title || "").replace(/\s+/g, " ").trim();
+      if (title && n >= 1 && n <= doc.numPages) out.push({ title, from: n });
+    } catch {
+      /* 못 읽는 책갈피는 건너뛴다 */
+    }
+  }
+  return out;
+}
+
+/** 쪽 위쪽 큰 글에서 단원 머리글 찾기 (목차가 없는 PDF) */
+function headingsOf(infos: PageInfo[]): { title: string; from: number }[] {
+  const out: { title: string; from: number }[] = [];
+  for (const p of infos) {
+    const hs = p.texts.map((t) => t.b[3] - t.b[1]).sort((a, b) => a - b);
+    const mid = hs.length ? hs[Math.floor(hs.length / 2)] : 0;
+    const top = p.texts.filter((t) => t.b[1] < 0.25 && t.s.trim().length >= 2 && t.b[3] - t.b[1] >= mid * 1.15);
+    const hit = top.find((t) => HEAD_RE.test(t.s.trim()));
+    if (!hit) continue;
+    // 같은 줄의 이어지는 글을 붙여 이름으로 ("제3장" + "재고관리")
+    const line = p.texts.filter((t) => Math.abs(t.b[1] - hit.b[1]) < 0.01 && t.b[0] >= hit.b[0]).sort((a, b) => a.b[0] - b.b[0]);
+    const title = line.map((t) => t.s).join(" ").replace(/\s+/g, " ").trim().slice(0, 40);
+    const key = (hit.s.match(/\d+/) || [""])[0];
+    // 같은 단원 머리글이 쪽마다 반복되면(머리말) 첫 쪽만
+    if (out.some((x) => (x.title.match(/\d+/) || [""])[0] === key && HEAD_RE.test(x.title))) continue;
+    out.push({ title, from: p.n });
+  }
+  return out;
+}
+
+/** 단원들: 목차가 있으면 목차, 없으면 머리글. 두 개보다 적으면 빈 배열 (고를 게 없다) */
+export async function chaptersOf(doc: PdfDoc, infos: PageInfo[]): Promise<Chapter[]> {
+  let heads = await outlineOf(doc);
+  if (heads.length < 2) heads = headingsOf(infos);
+  heads = heads.sort((a, b) => a.from - b.from).filter((x, i, a) => i === 0 || x.from > a[i - 1].from);
+  if (heads.length < 2) return [];
+  const last = doc.numPages;
+  const out = heads.map((x, i) => ({ title: x.title.slice(0, 40), from: x.from, to: i + 1 < heads.length ? heads[i + 1].from - 1 : last }));
+  // 첫 단원 앞에 쪽이 많으면 (머리말·목차) 앞부분으로 따로
+  if (out[0].from > 3) out.unshift({ title: "앞부분", from: 1, to: out[0].from - 1 });
+  return out.slice(0, 40);
+}
