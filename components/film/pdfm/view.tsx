@@ -37,7 +37,8 @@ export function PdfmPoster({ sid, k }: { sid: string; k: number }) {
   return <div className="pm-poster">{url ? <img src={url} alt="" draggable={false} onError={() => setUrl("none")} /> : null}</div>;
 }
 
-/** 퀴즈를 풀 때 위쪽에 띄우는 공식 (대본의 quiz.hint 자리를 쪽 그림에서 잘라 온다) */
+/** 퀴즈를 풀 때 위쪽에 띄우는 공식 (대본의 quiz.hint 자리를 쪽 그림에서 잘라 온다).
+ *  처음에는 "힌트 보기" 단추만 보이고, 눌러야 공식이 열린다 (12/3 사용자: 힌트가 바로 보이면 답을 알려 주는 셈) */
 export function PdfmHint({ sid, k }: { sid: string; k: number }) {
   const sh = pdfmShortOf(sid, k);
   const doc = pdfmOf(sid)?.doc || "";
@@ -45,6 +46,8 @@ export function PdfmHint({ sid, k }: { sid: string; k: number }) {
   const hint = quiz && typeof quiz.hint === "object" && quiz.hint ? (quiz.hint as { p?: unknown; ids?: unknown }) : null;
   const p = hint ? Number(hint.p) : 0;
   const [crop, setCrop] = useState<{ url: string; bw: number; bh: number; bx: number; by: number; pw: number; ph: number } | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [sid, k]);
   useEffect(() => {
     let live = true;
     if (!doc || !p || !hint) return;
@@ -71,13 +74,21 @@ export function PdfmHint({ sid, k }: { sid: string; k: number }) {
   const s = Math.min(320 / crop.bw, 120 / crop.bh);
   return (
     <div className="pm-qhint">
-      <span className="tag">힌트!</span>
+      {open ? (
+        <span className="tag">힌트</span>
+      ) : (
+        <button type="button" className="tag" onClick={() => setOpen(true)}>
+          힌트 보기
+        </button>
+      )}
+      {open ? (
       <div
         className="crop"
         role="img"
         aria-label={`힌트 공식, 원문 p.${p}`}
         style={{ width: crop.bw * s, height: crop.bh * s, backgroundImage: `url("${crop.url}")`, backgroundSize: `${crop.pw * s}px ${crop.ph * s}px`, backgroundPosition: `${-crop.bx * s}px ${-crop.by * s}px` }}
       />
+      ) : null}
     </div>
   );
 }

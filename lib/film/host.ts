@@ -34,6 +34,8 @@ export interface HostCopy {
   heroVideo: string;
   /** 디자인 A–F 예시 영상이 있는 곳 (a.mp4 … f.mp4) */
   designVideos: string;
+  /** 홈 첫 화면 4:3 모션그래픽 (원본 PDF 모션그래픽 엔진, 가로 무대로 뽑은 영상) */
+  heroDir: string;
 }
 
 export const HOST: HostCopy = {
@@ -51,4 +53,5 @@ export const HOST: HostCopy = {
   asks: false,
   heroVideo: "/film/positioning-map.mp4",
   designVideos: "/film/designs/",
+  heroDir: "/film/hero/",
 };
