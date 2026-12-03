@@ -5,6 +5,9 @@ import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type Reac
 import { createStage } from "./pdfm/stage";
 import { loadPdfmPages } from "./pdfm/player";
 import { pdfmShortOf } from "./pdfm/view";
+import { episodePages, isV2Short } from "@/lib/film/pdfm2";
+import { dryBuild } from "@/lib/pdfm/make";
+import type { PdfmScript as Script2 } from "@/lib/pdfm/types";
 import { recommendDesign } from "@/lib/film/design";
 import { SKINS, SKIN_LIST } from "@/lib/film/skins";
 import { blocking, dismissV2, exportRun, initGen, makePlan, makeSeriesPdfm, makeSeriesV2, resumeV2, retryGen, stopGen, stopV2, useGen, USD_PER_PAGE, type V2Run } from "@/lib/film/gen";
@@ -161,7 +164,15 @@ function ReadyToast({ sid }: { sid: string }) {
 /** 편마다 조립해 본 결과 (sid:k:대본 길이) */
 const checked = new Map<string, Filtered[] | null>();
 /** 한 편을 화면 밖에서 조립해 보고, 원문에서 확인이 안 돼 빠진 장면(길이 컷 제외)을 센다. 쪽 그림을 못 구하면 null */
-async function checkEpisode(doc: string, win: number[], script: { scenes?: unknown[] }): Promise<Filtered[] | null> {
+async function checkEpisode(doc: string, win: number[], script: { scenes?: unknown[] }, v2 = false): Promise<Filtered[] | null> {
+  // 새 엔진 편: 만들 때와 같은 조립 검사(dryBuild)의 fails (i = 대본 장면 번호, 길이 컷은 없다)
+  if (v2) {
+    const pp = await episodePages(doc, win, false);
+    if (!pp) return null;
+    const r = dryBuild(pp, script as Script2);
+    const sc = script.scenes || [];
+    return r.fails.map((f) => filteredOf(f.i != null && f.i >= 0 ? sc[f.i] : null, win));
+  }
   const pages = await loadPdfmPages(doc, win);
   if (!Object.keys(pages).length) return null;
   // 재는 값이 0이 되지 않게 화면 밖에 잠깐 붙인다
@@ -195,7 +206,7 @@ export function FilterLine({ sid, className, style }: { sid: string; className?:
       for (const x of eps) {
         const key = keyOf(x.k, x.sh!.script.scenes?.length || 0);
         if (checked.has(key) || !doc) continue;
-        checked.set(key, await checkEpisode(doc, x.sh!.pages, x.sh!.script).catch(() => null));
+        checked.set(key, await checkEpisode(doc, x.sh!.pages, x.sh!.script, isV2Short(x.sh)).catch(() => null));
         if (live) bump((n) => n + 1);
       }
     })();

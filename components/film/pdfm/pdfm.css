@@ -49,3 +49,8 @@
 /* 쪽 그림을 못 구했을 때 (아이폰에서 저장한 그림이 안 읽히는 경우 등): 빈 칸이나 깨진 그림 대신 회색 바탕 + 재생 아이콘 */
 .pm-poster.none { display: grid; place-items: center; background: #E5E8EB; color: #6B7684; }
 .pm-poster.none svg { width: 32%; max-width: 40px; height: auto; }
+/* 새 엔진 편 (player2.ts, pdfm.v = 2): 한 편 숏폼의 .pdfm 무대를 피드 칸 안에 (전체 화면 틀만 풀어 준다) */
+.pdfm.pm2 { position: absolute; inset: 0; z-index: auto; display: block; overflow: hidden; background: #fff; color: #191F28; border-radius: inherit; touch-action: auto; }
+.pdfm.pm2 .stage { cursor: default; }
+.pdfm.pm2 .pm2-reveal { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6; height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: #191F28; color: #fff; font: 700 14px/1 var(--F); box-shadow: 0 6px 18px rgba(0, 23, 51, .18); cursor: pointer; }
+.pdfm.pm2 .pm2-reveal[hidden] { display: none; }

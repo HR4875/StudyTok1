@@ -4,6 +4,7 @@
 // 지금 화면에 있는 편 하나만 재생 엔진을 띄우고, 나머지는 멈춘 그림으로 둔다.
 import MockBan from "./MockBan";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { H, W, type Script } from "@/lib/film";
 import { filmV2 } from "@/lib/film/flags";
 import { initGen, useGen } from "@/lib/film/gen";
@@ -22,6 +23,9 @@ import ExplainSheet, { StageRail, beatRefs, explainAuto, refAt, shortRef, source
 import { Ahead, Settings } from "./Player";
 import { EMPTY_VIEW, createPlayer, spanOf, type PlayerApi, type PlayerView } from "./PlayerEngine";
 import { createPdfmPlayer } from "./pdfm/player";
+import { createPdfm2Player, type Built2 } from "./pdfm/player2";
+import { isV2Short } from "@/lib/film/pdfm2";
+import { Original } from "@/components/pdfm/PdfmView";
 import { pdfmShortOf } from "./pdfm/view";
 import ReportSheet, { isReported, MoreMenu } from "./ReportSheet";
 import SourceSheet from "./SourceSheet";
@@ -185,6 +189,9 @@ function beatPages(scenes: unknown[], log: string[], beats: unknown[]): number[]
 /** 지금 화면에 있는 편: 재생 엔진을 띄워 바로 틀고, 끝나면 onEnded */
 function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { sid: string; k: number; script: Script; swipe: boolean; apiRef: { current: PlayerApi | null }; onView: (v: PlayerView) => void; onEnded: () => void; study?: StudyHooks | null }) {
   const [view, setView] = useState<PlayerView>(EMPTY_VIEW);
+  // 새 엔진 편(pdfm.v = 2): 끝나면 원본 쪽 + 체크리스트(한 편 숏폼과 같은 화면)를 띄우고, 닫으면 다음 장으로
+  const built = useRef<Built2 | null>(null);
+  const [orig, setOrig] = useState<Built2 | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -201,7 +208,10 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
     started.current = false;
     let was = false;
     const pdfm = pdfmShortOf(sid, k);
-    const make = (args: Parameters<typeof createPlayer>[0]): PlayerApi => (pdfm ? createPdfmPlayer({ ...args, pdfm }) : createPlayer(args));
+    built.current = null;
+    setOrig(null);
+    const make = (args: Parameters<typeof createPlayer>[0]): PlayerApi =>
+      pdfm && isV2Short(pdfm) ? createPdfm2Player({ ...args, pdfm, onBuilt: (b) => (built.current = b) }) : pdfm ? createPdfmPlayer({ ...args, pdfm }) : createPlayer(args);
     const p = make({
       sid,
       k,
@@ -215,7 +225,10 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
           started.current = true;
           p.play();
         }
-        if (v.ended && !was) endedRef.current();
+        if (v.ended && !was) {
+          if (built.current) setOrig(built.current);
+          else endedRef.current();
+        }
         was = v.ended;
       },
       onClose: () => {
@@ -249,7 +262,7 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
   // 원본 PDF 모션그래픽 편: 지금 장면의 원문 쪽 (재생 중에만, 화면을 가리지 않게 재생 막대 옆에)
   const pm = pdfmShortOf(sid, k);
   const bp = useMemo(() => (pm && view.info ? beatPages(pm.script.scenes || [], view.info.warn || [], view.info.beats) : []), [pm, view.info]);
-  const src = playingNow && !ask ? srcLabel(bp[view.beat] || []) : "";
+  const src = playingNow && !ask && !view.hold ? srcLabel(bp[view.beat] || []) : "";
   return (
     <div className="fstage">
       <div className="fbox" ref={wrapRef}>
@@ -318,6 +331,22 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
         ) : null}
         <span className="ftime" ref={timeRef} />
       </div>
+      {/* 피드의 위쪽 줄보다 위에 뜨게 body에 붙인다 */}
+      {orig
+        ? createPortal(
+            <div className="pdfm" role="dialog" aria-modal="true" aria-label="원본 쪽 체크리스트">
+              <Original
+                pages={orig.pages}
+                coverage={orig.coverage}
+                onDone={() => {
+                  setOrig(null);
+                  endedRef.current();
+                }}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -639,7 +668,8 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
       out.push({ kind: "short", k: n, key: "s" + n });
       // 보기가 없는 첫 문제(숫자·서술형)는 객관식 장으로 못 띄운다: v2 시험 문제(EndSheet)가 있을 때만 장을 둔다
       // v2가 꺼져 있으면 끝 화면이 없으므로 객관식이 있을 때만
-      const mcq = (sh.script.quiz || []).some((q) => (q.choices?.length ?? 0) >= 2);
+      // 새 엔진 편(pdfm.v = 2)은 영상 안에서 퀴즈를 푼다 (복습·다시 풀기 장에는 그대로 나온다)
+      const mcq = !isV2Short(pdfmShortOf(sid, n)) && (sh.script.quiz || []).some((q) => (q.choices?.length ?? 0) >= 2);
       if (mcq || (v2 && hasStudy(sh.script))) out.push({ kind: "quiz", sid, k: n, key: "q" + n, tag: "" });
       // 오늘 복습할 문제는 처음 연 편 바로 뒤에 '복습' 꼬리표를 달고 나온다
       if (n === k) reviews.forEach((r) => out.push({ kind: "quiz", sid, k: r.k, key: "r" + r.k, tag: "review" }));

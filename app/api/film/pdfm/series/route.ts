@@ -1,4 +1,5 @@
-// 원본 PDF 모션그래픽 한 편 (1202_C): 쪽 단어 목록 → 대본 JSON (NDJSON 스트림). lib/server/film/pdfm.ts
+// 원본 PDF 모션그래픽 한 편, 예전 길 (1202_C): 쪽 단어 목록 → 대본 JSON (NDJSON 스트림). lib/server/film/pdfm.ts
+// 12/3부터 시리즈 편은 /api/film/pdfm(새 엔진)으로 쓴다. 이 길은 파일이 닫혔고 새 엔진 쪽 단어도 남지 않은 예전 시리즈의 편을 다시 만들 때만 쓴다.
 import { LIMITS } from "@/lib/models";
 import { FILM_WEIGHTS } from "@/lib/rateLimit";
 import type { FilmPdfmResult } from "@/lib/film/types";

@@ -3,11 +3,13 @@
 // 비용 ($0.05/영상): 첫 호출 출력 상한은 입력 어림(시스템 캐시가 식은 최악 = 쓰기값)으로 정한다 (planOf).
 // 자료(input)는 그래도 출력 1,800토큰 이상이 남을 때만 캐시 블록으로 보낸다: 첫 호출은 캐시 쓰기(1.25배), 패치 재요청은 캐시 읽기(0.1배).
 // 남지 않으면(큰 자료) 캐시하지 않는다: 캐시 쓰기 덤을 안 내고, 패치 재요청도 사실상 못 한다.
+// 출력 여유가 900토큰도 안 남으면(대본이 잘린다) 부르지 않고 413 TOO_BIG: 기기(lib/pdfm/make writeScript)가 개념 지도를 빼거나 쪽을 줄여 같은 식(firstPlan)으로 미리 맞춘다.
+// 자료 글자 수 상한(60,000자)도 넘으면 자르지 않고 TOO_BIG.
 import { AiError, callText } from "@/lib/server/claude";
 import { isMock, jsonError, preflight, readJson } from "@/lib/server/http";
 import { findModel } from "@/lib/models";
 import { SAMPLE, SYSTEM_PROMPT } from "@/lib/pdfm/prompt";
-import { MAX_USD, estTok } from "@/lib/pdfm/types";
+import { MAX_USD, estTok, firstPlan } from "@/lib/pdfm/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,24 +19,11 @@ const MODEL = "claude-sonnet-5-5";
 const PR = findModel(MODEL)!;
 const SYS_TOK = estTok(SYSTEM_PROMPT);
 const TAIL = "JSON만 출력. 코드 펜스 없이.";
-/** 자료를 캐시할 만큼 출력 여유가 남는 기준 (대본 900~1,300토큰 + 여유) */
-const CACHE_MIN_OUT = 1800;
 /** 이 서버 프로세스가 지시문을 마지막으로 캐시에 올린 때. 4분 안이면 시스템 캐시가 따뜻하다고 본다 (API 캐시 5분, 맞을 때마다 연장) */
 let sysAt = 0;
 /** 첫 호출 계획: 자료를 캐시할지, 출력 상한, 최악 비용 어림. 시스템 캐시가 식었으면 시스템도 쓰기값으로 친다 */
-function planOf(input: string) {
-  const mat = estTok("# 자료\n" + input);
-  const W = PR.cacheWritePerM / 1e6, I = PR.inputPerM / 1e6, O = PR.outputPerM / 1e6, R = PR.cacheReadPerM / 1e6;
-  const sysUsd = SYS_TOK * (Date.now() - sysAt < 240_000 ? R : W);
-  const inC = sysUsd + mat * W + 30 * I;
-  const inP = sysUsd + (mat + 30) * I;
-  const cap = (x: number) => Math.floor((MAX_USD - x - 0.0005) / O);
-  const cache = cap(inC) >= CACHE_MIN_OUT;
-  const inUsd = cache ? inC : inP;
-  // 상한 2500. 어림이 이미 예산을 거의 먹으면 900까지는 둔다 (그보다 적으면 대본이 잘린다: 기록에 over 표시)
-  const maxTokens = Math.max(900, Math.min(2500, cap(inUsd)));
-  return { cache, mat, sys: SYS_TOK, maxTokens, estUsd: inUsd + maxTokens * O, over: cap(inUsd) < 900 };
-}
+const planOf = (input: string) => firstPlan(estTok("# 자료\n" + input), SYS_TOK, PR, Date.now() - sysAt < 240_000);
+const MAX_IN = 60_000;
 
 export async function POST(req: Request) {
   const blocked = preflight(req, 1);
@@ -47,9 +36,12 @@ export async function POST(req: Request) {
     const body = await readJson<{ input?: unknown; maxTokens?: unknown; patch?: unknown; spent?: unknown; cache?: unknown }>(req, 200_000);
     // patch: 패치 재요청 지시(앞 대본 + 고칠 거리). spent: 첫 호출에 실제로 쓴 USD
     patch = typeof body.patch === "string" ? body.patch.slice(0, 12_000) : "";
-    input = typeof body.input === "string" ? body.input.slice(0, 60_000) : "";
+    input = typeof body.input === "string" ? body.input : "";
     if (!input.includes("## p")) throw new AiError("자료가 비어 있어요", "BAD_REQUEST", 400);
+    if (input.length > MAX_IN) throw new AiError("자료가 너무 커요", "TOO_BIG", 413);
     plan = planOf(input);
+    // 첫 호출이 $0.05 안에서 대본(900토큰 이상)을 못 받으면 부르지 않는다. 패치는 아래에서 남은 예산으로 따로 막는다
+    if (!patch && !plan.ok) throw new AiError("자료가 너무 커요", "TOO_BIG", 413);
     maxTokens = plan.maxTokens;
     if (patch) {
       // 패치는 첫 호출과 같은 캐시 꼴이어야 캐시가 맞는다: 첫 호출의 plan.cache를 그대로 받는다
@@ -88,7 +80,7 @@ export async function POST(req: Request) {
     });
     if (r.usage.cacheRead + r.usage.cacheWrite > 0) sysAt = Date.now();
     // stop_reason: 거절은 callText가 오류로 던지므로 여기서는 잘림(max_tokens)과 정상 끝만 남는다. 원문(text)은 늘 돌려줘 JSON이 깨져도 디버그 창에서 본다
-    return Response.json({ text: r.text, usage: r.usage, model: r.model, ms: Date.now() - t0, truncated: r.truncated, stop_reason: r.truncated ? "max_tokens" : "end_turn", plan: { cache: plan.cache, maxTokens, estUsd: +plan.estUsd.toFixed(5), over: plan.over } }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ text: r.text, usage: r.usage, model: r.model, ms: Date.now() - t0, truncated: r.truncated, stop_reason: r.truncated ? "max_tokens" : "end_turn", plan: { cache: plan.cache, maxTokens, estUsd: +plan.estUsd.toFixed(5), over: plan.room < 1300 } }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const err = e instanceof AiError ? e : new AiError("대본을 만들지 못했어요", "AI_ERROR", 502);
     return jsonError(err.status, err.message, err.code);

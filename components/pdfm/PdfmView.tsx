@@ -600,7 +600,7 @@ function itemsOf(pages: Pages, coverage: Record<string, Cov>, extra: Record<stri
   return out;
 }
 
-function Original({ pages, coverage, onDone }: { pages: Pages; coverage: Record<string, Cov>; onDone: () => void }) {
+export function Original({ pages, coverage, onDone }: { pages: Pages; coverage: Record<string, Cov>; onDone: () => void }) {
   const keys = useMemo(() => Object.keys(pages), [pages]);
   // 예전에 저장한 영상(개념 지도 없음): 글꼴 없이 크기·번호·캡션 규칙으로만 찾아 본다. 그래도 없으면 확대 보기만
   const [extra, setExtra] = useState<Record<string, Concept[]>>({});

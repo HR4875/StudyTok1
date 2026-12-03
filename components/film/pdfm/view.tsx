@@ -5,6 +5,7 @@ import { entryOf, pdfmOf } from "@/lib/film/store";
 import { hiresUrl, pageTextsOf } from "@/lib/film/pages";
 import { wordsOf, type PdfmShort } from "@/lib/film/pdfm";
 import { boxOf, pickWords } from "./stage";
+import { episodePages, isV2Short, wordsAt } from "@/lib/film/pdfm2";
 import { Icon } from "../icons";
 import "./pdfm.css";
 
@@ -52,6 +53,18 @@ export function PdfmHint({ sid, k }: { sid: string; k: number }) {
     let live = true;
     if (!doc || !p || !hint) return;
     void (async () => {
+      // 새 엔진 편: 쪽 단어(쪽 좌표)와 번호 범위가 예전과 다르다
+      if (isV2Short(sh)) {
+        const pp = await episodePages(doc, [p]);
+        const d = pp?.[p];
+        const ws = d ? wordsAt(d, hint.ids) : [];
+        if (!live || !d || !ws.length) return;
+        const pad = 6;
+        const x0 = Math.min(...ws.map((w) => w[0])) - pad, y0 = Math.min(...ws.map((w) => w[1])) - pad;
+        const x1 = Math.max(...ws.map((w) => w[2])) + pad, y1 = Math.max(...ws.map((w) => w[3])) + pad;
+        setCrop({ url: d.img, bw: x1 - x0, bh: y1 - y0, bx: x0, by: y0, pw: d.w, ph: d.h });
+        return;
+      }
       const img = await hiresUrl(doc, p);
       const texts = await pageTextsOf(doc);
       if (!img || !live) return;

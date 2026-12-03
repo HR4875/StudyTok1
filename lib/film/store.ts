@@ -242,7 +242,7 @@ function cleanPdfm(v: unknown): { pdfm?: PdfmShort } {
   const pages = pageList(v.pages);
   const sc = v.script as Record<string, unknown>;
   if (!pages || !pages.length || !Array.isArray(sc.scenes) || !sc.scenes.length) return {};
-  return { pdfm: { pages, script: { ...(typeof sc.title === "string" ? { title: sc.title.slice(0, 80) } : {}), scenes: (sc.scenes as unknown[]).filter(isObj).slice(0, 20) as Record<string, unknown>[] } } };
+  return { pdfm: { pages, script: { ...(typeof sc.title === "string" ? { title: sc.title.slice(0, 80) } : {}), scenes: (sc.scenes as unknown[]).filter(isObj).slice(0, 20) as Record<string, unknown>[] }, ...(v.v === 2 ? { v: 2 } : {}) } };
 }
 
 /** 대본과 공부 줄을 하나로: v2 편은 "=== STUDY" 아래를 따로 받아 두었다가 읽을 때 붙인다 (대본 쪽이 이미 STUDY를 품었으면 그대로) */

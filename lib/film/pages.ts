@@ -120,6 +120,8 @@ export function setOpenDoc(doc: string, pdf: PdfDoc): void {
   runSeq++;
 }
 export const openDocId = (): string => open?.doc ?? "";
+/** 열려 있는 PDF (원본 PDF 모션그래픽 시리즈가 쪽 단어·개념 지도를 새 엔진으로 읽을 때). 다른 파일이면 null */
+export const openPdfOf = (doc: string): PdfDoc | null => (open && open.doc === doc ? open.pdf : null);
 
 /** 쪽 분류를 남긴다 (시리즈를 다시 열었을 때 원문 보기의 글 찾기에 쓴다) */
 /** IndexedDB에서 꺼낸 그림을 쓸 수 있는 Blob으로. 아이폰 Safari는 저장해 둔 Blob이 다시 열면 읽히지 않을 때가 있어

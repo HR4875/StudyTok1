@@ -4,7 +4,8 @@ import { findModel } from "../models";
 import { createPlayer } from "./player";
 import { inputOf, pagesOf, readDoc } from "./read";
 import { getJob, saveVideo, setDebug, setJob } from "./store";
-import { MAX_USD, covOf, doneOf, listed, secMap, type CovBy, type MakeStats, type Pages, type PdfmScript, type Scene } from "./types";
+import { SYSTEM_PROMPT } from "./prompt";
+import { MAX_USD, estTok, firstPlan, covOf, doneOf, listed, secMap, type CovBy, type MakeStats, type Pages, type PdfmScript, type Scene } from "./types";
 
 const KRW_PER_USD = 1430;
 export const krw = (usd: number) => Math.round(usd * KRW_PER_USD);
@@ -255,12 +256,12 @@ type Bad = { code: string; message?: string; raw?: string; stop?: string; usage?
  *  JSON이 깨지면 원문과 stop_reason을 실어 던진다 (디버그 창) */
 type Plan = { cache: boolean; maxTokens: number; estUsd: number; over: boolean };
 type PatchReq = { note: string; maxTokens: number; spent: number; cache: boolean };
-async function askScript(input: string, pr?: PatchReq): Promise<{ script: PdfmScript; usage: Usage; model: string; mock: boolean; stop: string; plan: Plan | null }> {
+async function askScript(input: string, pr?: PatchReq, signal?: AbortSignal): Promise<{ script: PdfmScript; usage: Usage; model: string; mock: boolean; stop: string; plan: Plan | null }> {
   let res: Response;
   try {
-    res = await fetch("/api/film/pdfm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, ...(pr ? { patch: pr.note, maxTokens: pr.maxTokens, spent: pr.spent, cache: pr.cache } : {}) }) });
+    res = await fetch("/api/film/pdfm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, ...(pr ? { patch: pr.note, maxTokens: pr.maxTokens, spent: pr.spent, cache: pr.cache } : {}) }), signal });
   } catch {
-    throw { code: "net" };
+    throw { code: signal?.aborted ? "CANCELLED" : "net" };
   }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw { code: j.code || "http_" + res.status, message: j.message };
@@ -305,6 +306,99 @@ const ERR: Record<string, string> = {
   net: "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.",
 };
 
+/** 쪽 자료 → 대본 한 편 (첫 호출 + 필요하면 패치 한 번, 합계 $0.05 안). 한 편 숏폼(makeFromPdf)과 시리즈 편(lib/film/gen.ts)이 같이 쓴다.
+ *  alive()가 false가 되면 null. 실패는 Bad({code,…})로 던진다 */
+/** 첫 호출이 $0.05 안에 드는 자료 (서버 route와 같은 식, 지시문 캐시가 식은 최악으로 본다).
+ *  넘치면 개념 지도를 빼고, 그래도 넘치면 뒤 쪽부터 하나씩 뺀다. 한 쪽으로도 넘치면 null (TOO_BIG) */
+const SYS_TOK = estTok(SYSTEM_PROMPT);
+export function fitInput(pages: Pages, picked: number[]): { input: string; picked: number[]; note: string } | null {
+  const pr = findModel("claude-sonnet-5-5");
+  const ok = (x: string) => !pr || (x.length <= 60_000 && firstPlan(estTok("# 자료\n" + x), SYS_TOK, pr, false).ok);
+  for (let n = picked.length; n >= 1; n--) {
+    const pp = picked.slice(0, n);
+    for (const cm of [true, false]) {
+      const input = inputOf(pages, pp, cm);
+      if (ok(input)) return { input, picked: pp, note: n < picked.length || !cm ? `자료가 예산보다 커서 ${!cm ? "개념 지도를 빼고 " : ""}${n < picked.length ? `p${picked.slice(n).join(",")}를 뺐어요` : "보냈어요"}` : "" };
+    }
+  }
+  return null;
+}
+export type Written = { picked: number[]; script: PdfmScript; r: Dry; rawDbg: string; mock: boolean; usd: number; model: string; stats: Omit<MakeStats, "file" | "pages" | "pickNote" | "firstScreenS"> };
+export async function writeScript(pages: Pages, picked: number[], o: { alive: () => boolean; stage?: (s: "write" | "build") => void; signal?: AbortSignal }): Promise<Written | null> {
+  const alive = o.alive;
+  const fit = fitInput(pages, picked);
+  if (!fit) throw { code: "TOO_BIG" } as Bad;
+  const input = fit.input;
+  if (fit.picked.length < picked.length) {
+    // 뺀 쪽은 영상에서도 뺀다 (체크리스트가 안 보낸 쪽의 ★를 못 다룸으로 세지 않게)
+    pages = Object.fromEntries(fit.picked.map((n) => [n, pages[n]]));
+    picked = fit.picked;
+  }
+  const t1 = performance.now();
+  const call = await askScript(input, undefined, o.signal);
+  if (!alive()) return null;
+  let tScript = (performance.now() - t1) / 1000;
+  o.stage?.("build");
+  let script = call.script;
+  let r = dryBuild(pages, script);
+  const u = { ...call.usage };
+  let retryNote = "";
+  let rawDbg = "";
+  let retry: MakeStats["retry"] = null;
+  // 문제(장면 빠짐 · ★ 못 다룸 · 정확도 경고)가 있으면 패치로 딱 한 번 다시 받는다: 자료는 캐시 읽기, 고칠 장면만 받아(출력 ≤700) 원래 대본에 끼워 다시 조립.
+  // 비용: 첫 호출의 실제 사용량 + 캐시 읽기 단가로 어림해 합계 $0.05 아래일 때만 (patchBudget). 다룬 ★·살아남은 장면이 나은 쪽을 쓴다
+  const hot = hotOf(pages, script.title || "");
+  const probs = problemsOf(r, hot);
+  const note = probs.length ? patchNote(script, r, probs) : "";
+  const matCached = !!call.plan?.cache;
+  const bud = probs.length && !call.mock ? patchBudget(call.model, call.usage, note.length, matCached) : { outMax: 0, est: 0, hit: false };
+  if (probs.length && !call.mock && bud.outMax) {
+    const t2 = performance.now();
+    try {
+      o.stage?.("write");
+      const c2 = await askScript(input, { note, maxTokens: bud.outMax, spent: call.usage.usd || 0, cache: matCached }, o.signal);
+      if (!alive()) return null;
+      tScript += (performance.now() - t2) / 1000;
+      for (const k of ["input", "output", "cacheRead", "cacheWrite", "usd"] as const) u[k] = (u[k] || 0) + (c2.usage[k] || 0);
+      retry = { estUsd: bud.est, usd: c2.usage.usd || 0, outMax: bud.outMax };
+      o.stage?.("build");
+      const mg = mergePatch(script, c2.script as unknown as Patch);
+      const r2 = mg.n ? dryBuild(pages, mg.script) : null;
+      const better = !!r2 && r2.T >= 8 && scoreOf(r2) > scoreOf(r);
+      const desc = (x: Dry) => `장면 ${x.built}개(${x.fails.length}개 빠짐)·★ ${x.star.all - x.star.items.length}/${x.star.all}·경고 ${x.warn.length}`;
+      retryNote = `패치 재요청 1번 (${probs.join(" · ")}): 처음 ${desc(r)} → 패치 ${mg.n}곳 ${r2 ? desc(r2) : "(바꿀 장면 없음)"} (${better ? "패치 대본" : "처음 대본"} 사용) · 어림 $${bud.est.toFixed(4)} · 실제 $${retry.usd.toFixed(4)} (캐시 읽기 ${c2.usage.cacheRead}) · 합계 $${u.usd.toFixed(4)}`;
+      if (better && r2) {
+        script = mg.script;
+        r = { ...r2, ms: r.ms + r2.ms };
+      } else if (r2) r = { ...r, ms: r.ms + r2.ms };
+    } catch (e) {
+      if (!alive()) return null;
+      // 다시 받기가 실패해도 처음 대본으로 이어 간다
+      const eu = (e as Bad)?.usage;
+      if (eu) for (const k of ["input", "output", "cacheRead", "cacheWrite", "usd"] as const) u[k] = (u[k] || 0) + (eu[k] || 0);
+      retryNote = `패치 재요청 실패 (${(e as Bad)?.code || "?"}) · 처음 대본 사용${eu ? ` · 패치 $${(eu.usd || 0).toFixed(4)} · 합계 $${u.usd.toFixed(4)}` : ""}`;
+      rawDbg = rawNote((e || {}) as Bad);
+    }
+  } else if (probs.length)
+    retryNote = call.mock ? "재요청 안 함 (가짜 AI)" : `재요청 안 함 (${probs.join(" · ")}): 첫 대본 $${call.usage.usd.toFixed(4)} + 패치 어림 $${bud.est.toFixed(4)} → $${MAX_USD} 넘음${matCached ? (bud.hit ? "" : " (자료 캐시가 안 잡혀 쓰기값으로 셈)") : " (자료가 커서 캐시하지 않음)"}`;
+  const starNote = r.star.all ? `★ 필수 ${r.star.all - r.star.miss.length}/${r.star.all} 다룸${r.star.miss.length ? " · 못 다룸: " + r.star.miss.join(", ") : ""}` : "";
+  const stats: Written["stats"] = {
+    scriptS: tScript,
+    buildMs: r.ms,
+    inTok: (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0),
+    outTok: u.output || 0,
+    cacheRead: u.cacheRead || 0,
+    cacheWrite: u.cacheWrite || 0,
+    retry,
+    usd: u.usd || 0,
+    model: call.model || "?",
+    videoS: r.T,
+    log: [...(fit.note ? [fit.note] : []), ...(call.plan ? [`첫 호출: 자료 캐시 ${call.plan.cache ? "함" : "안 함(커서)"} · 출력 상한 ${call.plan.maxTokens} · 최악 어림 $${Number(call.plan.estUsd).toFixed(4)}${call.plan.over ? " (입력만으로 예산에 가까움)" : ""} · 실제 $${call.usage.usd.toFixed(4)}`] : []), ...(retryNote ? [retryNote] : []), ...(starNote ? [starNote] : []), ...r.log],
+    mock: call.mock,
+  };
+  return { picked, script, r, rawDbg, mock: call.mock, usd: u.usd || 0, model: call.model || "?", stats };
+}
+
 export async function makeFromPdf(buf: ArrayBuffer, name: string, fixed?: number[]): Promise<string | null> {
   const my = ++seq;
   const alive = () => my === seq;
@@ -320,73 +414,12 @@ export async function makeFromPdf(buf: ArrayBuffer, name: string, fixed?: number
     if (!alive()) return null;
     const tFirst = (performance.now() - T0) / 1000;
     setJob({ ...getJob()!, stage: "write", tWrite: Date.now() });
-    const input = inputOf(pages, o.picked);
-    const t1 = performance.now();
-    const call = await askScript(input);
-    if (!alive()) return null;
-    let tScript = (performance.now() - t1) / 1000;
-    setJob({ ...getJob()!, stage: "build" });
-    let script = call.script;
-    let r = dryBuild(pages, script);
-    const u = { ...call.usage };
-    let retryNote = "";
-    let rawDbg = "";
-    let retry: MakeStats["retry"] = null;
-    // 문제(장면 빠짐 · ★ 못 다룸 · 정확도 경고)가 있으면 패치로 딱 한 번 다시 받는다: 자료는 캐시 읽기, 고칠 장면만 받아(출력 ≤700) 원래 대본에 끼워 다시 조립.
-    // 비용: 첫 호출의 실제 사용량 + 캐시 읽기 단가로 어림해 합계 $0.05 아래일 때만 (patchBudget). 다룬 ★·살아남은 장면이 나은 쪽을 쓴다
-    const hot = hotOf(pages, script.title || "");
-    const probs = problemsOf(r, hot);
-    const note = probs.length ? patchNote(script, r, probs) : "";
-    const matCached = !!call.plan?.cache;
-    const bud = probs.length && !call.mock ? patchBudget(call.model, call.usage, note.length, matCached) : { outMax: 0, est: 0, hit: false };
-    if (probs.length && !call.mock && bud.outMax) {
-      const t2 = performance.now();
-      try {
-        setJob({ ...getJob()!, stage: "write" });
-        const c2 = await askScript(input, { note, maxTokens: bud.outMax, spent: call.usage.usd || 0, cache: matCached });
-        if (!alive()) return null;
-        tScript += (performance.now() - t2) / 1000;
-        for (const k of ["input", "output", "cacheRead", "cacheWrite", "usd"] as const) u[k] = (u[k] || 0) + (c2.usage[k] || 0);
-        retry = { estUsd: bud.est, usd: c2.usage.usd || 0, outMax: bud.outMax };
-        setJob({ ...getJob()!, stage: "build" });
-        const mg = mergePatch(script, c2.script as unknown as Patch);
-        const r2 = mg.n ? dryBuild(pages, mg.script) : null;
-        const better = !!r2 && r2.T >= 8 && scoreOf(r2) > scoreOf(r);
-        const desc = (x: Dry) => `장면 ${x.built}개(${x.fails.length}개 빠짐)·★ ${x.star.all - x.star.items.length}/${x.star.all}·경고 ${x.warn.length}`;
-        retryNote = `패치 재요청 1번 (${probs.join(" · ")}): 처음 ${desc(r)} → 패치 ${mg.n}곳 ${r2 ? desc(r2) : "(바꿀 장면 없음)"} (${better ? "패치 대본" : "처음 대본"} 사용) · 어림 $${bud.est.toFixed(4)} · 실제 $${retry.usd.toFixed(4)} (캐시 읽기 ${c2.usage.cacheRead}) · 합계 $${u.usd.toFixed(4)}`;
-        if (better && r2) {
-          script = mg.script;
-          r = { ...r2, ms: r.ms + r2.ms };
-        } else if (r2) r = { ...r, ms: r.ms + r2.ms };
-      } catch (e) {
-        if (!alive()) return null;
-        // 다시 받기가 실패해도 처음 대본으로 이어 간다
-        const eu = (e as Bad)?.usage;
-        if (eu) for (const k of ["input", "output", "cacheRead", "cacheWrite", "usd"] as const) u[k] = (u[k] || 0) + (eu[k] || 0);
-        retryNote = `패치 재요청 실패 (${(e as Bad)?.code || "?"}) · 처음 대본 사용${eu ? ` · 패치 $${(eu.usd || 0).toFixed(4)} · 합계 $${u.usd.toFixed(4)}` : ""}`;
-        rawDbg = rawNote((e || {}) as Bad);
-      }
-    } else if (probs.length)
-      retryNote = call.mock ? "재요청 안 함 (가짜 AI)" : `재요청 안 함 (${probs.join(" · ")}): 첫 대본 $${call.usage.usd.toFixed(4)} + 패치 어림 $${bud.est.toFixed(4)} → $${MAX_USD} 넘음${matCached ? (bud.hit ? "" : " (자료 캐시가 안 잡혀 쓰기값으로 셈)") : " (자료가 커서 캐시하지 않음)"}`;
-    const starNote = r.star.all ? `★ 필수 ${r.star.all - r.star.miss.length}/${r.star.all} 다룸${r.star.miss.length ? " · 못 다룸: " + r.star.miss.join(", ") : ""}` : "";
-    const stats: MakeStats = {
-      file: name,
-      pages: o.picked,
-      pickNote: o.pickNote,
-      firstScreenS: tFirst,
-      scriptS: tScript,
-      buildMs: r.ms,
-      inTok: (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0),
-      outTok: u.output || 0,
-      cacheRead: u.cacheRead || 0,
-      cacheWrite: u.cacheWrite || 0,
-      retry,
-      usd: u.usd || 0,
-      model: call.model || "?",
-      videoS: r.T,
-      log: [...(call.plan ? [`첫 호출: 자료 캐시 ${call.plan.cache ? "함" : "안 함(커서)"} · 출력 상한 ${call.plan.maxTokens} · 최악 어림 $${Number(call.plan.estUsd).toFixed(4)}${call.plan.over ? " (입력만으로 예산에 가까움)" : ""} · 실제 $${call.usage.usd.toFixed(4)}`] : []), ...(retryNote ? [retryNote] : []), ...(starNote ? [starNote] : []), ...r.log],
-      mock: call.mock,
-    };
+    const w = await writeScript(pages, o.picked, { alive, stage: (x) => setJob({ ...getJob()!, stage: x }) });
+    if (!w) return null;
+    const { script, r, rawDbg } = w;
+    // 예산 때문에 뒤 쪽을 뺐으면 보낸 쪽만 남긴다
+    if (w.picked.length < o.picked.length) for (const n of Object.keys(pages)) if (!w.picked.includes(+n)) delete pages[+n];
+    const stats: MakeStats = { file: name, pages: w.picked, pickNote: o.pickNote, firstScreenS: tFirst, ...w.stats };
     setDebug({ stats, script, note: rawDbg ? "재요청 대본이 깨졌어요" + rawDbg : "" });
     if (r.T < 8) throw { code: "thin" };
     const id = await saveVideo({ title: script.title || name, file: name, pages, script, stats });

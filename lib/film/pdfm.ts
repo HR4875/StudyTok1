@@ -20,10 +20,11 @@ export interface PdfmScript {
   scenes?: Record<string, unknown>[];
 }
 
-/** 저장해 두는 한 편: 어느 쪽으로 만들었는지와 대본 */
+/** 저장해 두는 한 편: 어느 쪽으로 만들었는지와 대본. v=2: 새 엔진(lib/pdfm)으로 쓴 편 (lib/film/pdfm2.ts, 없으면 예전 장면 틀 stage.ts) */
 export interface PdfmShort {
   pages: number[];
   script: PdfmScript;
+  v?: number;
 }
 
 /** 쪽마다 가장 많이 보내는 단어 수 (입력 토큰 상한) */

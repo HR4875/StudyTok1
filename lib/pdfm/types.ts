@@ -152,3 +152,19 @@ export function estTok(s: string): number {
 }
 /** 영상 하나(첫 대본 + 패치 재요청)의 비용 상한 (USD) */
 export const MAX_USD = 0.05;
+/** 첫 호출 출력 하한: 대본이 900~1,300토큰이라 이보다 적게 남으면 $0.05 안에 대본을 못 받는다 (TOO_BIG) */
+export const OUT_MIN = 900;
+/** 자료를 캐시할 만큼 출력 여유가 남는 기준 (대본 900~1,300토큰 + 여유) */
+export const CACHE_MIN_OUT = 1800;
+type Price = { inputPerM: number; outputPerM: number; cacheWritePerM: number; cacheReadPerM: number };
+/** 첫 호출 계획 (서버 route와 기기가 같은 식): 자료 토큰 mat, 지시문 토큰 sys, warm = 지시문 캐시가 따뜻함.
+ *  자료 캐시 여부 · 출력 여유(room) · 출력 상한(최대 2500) · 최악 비용. ok = 출력 여유가 OUT_MIN 이상 */
+export function firstPlan(mat: number, sys: number, pr: Price, warm: boolean) {
+  const W = pr.cacheWritePerM / 1e6, I = pr.inputPerM / 1e6, O = pr.outputPerM / 1e6, R = pr.cacheReadPerM / 1e6;
+  const sysUsd = sys * (warm ? R : W);
+  const inC = sysUsd + mat * W + 30 * I, inP = sysUsd + (mat + 30) * I;
+  const cap = (x: number) => Math.floor((MAX_USD - x - 0.0005) / O);
+  const cache = cap(inC) >= CACHE_MIN_OUT;
+  const inUsd = cache ? inC : inP, room = cap(inUsd), maxTokens = Math.min(2500, room);
+  return { cache, mat, sys, room, maxTokens, estUsd: inUsd + Math.max(0, maxTokens) * O, ok: room >= OUT_MIN };
+}
