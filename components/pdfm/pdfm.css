@@ -54,6 +54,28 @@
 .pdfm .rw .pn { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 28px/1 var(--F); }
 .pdfm .rw .pt { font: 700 38px/1.4 var(--F); color: var(--ink); letter-spacing: -.02em; } .pdfm .rw .pt b { color: var(--blue); }
 .pdfm .sum { font: 800 44px/1.4 var(--F); color: var(--ink); text-align: center; } .pdfm .sum b { color: var(--blue); }
+/* 줄 단위 들어 올리기의 번호 배지 · 기호 글자 · 결론 한 줄 · 퀴즈 힌트 가림판 (1라운드 레드팀) */
+.pdfm .bdg { width: 50px; height: 50px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 28px/1 var(--F); box-shadow: 0 0 0 4px #fff, 0 4px 12px rgba(0,23,51,.2); }
+.pdfm .vsym { font: italic 700 64px/1 "Times New Roman", "Noto Serif", serif; color: var(--ink); white-space: nowrap; }
+.pdfm .res i { font-style: normal; font-weight: 700; color: var(--sub); }
+.pdfm .then { font: 800 40px/1.4 var(--F); color: var(--ink); text-align: center; letter-spacing: -.02em; } .pdfm .then b { color: var(--blue); }
+.pdfm .vval { font: 800 48px/1 var(--F); color: var(--ink); white-space: nowrap; } .pdfm .vval i { font-style: normal; font-size: 32px; color: var(--sub); }
+.pdfm .qmask { position: absolute; background: #191F28; border-radius: 3px; transition: opacity .3s; }
+/* table 장면 확대 띠: 단계가 가리킨 칸 (머리 칸은 그대로) */
+.pdfm .crop.tzc.up { box-shadow: 0 0 0 4px var(--blue), 0 10px 30px rgba(0,23,51,.18); background-color: #FFF6CC; }
+/* steps 장면 (2라운드): 원본 그림 위 번호 배지·화살표, 라벨 칩 한 줄, 지금 단계 카드 */
+.pdfm .sbdg { position: absolute; left: 0; top: 0; width: 50px; height: 50px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 28px/1 var(--F); box-shadow: 0 0 0 4px #fff, 0 4px 12px rgba(0,23,51,.25); opacity: 0; z-index: 2; }
+.pdfm .sarw { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; z-index: 1; }
+.pdfm .schips { display: flex; align-items: center; gap: .3em; white-space: nowrap; font-weight: 800; }
+.pdfm .schips span { display: inline-flex; align-items: center; gap: .3em; padding: .32em .6em; border-radius: 999px; background: #F2F4F6; color: var(--sub); transition: background .2s, color .2s; }
+.pdfm .schips span b { font-size: .8em; color: var(--blue); }
+.pdfm .schips span.on { background: var(--blue); color: #fff; } .pdfm .schips span.on b { color: #fff; }
+.pdfm .schips i { font-style: normal; color: #B0B8C1; }
+.pdfm .stcard { width: 980px; background: #F2F4F6; border-radius: 28px; padding: 34px 38px; }
+.pdfm .stcard .sh { display: flex; align-items: center; gap: 20px; margin-bottom: 18px; }
+.pdfm .stcard .pn { flex: none; width: 64px; height: 64px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 34px/1 var(--F); }
+.pdfm .stcard .lb { font: 800 54px/1.2 var(--F); color: var(--blue); letter-spacing: -.02em; }
+.pdfm .stcard .sy { font: 700 42px/1.45 var(--F); color: var(--ink); letter-spacing: -.02em; }
 .pdfm .trunk { background: #D1D6DB; border-radius: 3px; }
 .pdfm .tcard::before { content: ""; position: absolute; left: -44px; top: 50%; width: 44px; height: 6px; margin-top: -3px; background: #D1D6DB; border-radius: 3px; }
 .pdfm .tcard { width: 930px; height: 165px; background: #F2F4F6; border-radius: 28px; display: flex; align-items: center; padding-left: 26px; }

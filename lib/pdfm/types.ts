@@ -7,6 +7,8 @@ export interface PageData {
   w: number;
   h: number;
   words: Word[];
+  /** 곁글(날개 주석·사이드바·머리말·꼬리말) 단어 번호. ids() 범위는 이 번호를 건너뛴다 (없으면 없음) */
+  side?: number[];
 }
 export type Pages = Record<string, PageData>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
