@@ -8,11 +8,14 @@ import type { Usage } from "../schema";
 import { FILM_LIMITS, type FilmImage, type FilmInventoryRequest, type FilmInventoryResult, type FilmMapResult, type FilmPageImage, type FilmPlanResult, type FilmQuizResult, type FilmShort2Result, type FilmShortResult, type PageKind } from "./types";
 import { addMoreSet, moreAsked } from "./more";
 import { quizLines } from "./script";
-import { addSeries, addShort, getSeries, loadShort, madeKs, pdfmOf, sourceInfoOf, subscribe, updatePlanText } from "./store";
+import { addSeries, addShort, getSeries, loadShort, madeKs, nextSetOf, openNextSet, pdfmOf, sourceInfoOf, subscribe, totalOf, updatePlanText } from "./store";
 import { checkCoverage, isCompleteShort, pageNo, pagesIn, parsePlan, planToText, usablePlan, withMarks, type SourcePage } from "./plan";
 import { checkInventory, fitSeriesBlock, parseLedger } from "./ledger";
-import { docPages, ensurePage, hiresUrl, needsImage, pageBase64, pageTextsOf, type PageMeta } from "./pages";
-import { pdfmShortsFor, formulaScore, parsePdfm, pdfmInput, pdfmShell, pdfmUsd, pickWindows, wordsOf, type PdfmScript } from "./pdfm";
+import { docPages, ensurePage, hiresUrl, needsImage, openDocId, pageBase64, pageTextsOf, type PageMeta } from "./pages";
+import { formulaScore, parsePdfm, pdfmInput, pdfmShell, pdfmUsd, wordsOf, type PdfmScript } from "./pdfm";
+import { setsOf, type PdfmSet } from "./sets";
+import { PDFM_V2, episodePages, mockScript, pageData } from "./pdfm2";
+import { dryBuild, writeScript } from "../pdfm/make";
 import { addTerms, addUsd, doneProgress, failProgress, pauseProgress, setSeries, shortReady, startProgress, stepProgress } from "./progress";
 import { HOST } from "./host";
 
@@ -1086,8 +1089,9 @@ export function dismissV2(): void {
 
 
 // ───────────────────────── 원본 PDF 모션그래픽 (1202_C) ─────────────────────────
-// 쪽 고르기는 코드가 한다 (공식이 몰린 연속 1~3쪽). 편마다 Sonnet 한 번 (/api/film/pdfm/series): 짧은 대본 JSON만 받고,
-// 시간·위치·색·계산은 재생기(components/film/pdfm)가 정한다. 편 2개씩 동시에 쓴다. 비용은 진행 상황(디버그 창)에만 남긴다.
+// 쪽 고르기는 코드가 한다 (공식이 몰린 연속 1~2쪽, 세트·범위는 lib/film/sets.ts). 12/3부터 편마다 한 편 숏폼과 같은 새 엔진(lib/pdfm):
+// 쪽 단어·개념 지도(lib/film/pdfm2.ts) → /api/film/pdfm (자료 캐시 + 패치 한 번, 편당 $0.05 안) → 재생은 components/film/pdfm/player2.ts.
+// 시간·위치·색·계산은 재생기가 정한다. 편 2개씩 동시에 쓴다. 비용은 진행 상황(디버그 창)에만 남긴다. 예전 편(pdfm.v 없음)은 예전 장면 틀로 재생한다.
 const PDFM_CAP = 2;
 
 /** 시리즈 계획 줄: 편마다 쪽 묶음 하나 (제목은 대본이 오면 바꾼다) */
@@ -1104,8 +1108,60 @@ function pdfmPlanText(series: string, windows: number[][], titles: Record<number
   return out.join("\n") + "\n";
 }
 
-/** 한 편의 자료(쪽마다 번호 붙은 단어)를 짜서 /api/film/pdfm/series 를 부른다 */
-async function writePdfm(doc: string, pages: number[], signal: AbortSignal, onStatus: (m: string) => void): Promise<{ script: PdfmScript; raw: string; usd: number; secs: number; model: string }> {
+type Written = { script: PdfmScript; raw: string; usd: number; secs: number; model: string; v?: number; pages?: number[] };
+/** 새 엔진 대본 오류 (lib/pdfm/make의 {code, message}) → 화면 오류 */
+const PDFM_ERR: Record<string, string> = {
+  net: "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요",
+  bad_output: "대본이 이상하게 왔어요. 다시 눌러 주세요",
+  TIMEOUT: "대본이 늦어지고 있어요. 다시 눌러 주세요",
+  LIMIT: "오늘 만들 수 있는 횟수를 다 썼어요. 내일 다시 해 주세요",
+  TOO_BIG: "이 쪽은 글이 너무 많아 한 편으로 만들 수 없어요. 범위를 좁혀 주세요",
+};
+function pdfmErr(e: unknown): ApiError {
+  if (e instanceof ApiError) return e;
+  const x = (e || {}) as { code?: string; message?: string };
+  const code = x.code === "net" ? "NETWORK" : x.code === "bad_output" ? "BAD_OUTPUT" : x.code || "NETWORK";
+  return new ApiError(PDFM_ERR[x.code || ""] || x.message || "대본을 만들지 못했어요. 다시 눌러 주세요", code);
+}
+
+/**
+ * 한 편 쓰기 (12/3 이관: 한 편 숏폼과 같은 새 엔진). 편 쪽을 lib/pdfm/read로 읽어(단어·곁글·개념 지도·장면 예산) /api/film/pdfm 에 보낸다:
+ * 자료 캐시 + 문제가 있으면 패치 한 번, 합계 $0.05 안 (lib/pdfm/make writeScript). 예시 모드면 원문 낱말로만 짠 대본.
+ * 파일이 닫혔고 남긴 쪽 단어도 없으면(예전 시리즈) 예전 길로 쓴다.
+ */
+async function writePdfm(doc: string, pages: number[], signal: AbortSignal, onStatus: (m: string) => void): Promise<Written> {
+  const t0 = Date.now();
+  onStatus("쪽마다 글과 개념을 읽는 중");
+  const pp = await episodePages(doc, pages, false);
+  if (signal.aborted) throw new ApiError("취소했어요", "CANCELLED");
+  if (!pp) {
+    console.info("[film pdfm] 새 엔진 쪽 단어가 없어 예전 길로 써요", pages.join(","));
+    return writePdfmOld(doc, pages, signal, onStatus);
+  }
+  onStatus("대본을 쓰는 중");
+  let w;
+  try {
+    w = await writeScript(pp, pages, { alive: () => !signal.aborted, signal, stage: (x) => onStatus(x === "build" ? "장면을 맞춰 보는 중" : "빠진 장면을 고치는 중") });
+  } catch (e) {
+    throw signal.aborted ? new ApiError("취소했어요", "CANCELLED") : pdfmErr(e);
+  }
+  if (!w || signal.aborted) throw new ApiError("취소했어요", "CANCELLED");
+  let script = w.script;
+  let T = w.r.T;
+  if (w.mock) {
+    script = mockScript(pp, w.picked.length ? w.picked : pages);
+    T = dryBuild(pp, script).T;
+  }
+  console.info("[film pdfm]", pages.join(","), `${((Date.now() - t0) / 1000).toFixed(1)}s`, `$${w.usd.toFixed(4)}`, w.model, `영상 ${T.toFixed(1)}s`, ...w.stats.log.slice(0, 3));
+  if (T < 8) throw new ApiError("이 쪽으로는 장면을 거의 만들지 못했어요. 다시 눌러 주세요", "THIN");
+  // 예산($0.05) 때문에 뒤 쪽을 뺐으면(writeScript fitInput) 보낸 쪽만 이 편의 쪽으로 남긴다
+  const used = w.picked.length && w.picked.length < pages.length ? w.picked : pages;
+  if (used !== pages) console.info("[film pdfm] 예산 때문에 쪽을 줄였어요", pages.join(","), "→", used.join(","));
+  return { script, raw: pdfmShell(script, used), usd: w.usd, secs: Math.round((Date.now() - t0) / 1000), model: w.model, v: PDFM_V2, pages: used };
+}
+
+/** 예전 길 (파일이 닫혔고 새 엔진 쪽 단어도 남지 않은 예전 시리즈만): 쪽 글 조각으로 단어를 짜서 /api/film/pdfm/series 를 부른다 */
+async function writePdfmOld(doc: string, pages: number[], signal: AbortSignal, onStatus: (m: string) => void): Promise<Written> {
   const texts = await pageTextsOf(doc);
   const pp: { n: number; words: ReturnType<typeof wordsOf> }[] = [];
   for (const n of pages) {
@@ -1128,8 +1184,8 @@ async function writePdfm(doc: string, pages: number[], signal: AbortSignal, onSt
 }
 
 /** 다 쓴 편을 저장하고, 시리즈 목록의 편 이름을 대본 제목으로 바꾼다 */
-function landPdfm(sid: string, k: number, pages: number[], r: Awaited<ReturnType<typeof writePdfm>>): void {
-  addShort(sid, k, { raw: r.raw, secs: r.secs, calls: 1, fix: "", errs: 0, usd: r.usd, model: r.model, pdfm: { pages, script: r.script } });
+function landPdfm(sid: string, k: number, pages: number[], r: Written): void {
+  addShort(sid, k, { raw: r.raw, secs: r.secs, calls: 1, fix: "", errs: 0, usd: r.usd, model: r.model, pdfm: { pages, script: r.script, ...(r.v ? { v: r.v } : {}) } });
   const pm = pdfmOf(sid);
   const s = getSeries(sid);
   if (pm && s && s.plan) {
@@ -1162,7 +1218,7 @@ function startPdfm(c: Ctx, k: number): void {
       c.shortUsd.push(r.usd);
       addUsd(r.usd);
       logRun(c, { stage: "short", k, pages, t0, usd: r.usd, cacheRead: 0, model: r.model });
-      landPdfm(c.sid, k, pages, r);
+      landPdfm(c.sid, k, r.pages || pages, r);
       used = true;
       aheadOff = false;
       c.ready.add(k);
@@ -1247,8 +1303,10 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
       scores.set(n, formulaScore(wordsOf(texts[n] || [], 1.414)));
       chars.set(n, (c.text.get(n) || "").length);
     }
-    const windows = pickWindows(scores, chars, pdfmShortsFor(use.length)).filter((w) => w.length);
-    console.info("[film pdfm] 공식 점수", [...scores.entries()].filter(([, v]) => v >= 6).map(([n, v]) => `p${n}:${v}`).join(" "), "→", windows.map((w) => w.join("-")).join(", "));
+    // 8쪽에 한 편, 6편이 한 세트 (12/3 결정). 1세트만 지금 만들고, 나머지 세트는 사람이 누를 때 만든다
+    const sets = setsOf(use, scores, chars);
+    const windows = sets.length ? sets[0].w : [];
+    console.info("[film pdfm] 공식 점수", [...scores.entries()].filter(([, v]) => v >= 6).map(([n, v]) => `p${n}:${v}`).join(" "), "→", sets.map((x, i) => `${i + 1}세트 p${x.from}-${x.to}: ${x.w.map((w) => w.join("-")).join(", ")}`).join(" / "));
     if (!windows.length) throw new ApiError("읽을 글자가 있는 쪽을 찾지 못했어요. 다른 자료로 해 주세요", "BAD_INPUT");
     const formulaPages = [...scores.values()].filter((v) => v >= 6).length;
     addTerms(formulaPages, []);
@@ -1262,6 +1320,8 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
     const all = [...new Set(windows.flat())];
     for (let i = 0; i < all.length; i++) {
       await hiresUrl(c.doc, all[i]);
+      // 새 엔진 쪽 단어·개념 지도도 남겨 둔다 (파일을 닫은 뒤에도 편을 다시 쓸 수 있게)
+      await pageData(c.doc, all[i]);
       if (!live()) throw new ApiError("취소했어요", "CANCELLED");
       stepProgress("map", (i + 1) / all.length);
     }
@@ -1271,13 +1331,15 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
       kicker: "내 자료 · " + (inp.label || inp.topic || "주제").slice(0, 40),
       planText: pdfmPlanText(series, windows),
       secs: Math.round((Date.now() - t0) / 1000),
-      cut: false,
+      cut: sets.length > 1,
       usd: 0,
-      ...(inp.file && last ? { file: inp.file, start: use[0], to: use[use.length - 1], last } : {}),
+      ...(inp.file && last ? { file: inp.file, start: use[0], to: sets.length > 1 ? sets[0].to : use[use.length - 1], last } : {}),
       doc: c.doc,
       pages: use.length,
       pdfm: windows,
+      ...(sets.length > 1 ? { pdfmSets: sets, pdfmOpen: 1 } : {}),
     });
+    if (sets.length > 1) prerenderSet(c.doc, sets[1]);
     c.sid = sid;
     used = true;
     aheadOff = false;
@@ -1303,6 +1365,44 @@ export async function makeSeriesPdfm(inp: V2Source): Promise<string | null> {
     }
     return null;
   }
+}
+
+/** 다음 세트의 쪽 그림을 쉬는 틈에 미리 그린다 (파일이 열려 있는 동안만. 나중에 파일 없이 그 세트를 만들 수 있게) */
+function prerenderSet(doc: string, set: PdfmSet | undefined): void {
+  if (!set) return;
+  const ns = [...new Set(set.w.flat())];
+  void (async () => {
+    for (const n of ns) {
+      if (openDocId() !== doc) return;
+      await new Promise((r) => setTimeout(r, 300));
+      await hiresUrl(doc, n).catch(() => null);
+      await pageData(doc, n).catch(() => null);
+    }
+  })();
+}
+
+/**
+ * 다음 세트 만들기 (사람이 "n세트 만들기"를 눌렀을 때). 쪽 그림이 없고 파일도 닫혔으면 "file" (파일을 다시 골라 달라고 한다).
+ * 비용은 편마다 같다: 이 세트의 편 수만큼 대본을 쓴다.
+ */
+export async function makeNextSetPdfm(sid: string): Promise<"ok" | "file" | "busy" | "none"> {
+  const nx = nextSetOf(sid);
+  const pm = pdfmOf(sid);
+  const s = getSeries(sid);
+  if (!nx || !pm || !s || !s.plan) return "none";
+  if (gen.avail !== "ok" || (run2 && run2.sid !== sid && !run2.stopped && run2.inflight.size)) return "busy";
+  for (const n of new Set(nx.w.flat())) if (!(await hiresUrl(pm.doc, n).catch(() => null))) return "file";
+  const titles: Record<number, string> = {};
+  s.plan.shorts.forEach((x, i) => (titles[i + 1] = x.title));
+  const series = s.plan.series;
+  const ks = openNextSet(sid, (w) => pdfmPlanText(series, w, titles));
+  if (!ks.length) return "none";
+  const after = getSeries(sid);
+  if (after) setSeries(sid, totalOf(after));
+  const more = nextSetOf(sid);
+  if (more) prerenderSet(pm.doc, { from: more.from, to: more.to, w: more.w });
+  resumePdfm(sid);
+  return "ok";
 }
 
 /** 원본 PDF 시리즈의 문맥 (다시 연 시리즈에서 한 편을 누를 때) */

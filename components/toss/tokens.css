@@ -436,3 +436,5 @@ html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
 .toss .film .wrap:has(> .thome.fresh) { padding-bottom: 0; }
 .toss .film .thome.fresh { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .toss .film .thome.fresh .thvid { max-height: calc(var(--fh, 100dvh) - 540px); }
+/* 저작권 고지: 업로드 상자 아래 회색 한 줄 */
+.toss .townuse { margin: 8px 4px 0; color: var(--g500); font-size: 12px; line-height: 1.5; }

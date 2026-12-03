@@ -4,12 +4,13 @@
 // 지금 화면에 있는 편 하나만 재생 엔진을 띄우고, 나머지는 멈춘 그림으로 둔다.
 import MockBan from "./MockBan";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { H, W, type Script } from "@/lib/film";
 import { filmV2 } from "@/lib/film/flags";
 import { initGen, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
-import { getPrefs, getSeries, listSeries, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, seenOf, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
-import { dueReviews, finishProgress, introSeen, progressOf, recordReview, reviewSteps, saveProgress, seeIntro, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
+import { dropsOf, epLabel, getPrefs, getSeries, listSeries, nextSetOf, setNotice, loadShort, madeKs, markSeen, nextRangeOf, pagesOf, pagesOfScene, seenOf, srcLabel, titleOf, totalOf, useFilmStore } from "@/lib/film/store";
+import { dueReviews, finishProgress, introSeen, looseQuiz, progressOf, recordReview, reviewSteps, saveProgress, seeIntro, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import { continueRange } from "./makeDraft";
 import { answerMoreKey, isMoreKey, moreKey, moreQ, moreSet, moreWrongKs, useMore } from "@/lib/film/more";
 import type { Quiz } from "@/lib/film";
@@ -22,6 +23,9 @@ import ExplainSheet, { StageRail, beatRefs, explainAuto, refAt, shortRef, source
 import { Ahead, Settings } from "./Player";
 import { EMPTY_VIEW, createPlayer, spanOf, type PlayerApi, type PlayerView } from "./PlayerEngine";
 import { createPdfmPlayer } from "./pdfm/player";
+import { createPdfm2Player, type Built2 } from "./pdfm/player2";
+import { isV2Short } from "@/lib/film/pdfm2";
+import { Original } from "@/components/pdfm/PdfmView";
 import { pdfmShortOf } from "./pdfm/view";
 import ReportSheet, { isReported, MoreMenu } from "./ReportSheet";
 import SourceSheet from "./SourceSheet";
@@ -30,6 +34,7 @@ import { sourceInfoOf } from "@/lib/film/store";
 import { tossOn } from "@/components/toss/ui";
 import TossQuiz from "@/components/toss/TossQuiz";
 import TossFinish from "@/components/toss/TossFinish";
+import { NextSetButton } from "./NextSet";
 
 /** 퀴즈 장의 꼬리표: review는 간격 복습으로 다시 나온 것, wrong은 틀린 문제 다시 풀기 */
 export type Tag = "" | "review" | "wrong" | "more";
@@ -45,8 +50,43 @@ export const wrongKs = (sid: string): number[] => {
 /** 넘기다 만나는 객관식 장의 문제: 보기가 둘 이상인 첫 문제 (v2 숫자·서술형 문제는 보기가 없어 이 장에 못 띄운다) */
 export const quizOf = (sid: string, k: number): (Quiz & { k?: number }) | null => {
   if (isMoreKey(k)) return moreQ(sid, k);
-  return loadShort(sid, k)?.script.quiz?.find((q) => (q.choices?.length ?? 0) >= 2) ?? null;
+  // 한 편짜리 숏폼(#m-)의 퀴즈는 시리즈가 없어 따로 남긴 것에서 읽는다 (오늘 복습)
+  return loadShort(sid, k)?.script.quiz?.find((q) => (q.choices?.length ?? 0) >= 2) ?? (getSeries(sid) ? null : looseQuiz(sid, k));
 };
+/** 퀴즈 장의 제목: 한 편짜리 숏폼이면 그 숏폼 제목 */
+export const quizTitle = (sid: string, k: number): string => (getSeries(sid) ? titleOf(sid, k) : looseQuiz(sid, k)?.title || titleOf(sid, k));
+
+/** "…이에요/예요": 끝 글자에 받침이 있으면 이에요 (숫자는 읽는 소리로) */
+export function eyo(w: string): string {
+  const c = w.trim().slice(-1);
+  const h = c.charCodeAt(0) - 0xac00;
+  if (h >= 0 && h < 11172) return h % 28 ? "이에요" : "예요";
+  if (/[0-9]/.test(c)) return "013678".includes(c) ? "이에요" : "예요";
+  return "이에요";
+}
+
+// ---------- 퀴즈 "답 보기" (12/3 기획 확정 2) ----------
+/** 퀴즈 화면에서 이만큼 답을 안 고르면 "답 보기"를 띄운다. 숫자·시계처럼 시간을 재는 표시는 어디에도 두지 않는다 */
+export const REVEAL_MS = 10_000;
+/** 지금 화면에 있고(on) 아직 안 푼 동안 REVEAL_MS가 지나면 true */
+export function useReveal(on: boolean): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = window.setTimeout(() => setReady(true), REVEAL_MS);
+    return () => window.clearTimeout(t);
+  }, [on]);
+  return ready;
+}
+/** "답 보기"로 넘긴 문제: 틀린 문제와 똑같이 기록한다 (오답노트 · 간격 복습) */
+export function skipQuiz(sid: string, k: number, tag: Tag): void {
+  if (isMoreKey(k)) answerMoreKey(sid, k, false);
+  else if (getSeries(sid)) {
+    const prev = seenOf(sid, k)?.quiz || [];
+    markSeen(sid, k, { quiz: [false, ...prev.slice(1)] });
+  }
+  recordReview(sid, k, false, tag === "review");
+}
 
 const pct = (v: number) => (v * 100).toFixed(3) + "%";
 const reduced = () => {
@@ -136,9 +176,22 @@ function useStageGestures(apiRef: { current: PlayerApi | null }, boxRef: { curre
   };
 }
 
+// ---------- 장면마다 원문 쪽 (12/3 기획 확정 5): 재생 막대 옆 작은 "원문 p.12" ----------
+/** 재생기의 장면(beat)마다 원문 쪽. beat에 pages가 있으면 그것, 없으면 로그로 빠진 장면을 지우고 남은 장면과 차례로 짝짓는다 */
+function beatPages(scenes: unknown[], log: string[], beats: unknown[]): number[][] {
+  const own = beats.map((b) => pagesOfScene(b));
+  if (own.every((x) => x.length)) return own;
+  const gone = new Set(dropsOf(scenes, log).map((d) => d.i));
+  const kept = scenes.slice(0, 14).filter((_, i) => !gone.has(i));
+  return beats.map((_, j) => (own[j].length ? own[j] : pagesOfScene(kept[j])));
+}
+
 /** 지금 화면에 있는 편: 재생 엔진을 띄워 바로 틀고, 끝나면 onEnded */
 function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { sid: string; k: number; script: Script; swipe: boolean; apiRef: { current: PlayerApi | null }; onView: (v: PlayerView) => void; onEnded: () => void; study?: StudyHooks | null }) {
   const [view, setView] = useState<PlayerView>(EMPTY_VIEW);
+  // 새 엔진 편(pdfm.v = 2): 끝나면 원본 쪽 + 체크리스트(한 편 숏폼과 같은 화면)를 띄우고, 닫으면 다음 장으로
+  const built = useRef<Built2 | null>(null);
+  const [orig, setOrig] = useState<Built2 | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -155,7 +208,10 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
     started.current = false;
     let was = false;
     const pdfm = pdfmShortOf(sid, k);
-    const make = (args: Parameters<typeof createPlayer>[0]): PlayerApi => (pdfm ? createPdfmPlayer({ ...args, pdfm }) : createPlayer(args));
+    built.current = null;
+    setOrig(null);
+    const make = (args: Parameters<typeof createPlayer>[0]): PlayerApi =>
+      pdfm && isV2Short(pdfm) ? createPdfm2Player({ ...args, pdfm, onBuilt: (b) => (built.current = b) }) : pdfm ? createPdfmPlayer({ ...args, pdfm }) : createPlayer(args);
     const p = make({
       sid,
       k,
@@ -169,7 +225,10 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
           started.current = true;
           p.play();
         }
-        if (v.ended && !was) endedRef.current();
+        if (v.ended && !was) {
+          if (built.current) setOrig(built.current);
+          else endedRef.current();
+        }
         was = v.ended;
       },
       onClose: () => {
@@ -200,6 +259,10 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
   const playingNow = view.started && !view.ended && view.beat >= 0;
   const capRef = study && playingNow ? refs[view.beat] : undefined;
   const railRef = study ? (refAt(refs, view.beat) ?? (refs.some(Boolean) || sourceInfoOf(sid) ? shortRef(sid, k, script) : undefined)) : undefined;
+  // 원본 PDF 모션그래픽 편: 지금 장면의 원문 쪽 (재생 중에만, 화면을 가리지 않게 재생 막대 옆에)
+  const pm = pdfmShortOf(sid, k);
+  const bp = useMemo(() => (pm && view.info ? beatPages(pm.script.scenes || [], view.info.warn || [], view.info.beats) : []), [pm, view.info]);
+  const src = playingNow && !ask && !view.hold ? srcLabel(bp[view.beat] || []) : "";
   return (
     <div className="fstage">
       <div className="fbox" ref={wrapRef}>
@@ -261,14 +324,35 @@ function LiveShort({ sid, k, script, apiRef, onView, onEnded, swipe, study }: { 
               })
             : null}
         </div>
+        {src ? (
+          <span className="fsrc" style={{ flex: "none", font: "700 11px/1 var(--f-body)", color: "var(--muted)", background: "var(--line1)", padding: "5px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
+            {src}
+          </span>
+        ) : null}
         <span className="ftime" ref={timeRef} />
       </div>
+      {/* 피드의 위쪽 줄보다 위에 뜨게 body에 붙인다 */}
+      {orig
+        ? createPortal(
+            <div className="pdfm" role="dialog" aria-modal="true" aria-label="원본 쪽 체크리스트">
+              <Original
+                pages={orig.pages}
+                coverage={orig.coverage}
+                onDone={() => {
+                  setOrig(null);
+                  endedRef.current();
+                }}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
 
 /** 넘기다 만나는 퀴즈 한 장 (기존 앱의 퀴즈 카드): 고르면 해설 시트가 올라오고, 시트의 단추로 다음 편 */
-function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: number; tag: Tag; streak: number; onAnswer: (ok: boolean) => void; onNext: () => void }) {
+function QuizItem({ sid, k, tag, streak, active, onAnswer, onNext }: { sid: string; k: number; tag: Tag; streak: number; active: boolean; onAnswer: (ok: boolean) => void; onNext: () => void }) {
   useStudy();
   useMore();
   // 복습 첫 안내는 처음 본 그 장에만 계속 보인다
@@ -278,10 +362,13 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
   }, [intro]);
   // 새 문제(번호 100 이상)는 편의 대본이 아니라 따로 만든 묶음에서 읽는다
   const q = quizOf(sid, k);
+  // pick -1 = "답 보기"로 넘김 (정답과 해설만 보인다)
   const [pick, setPick] = useState<number | null>(null);
+  const canReveal = useReveal(active && pick == null && !!q);
   if (!q) return null;
   const done = pick != null;
   const ok = done && pick === q.answer;
+  const shown = pick === -1;
   return (
     <div className="fquiz">
       <p className="qkick">
@@ -305,7 +392,7 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
                 blip(right);
                 if (right) burstFrom(e.currentTarget, { x: e.clientX, y: e.clientY });
                 if (isMoreKey(k)) answerMoreKey(sid, k, right);
-                else {
+                else if (getSeries(sid)) {
                   const prev = seenOf(sid, k)?.quiz || [];
                   markSeen(sid, k, { quiz: [right, ...prev.slice(1)] });
                 }
@@ -323,30 +410,50 @@ function QuizItem({ sid, k, tag, streak, onAnswer, onNext }: { sid: string; k: n
         })}
       </div>
       {done ? (
-        <div className={"xsheet fx" + (ok ? "" : " no")} role="status">
+        <div className={"xsheet fx" + (ok || shown ? "" : " no")} role="status">
           <div className="xt">
             {ok ? (
               <span>맞았어요!</span>
+            ) : shown ? (
+              <span>
+                정답은 <em>{q.choices[q.answer]}</em>{eyo(q.choices[q.answer])}
+              </span>
             ) : (
               <>
                 <span className="xx" aria-hidden="true">
                   ✕
                 </span>
                 <span>
-                  아까워요. 정답은 <em>{q.choices[q.answer]}</em>이에요
+                  아까워요. 정답은 <em>{q.choices[q.answer]}</em>{eyo(q.choices[q.answer])}
                 </span>
               </>
             )}
             {ok && streak >= 2 ? <span className="combo">{`${streak}문제 연속`}</span> : null}
           </div>
           {q.why ? <p className="xw">{q.why}</p> : null}
-          {!ok ? <p className="xs">{"오답노트에 담았어요" + (spacedOn() ? " · 내일 다시 나와요" : "")}</p> : tag === "wrong" ? <p className="xs">오답노트에서 뺐어요</p> : null}
+          {!ok ? <p className="xs">{(shown ? "복습 목록에 담았어요" : "오답노트에 담았어요") + (spacedOn() ? " · 내일 다시 나와요" : "")}</p> : tag === "wrong" ? <p className="xs">오답노트에서 뺐어요</p> : null}
           <button type="button" className="btn primary" onClick={onNext}>
             다음
           </button>
         </div>
       ) : (
-        <p className="fhint">정답을 골라 보세요 · 넘기면 건너뛰어요</p>
+        <>
+          <p className="fhint">정답을 골라 보세요 · 넘기면 건너뛰어요</p>
+          {canReveal ? (
+            <button
+              type="button"
+              className="btn ghost freveal"
+              style={{ alignSelf: "center", marginTop: 4 }}
+              onClick={() => {
+                setPick(-1);
+                skipQuiz(sid, k, tag);
+                onAnswer(false);
+              }}
+            >
+              답 보기
+            </button>
+          ) : null}
+        </>
       )}
     </div>
   );
@@ -459,6 +566,7 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
       <DoneMark />
       <h2>{more ? `${have}편까지 다 봤어요` : "다 봤어요"}</h2>
       <p className="sub">{label + (sid !== "ex" && total > 1 ? ` · ${total}편 중 ${have}편` : "")}</p>
+      {!more && setNotice(sid) ? <p className="setline">{setNotice(sid)}</p> : null}
       {answered.length ? (
         <div className="fres">
           <div>
@@ -484,6 +592,8 @@ function EndCard({ sid, drill, set, label, more, total, ks, quizN, onTop }: { si
           <a className="btn primary" href={"#s-" + sid}>
             {`${have + 1}편 만들기`}
           </a>
+        ) : nextSetOf(sid) ? (
+          <NextSetButton sid={sid} />
         ) : next && next.made ? (
           <a className="btn primary" href={"#s-" + next.made}>
             {`다음 범위 보기 · ${next.from}쪽~ →`}
@@ -558,7 +668,8 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
       out.push({ kind: "short", k: n, key: "s" + n });
       // 보기가 없는 첫 문제(숫자·서술형)는 객관식 장으로 못 띄운다: v2 시험 문제(EndSheet)가 있을 때만 장을 둔다
       // v2가 꺼져 있으면 끝 화면이 없으므로 객관식이 있을 때만
-      const mcq = (sh.script.quiz || []).some((q) => (q.choices?.length ?? 0) >= 2);
+      // 새 엔진 편(pdfm.v = 2)은 영상 안에서 퀴즈를 푼다 (복습·다시 풀기 장에는 그대로 나온다)
+      const mcq = !isV2Short(pdfmShortOf(sid, n)) && (sh.script.quiz || []).some((q) => (q.choices?.length ?? 0) >= 2);
       if (mcq || (v2 && hasStudy(sh.script))) out.push({ kind: "quiz", sid, k: n, key: "q" + n, tag: "" });
       // 오늘 복습할 문제는 처음 연 편 바로 뒤에 '복습' 꼬리표를 달고 나온다
       if (n === k) reviews.forEach((r) => out.push({ kind: "quiz", sid, k: r.k, key: "r" + r.k, tag: "review" }));
@@ -700,7 +811,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
   const quizN = items.filter((it) => it.kind === "quiz").length;
   const quizAt = items.slice(0, index + 1).filter((it) => it.kind === "quiz").length;
   // 제목 아래 작은 줄: 몇 편째(또는 몇 문제째)와 쪽
-  const count = cur?.kind === "end" ? "" : drill ? `${Math.min(quizAt, quizN)} / ${quizN}` : total && s?.kind !== "ex" ? `${curK} / ${total}편` : "";
+  const count = cur?.kind === "end" ? "" : drill ? `${Math.min(quizAt, quizN)} / ${quizN}` : total && s?.kind !== "ex" ? epLabel(sid, curK) : "";
   const pg = cur?.kind === "short" ? pagesOf(sid, cur.k) : "";
   const sline = [count, pg].filter(Boolean).join(" · ");
 
@@ -765,6 +876,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
                     k={it.k}
                     tag={it.tag}
                     streak={streak}
+                    active={i === index}
                     onAnswer={(ok) => setStreak((n) => (ok ? n + 1 : 0))}
                     onNext={() => scrollTo(i + 1)}
                   />
@@ -786,7 +898,7 @@ export default function FeedView({ sid, k, drill = "" }: { sid: string; k: numbe
             <b>
               {/* 신고한 편 표시는 제목 앞에 둔다 (제목이 길어 잘려도 보이게) */}
               {cur?.kind === "short" && isReported(sid, cur.k) ? <small className="rflag">확인 필요</small> : null}
-              {cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? titleOf(cur.sid, cur.k) : ""}
+              {cur?.kind === "short" ? titleOf(sid, cur.k) : cur?.kind === "quiz" ? quizTitle(cur.sid, cur.k) : ""}
             </b>
             {sline ? <small className="fpg">{sline}</small> : null}
           </span>

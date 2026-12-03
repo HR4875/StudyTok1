@@ -132,8 +132,8 @@ export interface PdfmBeat {
 }
 
 export interface PdfmStage {
-  /** 대본을 싣는다. 뺀 장면은 log에 */
-  build(pages: Record<number, PdfmPage>, script: PdfmScript): { T: number; beats: PdfmBeat[]; log: string[] };
+  /** 대본을 싣는다. 뺀 장면은 log에. opts.badge: 위 꼬리표 글 (예: "2/6편") */
+  build(pages: Record<number, PdfmPage>, script: PdfmScript, opts?: { badge?: string }): { T: number; beats: PdfmBeat[]; log: string[] };
   draw(t: number): void;
   destroy(): void;
 }
@@ -459,7 +459,10 @@ export function createStage(host: HTMLElement): PdfmStage {
     },
   };
 
-  function build(pages: Record<number, PdfmPage>, script: PdfmScript) {
+  /** 한 편 길이 상한(초, 끝 0.6초 포함)과 한 편의 explain 상한 */
+  const CAP = 75;
+  const MAX_EXPLAIN = 2;
+  function build(pages: Record<number, PdfmPage>, script: PdfmScript, opts?: { badge?: string }) {
     P = pages;
     EL = [];
     CAM = [[0, 0, 0, 1]];
@@ -482,7 +485,7 @@ export function createStage(host: HTMLElement): PdfmStage {
       im.style.height = ph(p) + "px";
       PG[p] = { e: d, K: [[0, 0, 0, 1, 0]] };
     }
-    TAG.textContent = "";
+    TAG.textContent = String(opts?.badge || "").slice(0, 20);
     const head = mk("div", "pm-ttl");
     head.textContent = String((script && script.title) || "").slice(0, 30);
     add({ mode: "txt", e: head, K: [[0, 540, 96, 1, 0], [0.4, 540, 96, 1, 1]] });
@@ -490,30 +493,48 @@ export function createStage(host: HTMLElement): PdfmStage {
     const scenes = (script.scenes || []).slice(0, 14) as Scene[];
     const first = scenes.find((s) => s && P[Number(s.p)]);
     page(first ? Number(first.p) : Number(Object.keys(P)[0]), 0);
-    for (const s of scenes) {
+    // 마지막 퀴즈 자리는 남겨 둔다: 앞 장면이 상한을 다 먹으면 퀴즈가 빠진다
+    const lastQ = scenes.map((s) => s?.type).lastIndexOf("quiz");
+    let nEx = 0;
+    scenes.forEach((s, i) => {
       const type = s && typeof s.type === "string" ? s.type : "";
       const f = Object.prototype.hasOwnProperty.call(SC, type) ? SC[type] : null;
       if (!f) {
         log.push(`"${type}" 장면은 모르는 종류라 뺐어요`);
-        continue;
+        return;
+      }
+      if (type === "explain" && nEx >= MAX_EXPLAIN) {
+        log.push(`길이: explain은 한 편에 ${MAX_EXPLAIN}개까지라 뺐어요`);
+        return;
       }
       const snap: { el: number; cam: number; cur: number | null; V: Record<string, number>; pg: Record<string, number>; lay: number } = { el: EL.length, cam: CAM.length, cur, V: { ...V }, pg: Object.fromEntries(Object.entries(PG).map(([k, v]) => [k, v.K.length])), lay: LAY.childElementCount };
-      try {
-        const d = f(s, t);
-        beats.push({ t0: t, dur: d, say: String(s.say ?? s.hook ?? (type === "quiz" ? "힌트를 기억해 두세요" : "")) });
-        t += d;
-      } catch (e) {
+      const undo = () => {
         EL.length = snap.el;
         CAM.length = snap.cam;
         cur = snap.cur;
         V = snap.V;
         for (const k in PG) PG[k].K.length = snap.pg[k];
         while (LAY.childElementCount > snap.lay) LAY.lastElementChild?.remove();
+      };
+      try {
+        const d = f(s, t);
+        // 상한: 끝 0.6초 + (뒤에 퀴즈가 남았으면) 퀴즈 5.2초를 남기고 넘치면 이 장면을 뺀다
+        const room = CAP - 0.6 - (i < lastQ ? 5.2 : 0);
+        if (t + d > room) {
+          undo();
+          log.push(`길이: ${CAP}초 상한이라 ${type} 장면(${d.toFixed(1)}초)을 뺐어요`);
+          return;
+        }
+        if (type === "explain") nEx++;
+        beats.push({ t0: t, dur: d, say: String(s.say ?? s.hook ?? (type === "quiz" ? "힌트를 기억해 두세요" : "")) });
+        t += d;
+      } catch (e) {
+        undo();
         log.push(`${type} 장면을 뺐어요: ${e instanceof Error ? e.message : String(e)}`);
       }
-    }
+    });
     for (const k in PG) add({ mode: "op", e: PG[k].e, K: PG[k].K });
-    const T = t + 0.6;
+    const T = Math.min(CAP, t + 0.6);
     if (beats.length) beats[beats.length - 1].dur = T - beats[beats.length - 1].t0;
     return { T, beats, log };
   }

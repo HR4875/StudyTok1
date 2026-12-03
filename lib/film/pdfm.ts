@@ -20,16 +20,17 @@ export interface PdfmScript {
   scenes?: Record<string, unknown>[];
 }
 
-/** 저장해 두는 한 편: 어느 쪽으로 만들었는지와 대본 */
+/** 저장해 두는 한 편: 어느 쪽으로 만들었는지와 대본. v=2: 새 엔진(lib/pdfm)으로 쓴 편 (lib/film/pdfm2.ts, 없으면 예전 장면 틀 stage.ts) */
 export interface PdfmShort {
   pages: number[];
   script: PdfmScript;
+  v?: number;
 }
 
 /** 쪽마다 가장 많이 보내는 단어 수 (입력 토큰 상한) */
 export const PDFM_WORDS = 400;
 /** 한 편에 쓰는 쪽 수의 상한, 한 번에 만드는 편 수의 상한 */
-export const PDFM_PAGES = 3;
+export const PDFM_PAGES = 2;
 export const PDFM_SHORTS = 6;
 /** 자료 쪽 수에 맞춘 편 수: 8쪽에 한 편꼴, 1~6편 (편당 약 $0.004라 6편이어도 $0.03 아래) */
 export const pdfmShortsFor = (pages: number): number => Math.min(PDFM_SHORTS, Math.max(1, Math.ceil(pages / 8)));
@@ -38,7 +39,7 @@ export const pdfmShortsFor = (pages: number): number => Math.min(PDFM_SHORTS, Ma
 export const PDFM_PRICE = { in: 2, cw: 2.5, cr: 0.1, out: 10 };
 
 export const PDFM_SYSTEM = `너는 StudyTok의 모션그래픽 대본 작가다. 대학 강의 PDF 몇 쪽의 단어 목록을 받는다. 쪽마다 "## p쪽번호"로 나뉘고, 각 단어 앞에 [번호]가 있다. 화면에는 그 PDF 쪽 그림이 그대로 나오고, 네가 고른 번호의 단어·공식이 그림에서 잘려 들어 올려진다.
-목표: 이 쪽들의 가장 어려운 공식이 "무슨 뜻이고 왜 그렇게 생겼는지" 중학생도 쏙 이해하게 만드는 약 60초 대본. JSON 하나로만 답한다. 시간, 위치, 색, 애니메이션은 코드가 정하니 쓰지 않는다.
+목표: 이 쪽들의 가장 어려운 공식이 "무슨 뜻이고 왜 그렇게 생겼는지" 중학생도 쏙 이해하게 만드는 1분 내외(70초 이하) 대본. JSON 하나로만 답한다. 시간, 위치, 색, 애니메이션은 코드가 정하니 쓰지 않는다.
 
 말투: 존댓말. 어려운 말 대신 일상 비유를 쓴다. 재밌고 짧게 (예: "자주 시키면 배달비가, 왕창 사면 창고비가 늘어요").
 
@@ -54,7 +55,7 @@ export const PDFM_SYSTEM = `너는 StudyTok의 모션그래픽 대본 작가다.
 - 번호는 목록에 있는 것만. "12-16"처럼 범위도 된다.
 - expr에는 변수 이름, 숫자, + - * / ^ ( ), sqrt()만. 변수는 vars의 sym이나 앞 explain의 as.
 - 숫자는 교재에서만 가져온다. 지어내지 않는다.
-- say는 40자 이내. explain은 2~5개. 퀴즈는 마지막에 하나.
+- say는 40자 이내. explain은 한 편에 2개까지. 퀴즈는 마지막에 하나. 영상은 코드가 75초에서 자른다.
 - 공식이 없는 쪽이면 핵심 용어를 intro·explain으로 풀고 quiz로 끝낸다.
 - 최상위는 {"title":"20자 이내 개념 이름","scenes":[...]}.`;
 

@@ -3,13 +3,14 @@
 // the question rises in a bottom sheet (62%, springSheet, drag to dismiss). Options are 56 px rows.
 // Wrong: the row shakes (320 ms), the right row lights up 400 ms later, a rotating line ("아쉬워요. 정답은 ②예요" …) and
 // "왜 틀렸을까요?" opens the explanation. Grading and records are the same calls as FeedView's QuizItem.
+// 12/3 기획 확정 2: 답을 안 고르고 10초가 지나면 "답 보기" (숫자·시계 없음). 누르면 정답과 해설을 같이 보이고, 틀린 문제와 똑같이 복습 목록에 담는다 (skipQuiz)
 import { useEffect, useRef, useState } from "react";
 import { markSeen, seenOf, titleOf } from "@/lib/film/store";
 import { answerMoreKey, isMoreKey, useMore } from "@/lib/film/more";
 import { misCount, recordReview, spacedOn, useStudy } from "@/lib/film/study";
 import { COPY, circled, wrongLine, type Rich } from "@/lib/film/copy";
 import { blip } from "@/components/film/PlayerAudio";
-import { quizOf, type Tag } from "@/components/film/FeedView";
+import { eyo, quizOf, skipQuiz, useReveal, type Tag } from "@/components/film/FeedView";
 import { DUR, haptic, shake } from "./motion";
 import Sheet from "./Sheet";
 import { PdfmHint } from "@/components/film/pdfm/view";
@@ -54,6 +55,8 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
   const [why, setWhy] = useState(false);
   const [line, setLine] = useState<Rich | null>(null);
   const optsRef = useRef<HTMLDivElement>(null);
+  // pick -1 = "답 보기"로 넘김
+  const canReveal = useReveal(active && pick == null && !!q);
 
   // rise when the page comes on screen; sink when it leaves
   useEffect(() => {
@@ -68,6 +71,20 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
   if (!q) return null;
   const done = pick != null;
   const ok = done && pick === q.answer;
+  const shown = pick === -1;
+  const reveal = () => {
+    if (done) return;
+    setPick(-1);
+    setLit(true);
+    setWhy(true);
+    skipQuiz(sid, k, tag);
+    onAnswer(false);
+  };
+  const revealBtn = canReveal && !done ? (
+    <button type="button" className="btn ghost freveal" style={{ marginTop: 12 }} onClick={reveal}>
+      답 보기
+    </button>
+  ) : null;
   const kick = tag === "review" ? COPY.quizReview : tag === "wrong" ? COPY.quizWrongAgain : tag === "more" ? COPY.quizMore + " · " + titleOf(sid, q.k ?? k) : COPY.quizAsk;
 
   const choose = (m: number, el: HTMLElement) => {
@@ -102,7 +119,7 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
           {q.q}
         </p>
         {done ? (
-          <p className={"t6 " + (ok ? "tblue" : "tred")}>{ok ? COPY.quizRight : COPY.quizNote}</p>
+          <p className={"t6 " + (ok ? "tblue" : shown ? "tsub" : "tred")}>{ok ? COPY.quizRight : shown ? "복습 목록에 담았어요" : COPY.quizNote}</p>
         ) : (
           <p className="t7 tsub">{COPY.quizSkip}</p>
         )}
@@ -112,9 +129,12 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
               {COPY.quizNext}
             </button>
           ) : (
-            <button type="button" className="btn primary" onClick={() => setOpen(true)}>
-              {COPY.quizOpen}
-            </button>
+            <>
+              <button type="button" className="btn primary" onClick={() => setOpen(true)}>
+                {COPY.quizOpen}
+              </button>
+              {open ? null : revealBtn}
+            </>
           )}
         </div>
       </div>
@@ -136,7 +156,20 @@ export default function TossQuiz({ sid, k, tag, streak, active, onAnswer, onNext
               );
             })}
           </div>
-          {done ? (
+          {!done ? revealBtn : null}
+          {done && shown ? (
+            <div className="tres" role="status">
+              <p className="t4">
+                정답은 <b>{q.choices[q.answer]}</b>
+                {eyo(q.choices[q.answer])}
+              </p>
+              {q.why ? <p className="t6 twhy">{q.why}</p> : null}
+              <p className="t7 tsub">{"복습 목록에 담았어요" + (spacedOn() ? " · " + COPY.quizTomorrow : "")}</p>
+              <button type="button" className="btn primary" onClick={onNext}>
+                {COPY.quizNext}
+              </button>
+            </div>
+          ) : done ? (
             <div className={"tres" + (ok ? " ok" : " no")} role="status">
               <p className="t4">{ok ? (streak >= 2 ? COPY.quizStreak(streak) : COPY.quizRight) : line ? <RichText r={line} /> : null}</p>
               {!ok ? (

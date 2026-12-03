@@ -279,3 +279,45 @@ export const waitingReviews = (): number => Object.values(load().review).filter(
 export const reviewOf = (sid: string, k: number): Review | undefined => load().review[`${sid}-${k}`];
 /** 디버그 창용: 기록 전부 */
 export const studyDump = (): Study => load();
+
+// ---------- 한 편짜리 숏폼(원본 PDF 모션그래픽 #m-<id>)의 퀴즈 (12/3 기획 확정 2) ----------
+// 시리즈가 없어 편 대본에서 퀴즈를 못 읽으니, 복습에 넣을 때 문제를 여기 따로 남긴다 (오늘 복습 #r-today가 이걸로 띄운다).
+export interface LooseQuiz {
+  q: string;
+  choices: string[];
+  answer: number;
+  why?: string;
+  title: string;
+}
+const LOOSE_KEY = "film.loose";
+let loose: Record<string, LooseQuiz> | null = null;
+function looseAll(): Record<string, LooseQuiz> {
+  if (loose) return loose;
+  loose = {};
+  try {
+    const v = JSON.parse(window.localStorage.getItem(LOOSE_KEY) || "{}") as unknown;
+    if (isObj(v))
+      for (const [key, x] of Object.entries(v))
+        if (SHORT_KEY.test(key) && isObj(x) && typeof x.q === "string" && Array.isArray(x.choices) && x.choices.length >= 2)
+          loose[key] = { q: x.q, choices: x.choices.map(String), answer: Math.floor(n(x.answer)), why: typeof x.why === "string" ? x.why : undefined, title: String(x.title || "") };
+  } catch {
+    /* 저장이 막혔거나 깨졌다 */
+  }
+  return loose;
+}
+/** 한 편짜리 숏폼의 복습 키 (시리즈 번호 규칙 SID에 맞춘다) */
+export const looseSid = (id: string): string => ("m" + id.toLowerCase().replace(/[^a-z0-9]/g, "")).slice(0, 24);
+export const looseQuiz = (sid: string, k: number): LooseQuiz | null => (typeof window === "undefined" ? null : looseAll()[`${sid}-${k}`] ?? null);
+/** 한 편짜리 숏폼에서 푼(또는 "답 보기"로 넘긴) 퀴즈를 남기고 복습 일정에 넣는다. 넘긴 문제는 틀린 문제와 똑같이(correct=false) */
+export function recordLoose(sid: string, k: number, quiz: LooseQuiz, correct: boolean): void {
+  const key = `${sid}-${k}`;
+  if (!SHORT_KEY.test(key)) return;
+  const all = { ...looseAll(), [key]: quiz };
+  loose = all;
+  try {
+    window.localStorage.setItem(LOOSE_KEY, JSON.stringify(all));
+  } catch {
+    /* 이번에 연 동안만 */
+  }
+  recordReview(sid, k, correct, false);
+}

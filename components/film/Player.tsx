@@ -7,7 +7,7 @@ import { H, SKINS, SKIN_LIST, W } from "@/lib/film";
 import { filmV2 } from "@/lib/film/flags";
 import { makeShort, useGen } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
-import { SPEEDS, getPrefs, getSeries, loadShort, sourceInfoOf, titleOf, totalOf, skinFor, useFilmStore, type LoadedShort } from "@/lib/film/store";
+import { SPEEDS, epLabel, getPrefs, getSeries, loadShort, sourceInfoOf, titleOf, totalOf, skinFor, useFilmStore, type LoadedShort } from "@/lib/film/store";
 import { isDemo, demoDaysLabel } from "@/lib/demo";
 import { REVIEW_COUNTS, clockDays, reviewCount, setClockDays, setReviewCount, setSpaced, spacedOn, stepsLabel, useStudy } from "@/lib/film/study";
 import EndSheet from "./EndSheet";
@@ -193,7 +193,8 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
   const scenes = info ? info.beats.length : 0;
   const due = view.started && !view.ended && scenes > 0 && view.beat + 1 >= Math.ceil(scenes * HOST.prefetchAt);
   const ser = getSeries(sid);
-  const ttl = (ser?.kind === "ex" ? "맛보기" : k + "편") + " · " + titleOf(sid, k);
+  const ep = ser?.kind === "ex" ? "" : epLabel(sid, k);
+  const ttl = (ser?.kind === "ex" ? "맛보기" : ep || k + "편") + " · " + titleOf(sid, k);
   const label = (ser?.kind === "ex" ? "맛보기 · " : "") + titleOf(sid, k);
   const total = ser ? totalOf(ser) : 0;
   const asks = script.beats.filter((b) => b.ask).length;
@@ -234,7 +235,7 @@ function Watch({ sid, k, sh }: PlayerProps & { sh: LoadedShort }) {
               <span>{label}</span>
             </span>
           </div>
-          {total ? <span className="count" aria-label={`${total}편 중 ${k}편`}>{`${k} / ${total}`}</span> : null}
+          {total && ep ? <span className="count">{ep}</span> : null}
           <button type="button" className="ib" aria-label={prefs.sound ? "소리 끄기" : "소리 켜기"} onClick={() => api.current?.toggleSound()}>
             <Icon name={prefs.sound ? "sound" : "mute"} />
           </button>

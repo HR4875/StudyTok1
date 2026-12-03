@@ -152,7 +152,7 @@ export default function TossHome({ paused = false }: { paused?: boolean }) {
             </span>
             <span className="tx">
               <b>{r.name}</b>
-              <span>{r.n > 1 ? `${r.n}편 중 ${r.k}편 보는 중` : "보던 곳부터"}</span>
+              <span>{r.n > 1 && r.ep ? `${r.ep} 보는 중` : "보던 곳부터"}</span>
               {r.n > 1 ? (
                 <span className="tbar" aria-hidden="true">
                   <i style={{ width: Math.round((Math.max(r.done, r.k - 1) / r.n) * 100) + "%" }} />
@@ -184,7 +184,7 @@ export default function TossHome({ paused = false }: { paused?: boolean }) {
             <Icon name="play" />
           </span>
           <span className="tx">
-            <b>9강 EOQ 공식, 60초 맛보기</b>
+            <b>9강 EOQ 공식, 1분 내외 맛보기</b>
             <span>PDF 없이 바로 · 원본 쪽에서 공식 풀이</span>
           </span>
           <span className="tchev" aria-hidden="true">

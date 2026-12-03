@@ -32,6 +32,8 @@ export const COPY = {
   makeTitle: "어떤 자료로 공부할까요?",
   makeDrop: "PDF나 강의자료를 올려 주세요",
   makeDropHint: "PDF · 워드 · 사진(PNG, JPG)",
+  /** 저작권 고지 (기획팀장 12/3 확정): 업로드 화면에 회색 한 줄 */
+  makeOwnUse: "본인 학습용으로만 써 주세요. 올린 파일은 서버에 저장하지 않고, 공유 기능도 없어요.",
   makeDropOver: "여기에 놓아 주세요",
   makeReading: "자료를 읽고 있어요",
   makePages: (pages: number, shorts: number): Rich[] => [

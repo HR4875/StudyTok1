@@ -1,6 +1,13 @@
 "use client";
 // 내 자료로 만들기: 주제, 파일, 붙여 넣은 글로 시리즈를 계획하고 1편까지 만든다. 모양은 확정안의 쪽 고르기 화면.
+import { COPY } from "@/lib/film/copy";
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { createStage } from "./pdfm/stage";
+import { loadPdfmPages } from "./pdfm/player";
+import { pdfmShortOf } from "./pdfm/view";
+import { episodePages, isV2Short } from "@/lib/film/pdfm2";
+import { dryBuild } from "@/lib/pdfm/make";
+import type { PdfmScript as Script2 } from "@/lib/pdfm/types";
 import { recommendDesign } from "@/lib/film/design";
 import { SKINS, SKIN_LIST } from "@/lib/film/skins";
 import { blocking, dismissV2, exportRun, initGen, makePlan, makeSeriesPdfm, makeSeriesV2, resumeV2, retryGen, stopGen, stopV2, useGen, USD_PER_PAGE, type V2Run } from "@/lib/film/gen";
@@ -8,12 +15,13 @@ import { filmPdfm, filmV2 } from "@/lib/film/flags";
 import { onShortReady, useProgress, type Progress } from "@/lib/film/progress";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
-import { nextPartOf } from "@/lib/film/store";
+import { dropsOf, filteredOf, filterLine, getSeries, madeKs, nextPartOf, pdfmOf, useFilmStore, type Filtered } from "@/lib/film/store";
 import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
 import { FILE_ACCEPT, getDraft, resetDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
 import { GameShell } from "./games/GameShell";
+import { SET_PAGES } from "@/lib/film/sets";
 
 type Way = "" | "pdf" | "topic" | "paste";
 const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
@@ -152,9 +160,77 @@ function ReadyToast({ sid }: { sid: string }) {
   );
 }
 
+// ---------- 원문 확인 한 줄 (12/3 기획 확정 5): 시리즈 만들기 완료 화면에만, 만든 편 모두를 모아서 ----------
+/** 편마다 조립해 본 결과 (sid:k:대본 길이) */
+const checked = new Map<string, Filtered[] | null>();
+/** 한 편을 화면 밖에서 조립해 보고, 원문에서 확인이 안 돼 빠진 장면(길이 컷 제외)을 센다. 쪽 그림을 못 구하면 null */
+async function checkEpisode(doc: string, win: number[], script: { scenes?: unknown[] }, v2 = false): Promise<Filtered[] | null> {
+  // 새 엔진 편: 만들 때와 같은 조립 검사(dryBuild)의 fails (i = 대본 장면 번호, 길이 컷은 없다)
+  if (v2) {
+    const pp = await episodePages(doc, win, false);
+    if (!pp) return null;
+    const r = dryBuild(pp, script as Script2);
+    const sc = script.scenes || [];
+    return r.fails.map((f) => filteredOf(f.i != null && f.i >= 0 ? sc[f.i] : null, win));
+  }
+  const pages = await loadPdfmPages(doc, win);
+  if (!Object.keys(pages).length) return null;
+  // 재는 값이 0이 되지 않게 화면 밖에 잠깐 붙인다
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-20000px;top:0;width:1080px;height:1920px;visibility:hidden;pointer-events:none";
+  document.body.appendChild(host);
+  try {
+    const r = createStage(host).build(pages, script as Parameters<ReturnType<typeof createStage>["build"]>[1]) as { log: string[]; fails?: { i?: number; pages?: number[] }[] };
+    const sc = script.scenes || [];
+    // 새 엔진은 fails(i = 대본 장면 번호)를 준다. 예전 장면 틀은 로그로 짚는다
+    if (Array.isArray(r.fails)) return r.fails.map((f) => filteredOf(f.pages?.length ? f : f.i != null && f.i >= 0 ? sc[f.i] : null, win));
+    return dropsOf(sc, r.log || []).filter((d) => !d.len).map((d) => filteredOf(sc[d.i], win));
+  } catch {
+    return null;
+  } finally {
+    host.remove();
+  }
+}
+/** "6편 완성됐어요" 밑 한 줄: 다 세기 전에는 비워 둔다 */
+export function FilterLine({ sid, className, style }: { sid: string; className?: string; style?: React.CSSProperties }) {
+  useFilmStore();
+  const [, bump] = useState(0);
+  const s = getSeries(sid);
+  const doc = pdfmOf(sid)?.doc || "";
+  const eps = (s ? madeKs(s) : []).map((k) => ({ k, sh: pdfmShortOf(sid, k) })).filter((x) => !!x.sh);
+  const keyOf = (k: number, n: number) => `${sid}:${k}:${n}`;
+  const sig = eps.map((x) => keyOf(x.k, x.sh!.script.scenes?.length || 0)).join(",");
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      for (const x of eps) {
+        const key = keyOf(x.k, x.sh!.script.scenes?.length || 0);
+        if (checked.has(key) || !doc) continue;
+        checked.set(key, await checkEpisode(doc, x.sh!.pages, x.sh!.script, isV2Short(x.sh)).catch(() => null));
+        if (live) bump((n) => n + 1);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // sig가 같으면 같은 편들이다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, doc]);
+  if (!eps.length) return null;
+  const rs = eps.map((x) => checked.get(keyOf(x.k, x.sh!.script.scenes?.length || 0)));
+  if (rs.some((r) => r === undefined)) return null;
+  const ok = rs.filter((r): r is Filtered[] => !!r);
+  if (!ok.length) return null;
+  return (
+    <p className={"filterline" + (className ? " " + className : "")} style={style}>
+      {filterLine(ok.flat())}
+    </p>
+  );
+}
+
 /** 큰 제목: 지금 단계를 한 줄로 */
 function headline(run: V2Run, p: Progress, finished: boolean): string {
-  if (finished) return run.stage === "done" ? "다 만들었어요" : `${p.readyShorts}편을 만들었어요`;
+  if (finished) return run.stage === "done" ? (p.readyShorts ? `${p.readyShorts}편 완성됐어요` : "다 만들었어요") : `${p.readyShorts}편을 만들었어요`;
   if (p.readyShorts) return `${p.readyShorts}편 볼 수 있어요`;
   if (run.stage === "inventory") return p.items ? `개념 ${p.items}개 찾았어요` : "쪽마다 개념을 찾고 있어요";
   if (run.stage === "map") return "편을 나누고 있어요";
@@ -197,6 +273,7 @@ function MakingV2({ run, file }: { run: V2Run; file: string }) {
       <div className="mid">
         {game ?? <CardStack label={run.titles.length ? run.titles[run.titles.length - 1] : p.terms.length ? p.terms[p.terms.length - 1] : "개념 찾는 중"} />}
         <h2 role="status">{headline(run, p, finished)}</h2>
+        {finished && sid ? <FilterLine sid={sid} className="tip" /> : null}
         <div className="pbar" aria-hidden="true">
           <i style={{ width: p.pct + "%" }} />
         </div>
@@ -522,9 +599,10 @@ export default function MakeView() {
           />
         </label>
         ) : null}
+        {how === "pdf" ? <p className="ownuse">{COPY.makeOwnUse}</p> : null}
         {how === "pdf" && d.pages && d.pages.length > 1 ? (
           <div className="pick">
-            <h2>어디까지 만들까요?</h2>
+            <h2>{d.pages.length > SET_PAGES ? "분량이 많아요. 어느 부분부터 만들까요?" : "어디까지 만들까요?"}</h2>
             <p className="sub">{`전체 ${last}쪽` + (amount ? ` · 고른 ${amount.pages}쪽 약 ${amount.chars.toLocaleString("ko-KR")}자` : "")}</p>
             {chips.length ? (
               <div className="chips" role="group" aria-label="읽을 쪽 빨리 고르기">
