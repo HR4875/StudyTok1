@@ -1,7 +1,22 @@
 "use client";
 // 한 편이 끝난 뒤 올라오는 끝 화면 (확정안): 개념 카드(그림 칸, 이름, 한 줄 정리, 용어), 퀴즈 두 개와 해설 시트, 완주 칸.
+// v2 (FILM_V2, design-final §3.4): 대본에 시험용 STUDY가 있으면 퀴즈 칸이 ExamQuiz가 된다. 객관식·숫자(NumPad)·서술형(RecallCard)을
+// 모두 풀고, 틀린 문제는 2문제 뒤에 다시 나오며(같은 자리 다시 풀기), 틀린 답은 오개념 카드가 왜 틀렸는지 설명한다. 그 아래 기말형 연습.
+// v2가 꺼져 있거나 v1 대본이면 예전 그대로다.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Script } from "@/lib/film";
+import type { Quiz, Script } from "@/lib/film";
+import type { Problem } from "@/lib/film/core";
+import { filmV2 } from "@/lib/film/flags";
+import { fmtNum, gradeNum, type SelfGrade, type TimeUnit } from "@/lib/film/grade";
+import { misOf } from "@/lib/film/mis9";
+import { bumpMis, relearn } from "@/lib/film/study";
+import NumPad from "./NumPad";
+import { tossAnswer } from "@/components/toss/motion";
+import { tossOn } from "@/components/toss/ui";
+/** grey-ramp UI (§8.4) keeps to 해요체: the short exclamations get polite forms there; the default UI is unchanged */
+const say = (base: string, toss: string): string => (tossOn() ? toss : base);
+import ProblemCard, { MisCard } from "./ProblemCard";
+import RecallCard from "./RecallCard";
 import { blocking, makeShort, initGen, useGen } from "@/lib/film/gen";
 import { entryOf, getSeries, markSeen, seenOf, titleOf, totalOf, useFilmStore, type Series, type ShortEntry } from "@/lib/film/store";
 import { burstFrom } from "./fx";
@@ -20,6 +35,11 @@ const reduced = () => {
 
 /** 이 편을 누가 어떻게 썼고 AI 비용이 얼마였는지 */
 export function costLine(e: ShortEntry, s: Series | null): string {
+  const t = costLineBase(e, s);
+  // grey-ramp UI (§8.4): 해요체 throughout
+  return tossOn() ? t.replace(/였습니다/g, "였어요").replace(/않았습니다/g, "않았어요").replace(/왔습니다/g, "왔어요") : t;
+}
+function costLineBase(e: ShortEntry, s: Series | null): string {
   const share = s ? s.planShare : 0;
   if (e.from === "ex") return e.note || "사람이 직접 쓴 본보기 대본이에요. AI 비용은 들지 않았습니다.";
   if (e.from === "built") {
@@ -46,6 +66,8 @@ export interface EndSheetProps {
   script: Script;
   entry: ShortEntry;
   onReplay: () => void;
+  /** v2: 오답 카드와 기말형 연습의 "원문 p.N"을 누르면 (WP6이 SourceSheet에 잇는다) */
+  onSource?: (ref: string) => void;
 }
 
 /** 한 줄 정리에서 형광펜을 칠 핵심어: 용어 가운데 문장에 들어 있는 첫 것, 없으면 편 제목 */
@@ -85,13 +107,19 @@ const Mark = ({ ok }: { ok: boolean }) => (
   </svg>
 );
 
-export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetProps) {
+export default function EndSheet({ sid, k, script, entry, onReplay, onSource }: EndSheetProps) {
   useFilmStore();
   const gen = useGen();
   useEffect(() => {
     initGen();
   }, []);
-  const quiz = (script.quiz ?? []).slice(0, 2);
+  // 끝 화면은 영상이 끝난 뒤 브라우저에서만 그려지므로 처음부터 스위치를 읽어도 된다
+  const [v2] = useState(filmV2);
+  const exam = v2 && hasExam(script);
+  const examList = exam ? examQuizzes(script) : [];
+  const [examFirst, setExamFirst] = useState<(boolean | null)[]>([]);
+  // v2가 꺼져 있으면 객관식만 (숫자·서술형 문제는 보기가 없다). v1 대본은 모두 객관식이라 예전과 같다
+  const quiz = exam ? [] : (script.quiz ?? []).filter((q) => !q.kind || q.kind === "mcq").slice(0, 2);
   const terms = (script.plan?.terms ?? []).slice(0, 3);
   // 고른 보기. 두 번 눌러도 한 번만 센다
   const [picks, setPicks] = useState<number[]>([]);
@@ -211,7 +239,8 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
 
   // 콤보: 영상 속 질문부터 이어서 맞힌 수 (두 번째 연속 정답부터 COMBO ×2)
   const askOk = seenOf(sid, k)?.ask;
-  const results = picks.map((p, m) => p === quiz[m].answer);
+  const results = exam ? examFirst.filter((x): x is boolean => x != null) : picks.map((p, m) => p === quiz[m].answer);
+  const quizN = exam ? examList.length : quiz.length;
   const streakAt: number[] = [];
   let run = askOk === true ? 1 : 0;
   for (const r of results) {
@@ -220,7 +249,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
   }
   const best = Math.max(askOk === true ? 1 : 0, ...streakAt);
   const right = results.filter(Boolean).length;
-  const wrong = quiz.map((q, m) => ({ q, m })).filter(({ m }) => picks[m] != null && !results[m]);
+  const wrong = exam ? examList.map((q, m) => ({ q, m })).filter(({ m }) => examFirst[m] === false) : quiz.map((q, m) => ({ q, m })).filter(({ m }) => picks[m] != null && !results[m]);
 
   const name = script.title || titleOf(sid, k);
   const take = script.takeaway || script.plan?.goal || "";
@@ -255,6 +284,35 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
           ))}
         </div>
       )}
+      {exam && examList.length > 0 ? (
+        <ExamQuiz
+          list={examList}
+          script={script}
+          onSource={onSource}
+          onFirst={(first) => {
+            setExamFirst(first);
+            // 처음 푼 결과만, 앞에서부터 이어서 푼 데까지 기록한다 (오답노트·복습이 읽는 자리)
+            const upto = first.findIndex((x) => x == null);
+            markSeen(sid, k, { quiz: (upto < 0 ? first : first.slice(0, upto)).map((x) => x === true) });
+          }}
+          onFinish={() => {
+            const target = finRef.current?.parentElement;
+            window.requestAnimationFrame(() => {
+              try {
+                target?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+              } catch {
+                /* 스크롤은 없어도 된다 */
+              }
+              finRef.current?.focus({ preventScroll: true });
+            });
+          }}
+        />
+      ) : null}
+      {exam && script.probs && script.probs.length > 0 ? (
+        <div className="qz">
+          <ProblemCard prob={script.probs[0]} mis={script.mis} onSource={onSource} onMis={bumpMis} />
+        </div>
+      ) : null}
       {quiz.length > 0 && (
         <div className="qz">
           {quiz.slice(0, shown).map((q, i) => {
@@ -301,7 +359,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
                 <div className={"why" + (open === i ? " sr" : "")} role="status">
                   {done ? (
                     <>
-                      <b className={ok ? "ok" : "no"}>{ok ? "정답!" : "아깝다!"}</b>
+                      <b className={ok ? "ok" : "no"}>{ok ? say("정답!", "정답이에요") : say("아깝다!", "아쉬워요")}</b>
                       {(ok ? "" : `정답은 ${q.choices[q.answer]}. `) + (q.why || "")}
                     </>
                   ) : (
@@ -314,7 +372,7 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
                       <span className="xi">
                         <Mark ok={ok} />
                       </span>
-                      {ok ? "정답이에요!" : "아깝다!"}
+                      {ok ? say("정답이에요!", "정답이에요") : say("아깝다!", "아쉬워요")}
                     </div>
                     {!ok ? (
                       <p className="xa" aria-hidden="true">
@@ -350,11 +408,11 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
         <p className="sub">{(s && s.kind !== "ex" ? (s.title || "") + " · " + k + "편" : "맛보기") + (s && s.kind !== "ex" && n ? ` / ${n}편` : "")}</p>
         <div className="stats">
           <div>
-            <b>{askOk === true ? "맞힘" : askOk === false ? "아깝다" : "-"}</b>
+            <b>{askOk === true ? "맞힘" : askOk === false ? say("아깝다", "아쉬워요") : "-"}</b>
             <span>영상 속 질문</span>
           </div>
           <div className="hi">
-            <b>{quiz.length ? `${right}/${quiz.length}` : "-"}</b>
+            <b>{quizN ? `${right}/${quizN}` : "-"}</b>
             <span>퀴즈 정답</span>
           </div>
           <div>
@@ -388,6 +446,213 @@ export default function EndSheet({ sid, k, script, entry, onReplay }: EndSheetPr
         </p>
         {cost && <p className="cost">{cost}</p>}
       </div>
+    </div>
+  );
+}
+
+// ---------- v2 시험 퀴즈 (design-final §3.4) ----------
+/** 대본에 시험용 STUDY가 있는지: 숫자·서술형 문제, 오개념이 달린 보기, 시험형 문제, 기말형 연습 */
+export function hasExam(script: Script): boolean {
+  return !!(script.probs && script.probs.length) || (script.quiz ?? []).some((q) => (q.kind && q.kind !== "mcq") || !!q.exam || (q.mis ?? []).some(Boolean));
+}
+/** 이 화면에서 풀 수 있는 문제들 (최대 5개): 객관식은 보기 2개 이상, 숫자는 ans, 서술형은 채점 기준이 있어야 한다 */
+function examQuizzes(script: Script): Quiz[] {
+  return (script.quiz ?? [])
+    .filter((q) => (q.kind === "num" ? !!q.ans : q.kind === "recall" ? !!(q.rubric && q.rubric.length) : q.choices.length >= 2))
+    .slice(0, 5);
+}
+/** 이 문제가 노리는 오개념들 */
+const trapsOf = (q: Quiz): string[] => [...(q.mis ?? []), ...(q.wrong ?? []).map((w) => w.mis)].filter((x): x is string => !!x);
+/** 같은 함정을 노리는 다른 문제: 이 화면의 다른 퀴즈, 없으면 그 오개념이 걸린 기말형 연습 (다른 숫자로) */
+function sameTrap(list: Quiz[], i: number, mis: string, probs: Problem[] | undefined): { j: number } | { p: Problem } | null {
+  const j = list.findIndex((q, m) => m !== i && trapsOf(q).includes(mis));
+  if (j >= 0) return { j };
+  const p = (probs ?? []).find((x) => x.steps.some((s) => s.mis === mis));
+  return p ? { p } : null;
+}
+
+/** 한 번 푼 기록. tries: 이 문제를 몇 번째 푸는지 */
+interface Attempt {
+  i: number;
+  tries: number;
+  done?: boolean;
+  ok?: boolean;
+  /** 객관식: 고른 보기 */
+  pick?: number;
+  /** 숫자: 입력한 글과 고른 단위 */
+  text?: string;
+  unit?: TimeUnit;
+  self?: SelfGrade;
+  mis?: string;
+  /** 이 오개념에 몇 번째 걸렸는지 */
+  count?: number;
+  /** 숫자 답의 정답 값 */
+  want?: number;
+}
+const MAX_TRIES = 3;
+
+function ExamQuiz({ list, script, onSource, onFirst, onFinish }: { list: Quiz[]; script: Script; onSource?: (ref: string) => void; onFirst: (first: (boolean | null)[]) => void; onFinish: () => void }) {
+  const [queue, setQueue] = useState<number[]>(() => list.map((_, i) => i));
+  const [atts, setAtts] = useState<Attempt[]>(() => [{ i: 0, tries: 1 }]);
+  const [first, setFirst] = useState<(boolean | null)[]>(() => list.map(() => null));
+  const [drill, setDrill] = useState<{ at: number; p: Problem } | null>(null);
+  const lastRef = useRef<HTMLDivElement>(null);
+  const seenN = useRef(1);
+
+  // 새 문제가 붙으면 그 자리로 스크롤하고 초점을 옮긴다
+  useEffect(() => {
+    if (atts.length <= seenN.current) return;
+    seenN.current = atts.length;
+    const el = lastRef.current;
+    if (!el) return;
+    window.requestAnimationFrame(() => {
+      try {
+        el.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+      } catch {
+        /* 스크롤은 없어도 된다 */
+      }
+      el.querySelector<HTMLElement>(".opt, .npad button, textarea")?.focus({ preventScroll: true });
+    });
+  }, [atts.length]);
+
+  const finish = (a: Attempt, at?: Element | null) => {
+    const ok = !!a.ok;
+    blip(ok);
+    // grey-ramp UI only (no-op otherwise): haptics, the confirm check for a right number, the wrong shake
+    const kind = list[a.i].kind;
+    tossAnswer(ok, kind === "num" ? "num" : kind === "recall" ? "recall" : "mcq", at ?? lastRef.current);
+    if (ok && at) burstFrom(at, undefined, 18);
+    let count: number | undefined;
+    if (!ok && a.mis) count = bumpMis(a.mis);
+    setAtts((xs) => xs.map((x, n) => (n === xs.length - 1 ? { ...a, done: true, count } : x)));
+    if (first[a.i] == null) {
+      const f = first.map((x, n) => (n === a.i ? ok : x));
+      setFirst(f);
+      onFirst(f);
+    }
+  };
+
+  /** 다음 문제: 틀렸으면 2문제 뒤에 다시 (세 번째까지), 맞혔으면 빠진다 */
+  const goOn = (cur: Attempt, front?: number) => {
+    setDrill(null);
+    const pass = cur.self ? cur.self !== "wrong" : !!cur.ok;
+    let q = relearn(queue, pass || cur.tries >= MAX_TRIES);
+    if (front != null) q = [front, ...q.filter((x) => x !== front)];
+    setQueue(q);
+    if (!q.length) return onFinish();
+    const i = q[0];
+    setAtts((xs) => [...xs, { i, tries: xs.filter((x) => x.i === i).length + 1 }]);
+  };
+
+  const left = queue.length;
+  return (
+    <div className="qz">
+      {atts.map((a, n) => {
+        const q = list[a.i];
+        const active = n === atts.length - 1;
+        const kind = q.kind === "num" ? "num" : q.kind === "recall" ? "recall" : "mcq";
+        const last = active && a.done;
+        const rightText = kind === "num" ? fmtNum(a.want) + (q.unit ? ` ${q.unit}` : "") : kind === "mcq" ? q.choices[q.answer] : "";
+        const trap = !a.ok && a.mis ? sameTrap(list, a.i, a.mis, script.probs) : null;
+        const nextLabel = left <= 1 && (a.ok || a.self === "correct" || a.self === "partial" || a.tries >= MAX_TRIES) ? "결과 보기 →" : "다음 문제 →";
+        return (
+          <div className="qb" key={n} ref={active ? lastRef : undefined}>
+            <div className="qhead">
+              <span className="label ink">{`QUIZ #${a.i + 1}`}</span>
+              {a.tries > 1 ? <span className="label soft">다시 풀기</span> : null}
+              {q.exam ? <span className="label red">시험형</span> : null}
+              <span className="sr">{` (${list.length}문제 중)`}</span>
+            </div>
+            <div className={"q" + (q.q.length > 34 ? " long" : "")}>{q.q}</div>
+            {kind === "mcq" ? (
+              <div className="opts">
+                {q.choices.map((c, m) => {
+                  const st = a.done ? (m === q.answer ? " right" + (m === a.pick ? " picked" : "") : m === a.pick ? " wrong" : " dim") : "";
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      className={"opt" + st}
+                      aria-disabled={!!a.done || !active}
+                      onClick={(e) => {
+                        if (a.done || !active) return;
+                        finish({ ...a, pick: m, ok: m === q.answer, mis: m === q.answer ? undefined : q.mis?.[m] || undefined }, e.currentTarget);
+                      }}
+                    >
+                      <span className="n" aria-hidden="true">
+                        {m + 1}
+                      </span>
+                      <span className="t">
+                        {c}
+                        {a.done && m === q.answer ? (
+                          <span className="tick" aria-hidden="true">
+                            ✓
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : kind === "num" ? (
+              a.done ? (
+                <div className={"numgot" + (a.ok ? " ok" : " no")}>{`내 답 ${a.text ?? ""}${a.unit ? ` ${a.unit}` : q.unit && q.unitKind !== "time" ? ` ${q.unit}` : ""}`}</div>
+              ) : active ? (
+                <NumPad
+                  key={n}
+                  unit={q.unit}
+                  unitKind={q.unitKind}
+                  label={q.q}
+                  onSubmit={(text, unit) => {
+                    const g = gradeNum(text, q, { unit });
+                    finish({ ...a, text, unit, ok: g.ok, mis: g.mis, want: g.want }, lastRef.current);
+                  }}
+                />
+              ) : null
+            ) : a.done || active ? (
+              <RecallCard
+                key={n}
+                quiz={q}
+                graded={a.self}
+                onGrade={(g) => finish({ ...a, self: g, ok: g === "correct" }, g === "correct" ? lastRef.current : null)}
+              />
+            ) : null}
+            {a.done && (a.ok || kind === "recall") ? (
+              <div className="why" role="status">
+                <b className={a.ok ? "ok" : "no"}>{a.ok ? say("정답!", "정답이에요") : a.self === "partial" ? "절반은 왔어요" : say("다음엔 꼭!", "다음엔 맞힐 수 있어요")}</b>
+                {kind === "recall" ? "" : q.why || ""}
+              </div>
+            ) : null}
+            {a.done && !a.ok && kind !== "recall" ? (
+              <MisCard
+                mis={misOf(a.mis, script.mis)}
+                right={rightText}
+                why={q.why}
+                srcRef={q.ref}
+                count={a.count}
+                onSource={onSource}
+                onMore={
+                  last && trap
+                    ? () => {
+                        if ("j" in trap) goOn(a, trap.j);
+                        else setDrill({ at: n, p: trap.p });
+                      }
+                    : undefined
+                }
+                next={last ? { label: a.tries < MAX_TRIES ? "알겠어요, 다음 →" : nextLabel, onClick: () => goOn(a) } : undefined}
+              />
+            ) : null}
+            {drill && drill.at === n ? (
+              <ProblemCard prob={drill.p} variant={drill.p.variants.length ? 0 : -1} mode="solo" mis={script.mis} onSource={onSource} onMis={bumpMis} />
+            ) : null}
+            {last && (a.ok || kind === "recall") ? (
+              <button type="button" className="btn primary" onClick={() => goOn(a)}>
+                {nextLabel}
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

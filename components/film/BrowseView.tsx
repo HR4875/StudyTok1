@@ -52,6 +52,17 @@ export default function BrowseView({ paused }: { paused: boolean }) {
       </header>
       <Section title="바로 볼 수 있는 시리즈">
         <div className="cards">
+          {/* 1202: 원본 PDF 모션그래픽 예시 (AI 없이 바로) */}
+          <a className="scard" href="#m-ex">
+            <span className="tab">NEW : 원본 PDF 풀이</span>
+            <div>
+              <h3>EOQ: 한 번에 몇 개씩 주문할까?</h3>
+              <div className="meta">공급사슬관리 9강 p.17~19 · 60초 · 퀴즈 1개</div>
+            </div>
+            <div className="poster">
+              <img src="/pdfm/eoq9-poster.jpg" alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+            </div>
+          </a>
           {built.map((s) => {
             const have = madeKs(s);
             return (

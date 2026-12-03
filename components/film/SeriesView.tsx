@@ -1,15 +1,21 @@
 "use client";
 // 시리즈 한 개: 트랙 라벨, 제목, 편 목록. 있는 편은 바로 보고, 없는 편은 그 자리에서 만든다.
-import { useEffect, useState } from "react";
+import MockBan from "./MockBan";
+import { useEffect, useMemo, useState } from "react";
 import { blocking, initGen, makeShort, stopGen, useGen, type GenState } from "@/lib/film/gen";
 import { HOST } from "@/lib/film/host";
+import type { LedgerItem } from "@/lib/film/ledger";
+import { checkCoverage, type Coverage } from "@/lib/film/plan";
 import { FILM_LIMITS } from "@/lib/film/types";
-import { coverOf, coversOfFile, nextRangeOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
+import { coverOf, coversOfFile, nextRangeOf, loadShort, madeKs, pagesOf, removeSeries, seenOf, sourceInfoOf, titleOf, totalOf, useFilmStore, getSeries, type Series } from "@/lib/film/store";
+import { SourceCrop } from "./ExplainSheet";
 import { secs } from "./format";
 import { continueRange } from "./makeDraft";
 import { MoreBox } from "./MoreQuiz";
 import { Icon } from "./icons";
 import { Back, Check, busyLine, useNow } from "./parts";
+import SourceSheet from "./SourceSheet";
+import { tossOn } from "@/components/toss/ui";
 
 function ShortRow({ s, k, first, gen, now }: { s: Series; k: number; first: boolean; gen: GenState; now: number }) {
   const sid = s.id;
@@ -122,6 +128,111 @@ function CoverBox({ id }: { id: string }) {
   );
 }
 
+// ---------- v2: 자료를 빠짐없이 다뤘는지 (design-final §2.4) ----------
+
+const KIND_NAME: Record<string, string> = {
+  def: "정의",
+  list: "목록",
+  formula: "공식",
+  figure: "그림",
+  example: "예제",
+  step: "풀이 단계",
+  mechanism: "원리",
+  case: "사례",
+  process: "과정",
+  table: "표",
+  caveat: "주의",
+};
+
+/** v2 시리즈의 점검 결과 (1단계 목록이 있는 시리즈만. v1 시리즈는 null) */
+function useCoverage(s: Series): Coverage | null {
+  const plan = s.plan;
+  const info = sourceInfoOf(s.id);
+  const key = info ? `${info.pages}|${info.figures.join(",")}|${info.blank.join(",")}` : "";
+  const made = s.shorts;
+  return useMemo(() => {
+    if (!plan || !plan.ledger || !key) return null;
+    const i = sourceInfoOf(s.id);
+    if (!i) return null;
+    // 만든 편이 있으면 C4–C7(이유, 예제 숫자, 기술, 기호)도 본다
+    const shorts: Record<number, string> = {};
+    for (const [k, e] of Object.entries(made)) if (e && e.raw) shorts[Number(k)] = e.raw;
+    const cov = checkCoverage(plan, plan.ledger, { pages: i.pages || undefined, figures: i.figures, blank: i.blank, ...(Object.keys(shorts).length ? { shorts } : {}) });
+    return cov;
+  }, [plan, key, s.id, made]);
+}
+
+/** ITEM 한 개: 종류·쪽·내용, 원문 조각, 원문 보기 */
+function ItemCard({ sid, it, tag, onSource }: { sid: string; it: LedgerItem; tag: string; onSource: (it: LedgerItem) => void }) {
+  return (
+    <li className="covitem">
+      <div className="ch">
+        <span className="ctag">{tag}</span>
+        <span className="ck">{`${KIND_NAME[it.kind] || it.kind} · p.${it.pages.length > 1 ? `${it.pages[0]}-${it.pages[it.pages.length - 1]}` : it.page}`}</span>
+      </div>
+      <p className="ct">{it.text}</p>
+      {it.why ? <p className="cw">{`왜? ${it.why}`}</p> : null}
+      <SourceCrop sid={sid} page={it.page} item={it.box ? it.id : undefined} />
+      <button type="button" className="linkbtn" onClick={() => onSource(it)}>
+        {`원문 p.${it.page} 보기`}
+      </button>
+    </li>
+  );
+}
+
+/** 시리즈 머리의 한 줄: "자료 47쪽 중 46쪽 반영 · 핵심 49개 중 49개 · 빈 페이지 1". 누르면 빠진 것과 부록으로 뺀 것 */
+function CoverageHead({ sid, cov, done }: { sid: string; cov: Coverage; done: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [src, setSrc] = useState<LedgerItem | null>(null);
+  const st = cov.stats;
+  const rest = [...cov.uncovered.map((it) => ({ it, tag: "빠짐" })), ...cov.appendix.map((it) => ({ it, tag: "글 카드" }))];
+  // 만든 편의 점검 C4–C7 (이유, 예제 숫자, 계산 문제, 기호): 펼치면 보인다
+  const checks = cov.issues.filter((x) => /^C[4-7]$/.test(x.code));
+  const openable = rest.length > 0 || checks.length > 0;
+  // 다 만든 뒤에도 어느 편에도 없는 ITEM은 "빠진 개념" 카드로 보여 준다 (AI를 다시 부르지 않는다)
+  const missing = done ? cov.uncovered : [];
+  return (
+    <>
+      <section className="covhead" aria-label="자료를 얼마나 다뤘는지">
+        <button type="button" className="covline" aria-expanded={open} disabled={!openable} onClick={() => setOpen((o) => !o)}>
+          <span>
+            자료 <b>{`${st.pages}쪽`}</b> 중 <b>{`${st.pagesUsed}쪽`}</b> 반영 · 핵심 <b>{`${st.vital}개`}</b> 중 <b>{`${st.vitalCovered}개`}</b>
+            {st.items > st.vital ? ` · 전체 ${st.items}개 중 ${st.itemsCovered}개` : ""}
+            {st.blank ? ` · 빈 페이지 ${st.blank}` : ""}
+          </span>
+          {openable ? <Icon name="down" /> : null}
+        </button>
+        {open && rest.length ? (
+          <ul className="covlist">
+            {rest.slice(0, 40).map(({ it, tag }) => (
+              <ItemCard key={it.id} sid={sid} it={it} tag={tag} onSource={setSrc} />
+            ))}
+          </ul>
+        ) : null}
+        {open && checks.length ? (
+          <div className="covchecks">
+            {checks.slice(0, 12).map((x, i) => (
+              <p key={i} className="fine">{x.msg}</p>
+            ))}
+          </div>
+        ) : null}
+      </section>
+      {missing.length ? (
+        <section className="covmiss" aria-label="빠진 개념">
+          <h2>{`빠진 개념 ${missing.length}개`}</h2>
+          <p className="fine">영상에 들어가지 못한 내용이에요. 원문과 같이 읽어 보세요.</p>
+          <ul className="covlist">
+            {missing.slice(0, 40).map((it) => (
+              <ItemCard key={it.id} sid={sid} it={it} tag="빠진 개념" onSource={setSrc} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {src ? <SourceSheet sid={sid} page={src.page} item={src.box ? src.id : undefined} find={src.box ? undefined : src.text} onClose={() => setSrc(null)} /> : null}
+    </>
+  );
+}
+
 /** 내가 만든 시리즈 지우기: 한 번 더 묻고 지운다 */
 function DeleteSeries({ id }: { id: string }) {
   const [asking, setAsking] = useState(false);
@@ -139,7 +250,8 @@ function DeleteSeries({ id }: { id: string }) {
             지우기
           </button>
           <button className="btn ghost small" type="button" onClick={() => setAsking(false)}>
-            취소
+            {/* the grey-ramp UI never says 취소 (§8.4) */}
+            {tossOn() ? "닫기" : "취소"}
           </button>
         </>
       ) : (
@@ -165,6 +277,9 @@ function splitTitle(t: string): { title: string; tag: string } {
   if (lead) title = lead[1];
   return { title, tag };
 }
+
+/** 훅을 늘 같은 순서로 부르려고 시리즈가 없을 때 넘기는 빈 시리즈 */
+const EMPTY_SERIES: Series = { id: "", kind: "ex", kicker: "", title: "", plan: null, planText: "", planShare: 0, cut: false, shorts: {} };
 
 function noteOf(gen: GenState, id: string): string {
   // 한 번에 하나만 만든다: 다른 곳에서 만드는 중이면 단추가 꺼져 있는 까닭을 알린다
@@ -224,6 +339,7 @@ export default function SeriesView({ id }: { id: string }) {
   const mine = !!gen.busy && gen.busy.kind === "short" && gen.busy.sid === id ? gen.busy : null;
   const now = useNow(!!mine);
   const [open, setOpen] = useState(false);
+  const cov = useCoverage(getSeries(id) ?? EMPTY_SERIES);
   // 서버 확인이 앞에서 실패했으면 이 화면에 들어올 때 다시 묻는다
   useEffect(() => {
     initGen();
@@ -265,6 +381,8 @@ export default function SeriesView({ id }: { id: string }) {
         </div>
         <b>{`${done}편 봤어요`}</b>
       </div>
+      {gen.mock ? <MockBan /> : null}
+      {cov ? <CoverageHead sid={id} cov={cov} done={have.length >= n} /> : null}
       <CoverBox id={id} />
       {s.plan.after ? (
         <div className="after">
@@ -297,7 +415,7 @@ export default function SeriesView({ id }: { id: string }) {
       {have.length < n && noteOf(gen, id) ? <p className="note">{noteOf(gen, id)}</p> : null}
       {s.kind === "mine" ? (
         <>
-          {s.cut ? <p className="fine ex">계획이 길어서 끝까지 받지 못한 편은 뺐어요.</p> : null}
+          {s.cut ? <p className="fine ex">자료나 계획이 길어서 다 담지 못한 부분은 뺐어요.</p> : null}
           <DeleteSeries key={id} id={id} />
         </>
       ) : null}

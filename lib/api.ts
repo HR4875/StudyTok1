@@ -34,7 +34,7 @@ interface StreamOpts {
   onStatus?: (message: string) => void;
   /** 찾은 개념 이름과 개념마다 고른 그림 틀 (개념 뽑기 중에도 조금씩 온다) */
   onFound?: (terms: string[], templates: string[]) => void;
-  onDelta?: (chars: number) => void;
+  onDelta?: (chars: number, text?: string) => void;
 }
 
 export async function postStream<T>(url: string, body: unknown, opts: StreamOpts = {}): Promise<{ data: T; usage?: Usage }> {
@@ -81,7 +81,7 @@ export async function postStream<T>(url: string, body: unknown, opts: StreamOpts
     }
     if (ev.type === "status") opts.onStatus?.(ev.message);
     else if (ev.type === "found") opts.onFound?.(ev.terms, ev.templates ?? []);
-    else if (ev.type === "delta") opts.onDelta?.(ev.text.length);
+    else if (ev.type === "delta") opts.onDelta?.(ev.text.length, ev.text);
     else if (ev.type === "done") result = { data: ev.data, usage: ev.usage };
     else if (ev.type === "error") throw new ApiError(ev.message, ev.code ?? "ERROR");
   };

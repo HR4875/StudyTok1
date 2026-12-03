@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { blocking, getGen, makeShort } from "@/lib/film/gen";
 import { getSeries, pagesOf, titleOf } from "@/lib/film/store";
 import { REPORT_REASONS, reasonLabel, reportOf, sendReport, type Report } from "@/lib/report";
+import { tossOn } from "@/components/toss/ui";
 
 export const filmReportKey = (sid: string, k: number) => `film:${sid}:${k}`;
 export const isReported = (sid: string, k: number) => !!reportOf(filmReportKey(sid, k));
@@ -73,7 +74,7 @@ export default function ReportSheet({ sid, k, onClose }: { sid: string; k: numbe
           </>
         )}
         <button type="button" className="btn ghost" onClick={onClose}>
-          {done ? "닫기" : "취소"}
+          {done || tossOn() ? "닫기" : "취소"}
         </button>
       </div>
     </div>

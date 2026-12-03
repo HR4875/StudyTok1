@@ -1,16 +1,19 @@
 "use client";
 // 내 자료로 만들기: 주제, 파일, 붙여 넣은 글로 시리즈를 계획하고 1편까지 만든다. 모양은 확정안의 쪽 고르기 화면.
-import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { recommendDesign } from "@/lib/film/design";
 import { SKINS, SKIN_LIST } from "@/lib/film/skins";
-import { blocking, initGen, makePlan, retryGen, stopGen, useGen } from "@/lib/film/gen";
+import { blocking, dismissV2, exportRun, initGen, makePlan, makeSeriesPdfm, makeSeriesV2, resumeV2, retryGen, stopGen, stopV2, useGen, USD_PER_PAGE, type V2Run } from "@/lib/film/gen";
+import { filmPdfm, filmV2 } from "@/lib/film/flags";
+import { onShortReady, useProgress, type Progress } from "@/lib/film/progress";
 import { HOST } from "@/lib/film/host";
 import { pagesIn, pickPages } from "@/lib/film/plan";
 import { nextPartOf } from "@/lib/film/store";
 import { FILM_LIMITS } from "@/lib/film/types";
 import { Icon } from "./icons";
-import { FILE_ACCEPT, getDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
+import { FILE_ACCEPT, getDraft, resetDraft, setDraft, sourceOf, takeFiles, useDraft, type MakeDraft } from "./makeDraft";
 import { CardStack, Check, busyLine, useNow } from "./parts";
+import { GameShell } from "./games/GameShell";
 
 type Way = "" | "pdf" | "topic" | "paste";
 const WAYS: { id: Exclude<Way, "">; icon: "up" | "text" | "note"; name: string; hint: string; ask: string }[] = [
@@ -33,7 +36,10 @@ function rangeProblem(d: MakeDraft): string {
   return "";
 }
 
-async function submit() {
+/** v2 (FILM_V2): PDF를 쪽 분류까지 마쳤으면 목록 → 지도 → 편 길로 만든다 */
+const v2Ready = (d: MakeDraft, v2: boolean): boolean => v2 && !!d.kinds && !!d.kinds.length && !!d.doc && !!d.pages;
+
+export async function submit(v2: boolean) {
   const d = getDraft();
   const bad = rangeProblem(d);
   if (bad) {
@@ -48,6 +54,14 @@ async function submit() {
     return;
   }
   setDraft({ err: "" });
+  if (v2Ready(d, v2 || filmPdfm()) && d.pages && d.kinds && d.doc) {
+    // 만드는 동안 이 화면에 진행과 게임이 보인다. 1편이 준비되면 "보기"가 뜬다 (화면을 옮기지 않는다)
+    const src = { topic, label: d.file, skin: d.skin, doc: d.doc, kinds: d.kinds, pages: d.pages, range: d.range, file: d.file };
+    // 원본 PDF 모션그래픽 (1202_C): 공식 쪽을 코드가 고르고, 편마다 대본 JSON 한 번
+    if (filmPdfm()) await makeSeriesPdfm(src);
+    else await makeSeriesV2(src);
+    return;
+  }
   const used = d.pages ? pickPages(d.pages, d.range, FILM_LIMITS.sourceChars).used : [];
   const from = d.pages && used.length && d.pages.length ? { file: d.file, start: used[0].n, to: used[used.length - 1].n, last: d.pages[d.pages.length - 1].n } : undefined;
   const id = await makePlan(topic, source, d.pages || images.length ? d.file : "", d.skin, from, images);
@@ -96,6 +110,166 @@ function Planning({ message, titles, t0, file }: { message: string; titles: stri
         </button>
         {HOST.planQuiet ? <p className="fine">{HOST.planQuiet}</p> : null}
       </div>
+    </div>
+  );
+}
+
+const KRW_PER_USD = 1430;
+const V2_STEPS: { stage: Progress["stage"]; label: string }[] = [
+  { stage: "read", label: "자료 읽기" },
+  { stage: "inventory", label: "쪽마다 개념 목록 만들기" },
+  { stage: "map", label: "편 나누고 그림 고르기" },
+  { stage: "short1", label: "1편 만들기" },
+  { stage: "rest", label: "나머지 편 만들기" },
+];
+const stepIndex = (p: Progress): number => {
+  if (p.stage === "done") return V2_STEPS.length;
+  const i = V2_STEPS.findIndex((s) => s.stage === p.stage);
+  return i >= 0 ? i : p.readyShorts ? 4 : 3;
+};
+
+/** 한 편이 준비될 때마다 잠깐 뜨는 알림 ("1편 준비됐어요 · 보기"). 게임을 멈추지 않는다 */
+function ReadyToast({ sid }: { sid: string }) {
+  const [k, setK] = useState(0);
+  useEffect(() => {
+    let timer = 0;
+    const off = onShortReady((s, n) => {
+      if (s !== sid) return;
+      setK((cur) => (cur && cur < n ? cur : n));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setK(0), 6000);
+    });
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, [sid]);
+  if (!k || !sid) return null;
+  return (
+    <a className="btn onblue" role="status" href={`#w-${sid}-${k}`} style={{ position: "fixed", left: 16, right: 16, top: 64, zIndex: 40, textAlign: "center", maxWidth: 528, margin: "0 auto" }}>
+      {`${k}편 준비됐어요 · 보기`}
+    </a>
+  );
+}
+
+/** 큰 제목: 지금 단계를 한 줄로 */
+function headline(run: V2Run, p: Progress, finished: boolean): string {
+  if (finished) return run.stage === "done" ? "다 만들었어요" : `${p.readyShorts}편을 만들었어요`;
+  if (p.readyShorts) return `${p.readyShorts}편 볼 수 있어요`;
+  if (run.stage === "inventory") return p.items ? `개념 ${p.items}개 찾았어요` : "쪽마다 개념을 찾고 있어요";
+  if (run.stage === "map") return "편을 나누고 있어요";
+  if (run.stage === "write") return "1편을 만들고 있어요";
+  return "자료를 읽고 있어요";
+}
+
+/** v2 만드는 동안: 단계 표시(진행은 lib/film/progress.ts 하나만 읽는다), 기다리는 동안의 게임 자리, 1편 준비 알림, 기록 */
+function MakingV2({ run, file }: { run: V2Run; file: string }) {
+  const p = useProgress();
+  const active = run.stage === "read" || run.stage === "inventory" || run.stage === "map" || run.stage === "write";
+  const now = useNow(active);
+  const at = stepIndex(p);
+  const sid = run.sid;
+  const finished = run.stage === "done" || run.stage === "paused";
+  const left = run.stage === "paused" ? Math.max(p.left, run.left.length) : 0;
+  const krw = (usd: number) => "₩" + Math.round(usd * KRW_PER_USD).toLocaleString("ko-KR");
+  const detail = (i: number): string | undefined => {
+    if (i === 1) return p.items ? `${p.items}개` : undefined;
+    if (i === 2) return run.titles.length ? `${run.titles.length}편` : undefined;
+    if (i === 4) return p.totalShorts ? `${p.readyShorts} / ${p.totalShorts}` : undefined;
+    return undefined;
+  };
+  // ▼ WP9 RUNNER MOUNT: 기다리는 동안의 게임은 이 한 줄만 바꿔 넣는다 (예: <GameShell />). 게임은 lib/film/progress.ts만 읽는다. null이면 카드 더미가 보인다 ▼
+  const game: ReactNode = <GameShell />;
+  return (
+    <div className="load">
+      <div className="xtop">
+        {active ? (
+          <button type="button" className="xbtn" aria-label="그만두기" onClick={stopV2}>
+            <Icon name="close" />
+          </button>
+        ) : (
+          <button type="button" className="xbtn" aria-label="닫기" onClick={dismissV2}>
+            <Icon name="close" />
+          </button>
+        )}
+        <span className="fname">{file || "새 시리즈"}</span>
+      </div>
+      <div className="mid">
+        {game ?? <CardStack label={run.titles.length ? run.titles[run.titles.length - 1] : p.terms.length ? p.terms[p.terms.length - 1] : "개념 찾는 중"} />}
+        <h2 role="status">{headline(run, p, finished)}</h2>
+        <div className="pbar" aria-hidden="true">
+          <i style={{ width: p.pct + "%" }} />
+        </div>
+        <p className="tip">{active ? busyLine(run.jobs[0]?.message || p.message || run.message, run.t0, now) : run.message}</p>
+      </div>
+      <div className="checks">
+        {V2_STEPS.map((s, i) => (
+          <Check key={s.stage} state={i < at ? "done" : i === at && (active || left > 0) ? "doing" : "todo"} label={s.label} detail={detail(i)} />
+        ))}
+        {run.titles.length ? (
+          <div className="tchips">
+            {/* 편이 많으면 마지막 6편만 (단추가 밀려나지 않게) */}
+            {run.titles.slice(-6).map((t, i) => (
+              <span key={i}>{t}</span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <div className="foot2">
+        {sid && p.readyShorts ? (
+          <a className="btn onblue" href={`#s-${sid}`}>
+            시리즈 보기
+          </a>
+        ) : (
+          <button className="btn onblue" type="button" disabled>
+            1편이 준비되면 바로 볼 수 있어요
+          </button>
+        )}
+        {left && sid ? (
+          <button className="btn onblue" type="button" onClick={() => resumeV2(sid)}>
+            {`나머지 ${left}편은 눌러서 만들기`}
+          </button>
+        ) : null}
+        {finished ? (
+          <button
+            className="btn onblue"
+            type="button"
+            onClick={() => {
+              resetDraft();
+              dismissV2();
+              window.location.hash = "#make";
+            }}
+          >
+            다른 자료로 만들기
+          </button>
+        ) : null}
+        {finished && sid ? (
+          <button className="btn ghost" type="button" onClick={() => exportRun(sid)}>
+            만든 기록 내려받기
+          </button>
+        ) : null}
+        <p className="fine">{`${Math.round(((finished ? Date.now() : now) - run.t0) / 1000)}초 · 비용 $${p.usd.toFixed(3)} (${krw(p.usd)})` + (Number.isFinite(run.budget) ? ` · 예산 $${run.budget.toFixed(2)}` : "")}</p>
+      </div>
+      {sid ? <ReadyToast sid={sid} /> : null}
+    </div>
+  );
+}
+
+/** v2: 고른 쪽의 분류 (그림 쪽과 수식 쪽은 그림으로도 읽는다)와 예산 */
+function TriageNote({ d }: { d: MakeDraft }) {
+  if (!d.kinds) return null;
+  const want = pagesIn(d.range);
+  const sel = d.kinds.filter((p) => !want.size || want.has(p.n));
+  const count = (k: string) => sel.filter((p) => p.kind === k).length;
+  const usd = USD_PER_PAGE * sel.length;
+  return (
+    <div className="gauge">
+      <div className="gh">
+        <span>고른 쪽</span>
+        <b>{`${sel.length}쪽`}</b>
+      </div>
+      <p>{`글 쪽 ${count("text")} · 수식 쪽 ${count("formula")} · 그림 쪽 ${count("figure")} · 빈 쪽 ${count("blank")}. 쪽마다 개념을 빠짐없이 목록으로 만든 뒤 편을 나눠요.`}</p>
+      <p className="fine">{`비용은 많아야 약 ₩${Math.round(usd * KRW_PER_USD).toLocaleString("ko-KR")}이에요. 넘을 것 같으면 남은 편은 눌러서 만들게 멈춰요.`}</p>
     </div>
   );
 }
@@ -162,8 +336,13 @@ const sameRange = (a: string, b: string) => {
   return x.size === y.size && [...x].every((n) => y.has(n));
 };
 
-function submitLabel(d: MakeDraft): string {
+function submitLabel(d: MakeDraft, v2 = false): string {
   if (d.reading) return "파일 읽는 중";
+  if (v2Ready(d, v2) && d.kinds) {
+    const want = pagesIn(d.range);
+    const ns = d.kinds.map((p) => p.n).filter((n) => !want.size || want.has(n));
+    if (ns.length > 1) return `${ns[0]}–${ns[ns.length - 1]}쪽으로 만들기`;
+  }
   if (d.pages && d.pages.length > 1) {
     const a = amountOf(d);
     if (a && a.lo && a.hi) return (a.lo === a.hi ? `${a.lo}쪽으로` : `${a.lo}–${a.hi}쪽으로`) + " 만들기";
@@ -212,6 +391,10 @@ function DesignPicker({ d }: { d: MakeDraft }) {
 export default function MakeView() {
   const gen = useGen();
   const d = useDraft();
+  // v2 스위치는 주소(?v=2)와 이 기기의 기억을 읽어서, 서버가 그린 첫 화면과 어긋나지 않게 화면이 뜬 뒤에 읽는다
+  const [v2, setV2] = useState(false);
+  useEffect(() => setV2(filmV2()), []);
+  const useV2 = v2Ready(d, v2);
   const busy = gen.busy && gen.busy.kind === "plan" ? gen.busy : null;
   const ok = gen.avail === "ok";
   // 한 번에 하나만 만든다: 다른 편을 만드는 동안에는 새 계획을 세울 수 없다
@@ -227,7 +410,7 @@ export default function MakeView() {
     if (!w) return;
     // 고르지 않은 방법에 남아 있던 것은 비운다: 보이지 않는 글이 같이 보내지지 않게
     const cur = getDraft();
-    if (w !== "pdf" && (cur.pages || cur.file)) setDraft({ file: "", pages: null, range: "", note: "", resume: null });
+    if (w !== "pdf" && (cur.pages || cur.file)) setDraft({ file: "", pages: null, range: "", note: "", resume: null, kinds: null, doc: "" });
     if (w !== "topic" && cur.topic) setDraft({ topic: "" });
     if (w !== "paste" && cur.paste) setDraft({ paste: "" });
     setDraft({ err: "" });
@@ -245,7 +428,7 @@ export default function MakeView() {
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!ok || blocking(gen) || d.reading) return;
-    void submit();
+    void submit(v2);
   };
 
   // 입력칸 바로 아래 알림: 무엇이 안 됐는지 한 줄, 할 일 한 줄
@@ -264,6 +447,8 @@ export default function MakeView() {
               : null;
   const failed = !d.err && !!gen.error && gen.error.kind === "plan";
 
+  const run = gen.v2;
+  if (run && run.stage !== "error" && run.stage !== "stopped") return <MakingV2 run={run} file={d.file || d.topic.trim()} />;
   if (busy) return <Planning message={busy.message} titles={busy.titles} t0={busy.t0} file={d.file || d.topic.trim()} />;
 
   const amount = amountOf(d);
@@ -384,7 +569,8 @@ export default function MakeView() {
           </div>
         ) : null}
         <DesignPicker d={d} />
-        {amount ? (
+        {useV2 ? <TriageNote d={d} /> : null}
+        {amount && !useV2 ? (
           <div className={"gauge" + (amount.pct > 100 ? " over" : "")}>
             <div className="gh">
               <span>한 번에 만들 수 있는 양</span>
@@ -403,14 +589,14 @@ export default function MakeView() {
           </div>
         ) : null}
         <div className="dock">
-          {rangeLine(d) ? <p className="rline">{rangeLine(d)}</p> : null}
+          {rangeLine(d) && !useV2 ? <p className="rline">{rangeLine(d)}</p> : null}
           {gen.avail === "down" ? (
             <button className="btn primary" type="button" onClick={retryGen}>
               다시 시도하기
             </button>
           ) : (
             <button className="btn primary" type="submit" disabled={!ok || d.reading || making}>
-              {failed ? "다시 시도하기" : submitLabel(d)}
+              {failed ? "다시 시도하기" : submitLabel(d, v2)}
             </button>
           )}
         </div>

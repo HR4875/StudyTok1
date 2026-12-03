@@ -51,7 +51,50 @@ function toUsage(model: string, u: Anthropic.Beta.BetaUsage | undefined): Usage 
   const output = u?.output_tokens ?? 0;
   const cacheRead = u?.cache_read_input_tokens ?? 0;
   const cacheWrite = u?.cache_creation_input_tokens ?? 0;
-  return { calls: 1, input, output, cacheRead, cacheWrite, usd: estimateCost(model, { input, output, cacheRead, cacheWrite }) };
+  // 1시간 캐시 쓰기는 입력가의 2배다 (5분은 1.25배로 estimateCost에 들어 있다): 그 차이만 더한다
+  const hour = u?.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+  const m = findModel(model) ?? MODELS[0];
+  const extra = hour ? (hour * (m.inputPerM * 2 - m.cacheWritePerM)) / 1_000_000 : 0;
+  return { calls: 1, input, output, cacheRead, cacheWrite, usd: estimateCost(model, { input, output, cacheRead, cacheWrite }) + extra };
+}
+
+/** 캐시되는 지시문 한 덩어리. ttl을 안 주면 5분 */
+export interface SystemBlock {
+  text: string;
+  ttl?: "5m" | "1h";
+}
+
+const cacheOf = (ttl: "5m" | "1h" | undefined): Anthropic.Beta.BetaCacheControlEphemeral => (ttl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" });
+
+/** 글 하나면 예전과 똑같이 한 덩어리로 캐시한다. 여러 덩어리면 덩어리마다 캐시 표시를 단다.
+ *  API는 긴 TTL이 짧은 TTL보다 앞에 와야 받으므로, 뒤에 1h가 있으면 앞 덩어리도 1h로 올린다. */
+function systemParam(system: string | SystemBlock[]): Anthropic.Beta.BetaTextBlockParam[] {
+  if (typeof system === "string") return [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
+  const hourAt = system.map((b) => b.ttl === "1h").lastIndexOf(true);
+  return system.map((b, i) => ({ type: "text" as const, text: b.text, cache_control: cacheOf(i <= hourAt ? "1h" : b.ttl) }));
+}
+
+/** 호출 기록 한 줄: 걸린 시간, 토큰, 캐시 읽기/쓰기, 비용, 끝난 까닭, anthropic-ratelimit-* 머리글 */
+function logCall(tag: string, model: string, t0: number, usage: Usage, stop: string | null, headers: Headers | undefined): void {
+  const rl: Record<string, string> = {};
+  headers?.forEach((v, k) => {
+    if (k.startsWith("anthropic-ratelimit-")) rl[k.slice("anthropic-ratelimit-".length)] = v;
+  });
+  console.info(
+    "[film]",
+    JSON.stringify({
+      tag,
+      model,
+      secs: Math.round((Date.now() - t0) / 100) / 10,
+      in: usage.input,
+      out: usage.output,
+      cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite,
+      usd: Math.round(usage.usd * 1e5) / 1e5,
+      stop,
+      ...(Object.keys(rl).length ? { rl } : {}),
+    }),
+  );
 }
 
 // 서버측 fallback 베타가 이 조직에서 막혀 있으면(400) 다음부터는 빼고 부른다
@@ -157,11 +200,15 @@ const THINK_OFF: Record<string, Anthropic.Beta.BetaThinkingConfigParam> = {
 export interface TextCall {
   model: string;
   effort?: Effort;
-  /** 길고 바뀌지 않는 지시문 (캐시됨) */
-  system: string;
+  /** 길고 바뀌지 않는 지시문 (캐시됨). 여러 덩어리면 덩어리마다 캐시 표시를 단다 (v2 대본: 규칙 + 예시 묶음) */
+  system: string | SystemBlock[];
+  /** 사용자 메시지 맨 앞에 두고 캐시하는 글 (v2: 시리즈 블록). 사진과 user는 그 뒤에 온다 */
+  cached?: SystemBlock;
   user: string;
   /** 글보다 앞에 붙이는 사진 (교재·필기 사진) */
   images?: { type: "image/jpeg" | "image/png" | "image/webp"; data: string }[];
+  /** 주면 호출이 끝날 때 토큰·캐시·한도 머리글을 서버 기록에 한 줄 남긴다 */
+  tag?: string;
   /** true: 답하기 전에 생각한다 (길을 정하는 기획). false: 생각 없이 바로 쓴다 (정해진 길을 옮기는 대본) */
   think: boolean;
   /** 생각에 쓴 토큰도 여기에 들어간다 */
@@ -192,21 +239,21 @@ export async function callText(c: TextCall): Promise<TextResult> {
   const onAbort = () => ctrl.abort();
   c.signal?.addEventListener("abort", onAbort);
   const thinking: Anthropic.Beta.BetaThinkingConfigParam | undefined = c.think ? { type: "adaptive" } : THINK_OFF[m.id];
+  const t0 = Date.now();
+  const images: Anthropic.Beta.BetaContentBlockParam[] = (c.images || []).map((im) => ({ type: "image" as const, source: { type: "base64" as const, media_type: im.type, data: im.data } }));
+  const content: string | Anthropic.Beta.BetaContentBlockParam[] = c.cached
+    ? [{ type: "text", text: c.cached.text, cache_control: cacheOf(c.cached.ttl) }, ...images, { type: "text", text: c.user }]
+    : images.length
+      ? [...images, { type: "text", text: c.user }]
+      : c.user;
 
   try {
     const stream = getClient().beta.messages.stream(
       {
         model: m.id,
         max_tokens: c.maxTokens,
-        system: [{ type: "text", text: c.system, cache_control: { type: "ephemeral" } }],
-        messages: [
-          {
-            role: "user",
-            content: c.images?.length
-              ? [...c.images.map((im) => ({ type: "image" as const, source: { type: "base64" as const, media_type: im.type, data: im.data } })), { type: "text" as const, text: c.user }]
-              : c.user,
-          },
-        ],
+        system: systemParam(c.system),
+        messages: [{ role: "user", content }],
         output_config: { effort: c.effort ?? DEFAULT_EFFORT },
         ...(thinking ? { thinking } : {}),
       },
@@ -219,6 +266,7 @@ export async function callText(c: TextCall): Promise<TextResult> {
     });
     const msg = await stream.finalMessage();
     const usage = toUsage(m.id, msg.usage);
+    if (c.tag) logCall(c.tag, msg.model, t0, usage, msg.stop_reason, stream.response?.headers);
     if (msg.stop_reason === "refusal") throw new AiError("이 내용으로는 만들 수 없다는 응답을 받았어요. 다른 자료나 주제로 해 보세요", "REFUSED", 422, usage);
     const text = msg.content
       .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")

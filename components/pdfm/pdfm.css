@@ -1,0 +1,103 @@
+/* 원본 PDF 모션그래픽 재생기 (1202_C 장면 스타일 + 토스식 바깥 틀). 전부 .pdfm 아래에 둔다. */
+.pdfm { --F: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --blue: #0A5FC4; --soft: #E8F3FF; --red: #E5303E; --ink: #191F28; --sub: #4E5968; --mute: #8B95A1;
+  position: fixed; inset: 0; z-index: 60; background: #0E1116; color: #fff; display: flex; flex-direction: column; font-family: var(--F);
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; word-break: keep-all; }
+.pdfm * { box-sizing: border-box; }
+.pdfm .ptop { flex: none; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 8px; padding-top: env(safe-area-inset-top, 0px); box-sizing: content-box; }
+.pdfm .ptop .pib { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.pdfm .ptop .pib svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.pdfm .ptop .pt { flex: 1; min-width: 0; font: 700 16px/1.3 var(--F); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdfm .ptop .pchip { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font: 700 14px/1 var(--F); cursor: pointer; }
+.pdfm .pmid { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
+.pdfm .pwrap { position: relative; overflow: hidden; border-radius: 16px; background: #fff; }
+.pdfm .pbot { flex: none; padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
+.pdfm .pbar { position: relative; height: 24px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+.pdfm .pbar .tr { position: relative; width: 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,.22); }
+.pdfm .pbar .tr i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: #fff; }
+.pdfm .pbar .tr b { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; }
+.pdfm .pbar .tr u { position: absolute; top: -3px; width: 4px; height: 10px; margin-left: -2px; border-radius: 2px; background: #FFD43B; }
+.pdfm .ptip { margin-top: 4px; text-align: center; font: 500 13px/1.4 var(--F); color: rgba(255,255,255,.72); min-height: 18px; }
+
+/* 1080×1920 무대 (1202_C) */
+.pdfm .stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; background: #fff; color: var(--ink); overflow: hidden; cursor: pointer; font-family: var(--F); }
+.pdfm .tag { position: absolute; left: 44px; top: 30px; right: 44px; font: 700 26px/1 var(--F); color: var(--mute); z-index: 5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pdfm .win { position: absolute; left: 40px; top: 150px; width: 1000px; height: 707px; overflow: hidden; border: 1px solid #D1D6DB; border-radius: 10px; box-shadow: 0 12px 40px rgba(0,23,51,.12); background: #fff; }
+.pdfm .pin { position: absolute; left: 0; top: 0; width: 1000px; transform-origin: 0 0; }
+.pdfm .pg { position: absolute; left: 0; top: 0; width: 1000px; opacity: 0; } .pdfm .pg img { width: 1000px; display: block; }
+.pdfm .hl { position: absolute; background: rgba(255,214,64,.5); mix-blend-mode: multiply; transform-origin: 0 50%; transform: scaleX(0); border-radius: 3px; }
+.pdfm .mark { position: absolute; background: rgba(255,214,64,.42); box-shadow: 0 0 0 3px var(--blue); mix-blend-mode: multiply; transform-origin: 0 50%; transform: scaleX(0); border-radius: 4px; }
+.pdfm .dim { position: absolute; left: 40px; top: 150px; width: 1000px; height: 707px; background: rgba(255,255,255,.88); border-radius: 10px; opacity: 0; pointer-events: none; }
+.pdfm .lay { position: absolute; inset: 0; pointer-events: none; }
+.pdfm .lay > * { position: absolute; left: 0; top: 0; will-change: transform, opacity; opacity: 0; }
+.pdfm .crop { background-repeat: no-repeat; transform-origin: 50% 50%; border-radius: 4px; }
+.pdfm .crop.up { background-color: #fff; box-shadow: 0 10px 30px rgba(0,23,51,.18); }
+.pdfm .ttl { font: 800 46px/1.3 var(--F); letter-spacing: -.02em; white-space: nowrap; }
+.pdfm .hook { font: 700 50px/1.45 var(--F); text-align: center; letter-spacing: -.02em; }
+.pdfm .lbl { font: 700 34px/1 var(--F); color: var(--blue); background: var(--soft); padding: 12px 22px; border-radius: 999px; white-space: nowrap; }
+.pdfm .hint { font: 800 40px/1 var(--F); color: #fff; background: var(--red); padding: 14px 26px; border-radius: 999px; white-space: nowrap; }
+.pdfm .cap { font: 500 40px/1.5 var(--F); color: #333D4B; text-align: center; letter-spacing: -.01em; } .pdfm .cap b { color: var(--blue); }
+.pdfm .vcard { width: 1000px; height: 140px; background: #F2F4F6; border-radius: 28px; }
+.pdfm .vname { position: absolute; left: 250px; right: 330px; top: 0; bottom: 0; display: flex; align-items: center; font: 700 38px/1.3 var(--F); }
+.pdfm .legend { display: flex; gap: 28px; font: 700 30px/1.2 var(--F); white-space: nowrap; }
+.pdfm .readout { font: 500 34px/1.5 var(--F); text-align: center; width: 1000px; font-variant-numeric: tabular-nums; } .pdfm .readout .best { margin-top: 6px; font-weight: 800; color: var(--ink); font-size: 42px; }
+.pdfm .dline { font: 700 52px/1.3 var(--F); white-space: nowrap; color: var(--sub); } .pdfm .dline.last { color: var(--blue); font-size: 62px; }
+.pdfm .ok { font: 700 32px/1.3 var(--F); color: #00A661; white-space: nowrap; }
+.pdfm .part { width: 980px; display: flex; gap: 22px; align-items: flex-start; background: #F2F4F6; border-radius: 28px; padding: 30px 34px; }
+.pdfm .part .pn { flex: none; width: 58px; height: 58px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 32px/1 var(--F); }
+.pdfm .part .pt { font: 700 42px/1.45 var(--F); color: var(--ink); letter-spacing: -.02em; }
+.pdfm .res { font: 500 44px/1.3 var(--F); color: #333D4B; white-space: nowrap; } .pdfm .res b { font-weight: 800; font-size: 76px; color: var(--ink); }
+/* 퀴즈: 보기 줄 + 디자인 A안 오답 */
+.pdfm .lay > .quiz { left: 56px; width: 968px; padding: 40px 36px 36px; border-radius: 36px; background: #F2F4F6; }
+.pdfm .quiz h3 { margin: 0 0 28px; font: 700 46px/1.4 var(--F); color: var(--ink); letter-spacing: -.02em; }
+.pdfm .quiz .ch { display: flex; flex-direction: column; gap: 16px; }
+.pdfm .quiz button { display: flex; align-items: center; gap: 24px; min-height: 120px; padding: 0 32px; border: 0; border-radius: 28px; background: #fff; color: var(--ink); font: 700 42px/1.2 var(--F); text-align: left; box-shadow: inset 0 0 0 3px #E5E8EB; cursor: pointer; transition: transform .12s; }
+.pdfm .quiz button:active { transform: scale(.98); }
+.pdfm .quiz button .n { flex: none; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: #F2F4F6; color: var(--sub); font: 800 32px/1 var(--F); }
+.pdfm .quiz button .tx { flex: 1; }
+.pdfm .quiz button em { font: 700 32px/1 var(--F); font-style: normal; }
+.pdfm .quiz button.ok { box-shadow: inset 0 0 0 6px var(--blue); background: var(--soft); color: var(--blue); }
+.pdfm .quiz button.ok .n { background: var(--blue); color: #fff; }
+.pdfm .quiz button.no { box-shadow: inset 0 0 0 6px var(--red); background: #fff; color: var(--red); animation: pdfm-shake .32s; }
+.pdfm .quiz button.no .n { background: var(--red); color: #fff; }
+.pdfm .quiz button.rest { color: var(--ink); }
+.pdfm .quiz .why { margin-top: 28px; font: 500 40px/1.5 var(--F); color: #333D4B; transition: opacity .3s; }
+.pdfm .quiz .wait { margin: 18px 0 0; font: 600 32px/1.4 var(--F); color: var(--blue); }
+.pdfm .quiz.done .wait { display: none; }
+@keyframes pdfm-shake { 0%,100% { transform: translateX(0) } 20% { transform: translateX(-12px) } 40% { transform: translateX(12px) } 60% { transform: translateX(-8px) } 80% { transform: translateX(8px) } }
+.pdfm .flash { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); font: 800 64px/1 var(--F); color: #fff; background: rgba(25,31,40,.72); padding: 28px 40px; border-radius: 32px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 9; white-space: nowrap; }
+.pdfm .ptoast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(25,31,40,.86); color: #fff; font: 600 14px/1.3 var(--F); padding: 10px 16px; border-radius: 999px; white-space: nowrap; pointer-events: none; transition: opacity .3s; }
+
+/* 마무리 화면 */
+.pdfm .pfin { position: absolute; inset: 0; z-index: 20; background: #fff; color: var(--ink); display: flex; flex-direction: column; padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(16px + env(safe-area-inset-bottom, 0px)); animation: pdfm-up .32s cubic-bezier(.22,1,.36,1); }
+@keyframes pdfm-up { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+.pdfm .pfin .mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; }
+.pdfm .pfin svg.big { width: 88px; height: 88px; display: block; }
+.pdfm .pfin svg.big circle { fill: var(--blue); }
+.pdfm .pfin svg.big path { fill: none; stroke: #fff; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 60; stroke-dashoffset: 60; animation: pdfm-draw .4s .2s forwards; }
+@keyframes pdfm-draw { to { stroke-dashoffset: 0 } }
+.pdfm .pfin h2 { margin: 12px 0 0; font: 800 26px/1.35 var(--F); letter-spacing: -.02em; }
+.pdfm .pfin .sub { font: 500 15px/1.5 var(--F); color: var(--sub); }
+.pdfm .pfin .score { margin-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pdfm .pfin .score b { font: 800 40px/1 var(--F); color: var(--blue); }
+.pdfm .pfin .learn { margin-top: 18px; width: 100%; max-width: 360px; text-align: left; background: #F2F4F6; border-radius: 20px; padding: 16px 18px; }
+.pdfm .pfin .learn p { margin: 0 0 8px; font: 600 13px/1.4 var(--F); color: var(--mute); }
+.pdfm .pfin .learn li { font: 600 15px/1.5 var(--F); color: var(--ink); margin: 4px 0 0 18px; }
+.pdfm .pfin .dock { display: flex; flex-direction: column; gap: 8px; }
+.pdfm .pfin .btn { display: flex; align-items: center; justify-content: center; height: 56px; border: 0; border-radius: 16px; font: 700 17px/1 var(--F); text-decoration: none; cursor: pointer; }
+.pdfm .pfin .btn.primary { background: var(--blue); color: #fff; }
+.pdfm .pfin .btn.ghost { background: var(--soft); color: var(--blue); }
+.pdfm .pfin .textbtn { border: 0; background: none; color: var(--sub); font: 600 15px/1 var(--F); height: 40px; cursor: pointer; }
+.pdfm .ploading { color: rgba(255,255,255,.8); font: 600 15px/1.4 var(--F); }
+@media (prefers-reduced-motion: reduce) { .pdfm .quiz button.no { animation: none; } .pdfm .pfin { animation: none; } }
+
+/* 디버그 창 (?debug=1) */
+.stdbg { position: fixed; right: 8px; top: 8px; z-index: 80; width: min(360px, calc(100vw - 16px)); font: 500 12.5px/1.55 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
+.stdbg-t { display: block; margin-left: auto; height: 30px; padding: 0 12px; border: 1px dashed #8B95A1; border-radius: 999px; background: #FFF8DB; color: #4E5968; font-weight: 700; font-size: 12px; font-family: inherit; cursor: pointer; }
+.stdbg-b { margin-top: 6px; max-height: 70vh; overflow: auto; background: #fff; border: 1px dashed #8B95A1; border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.stdbg-h { margin: 0 0 6px; font-weight: 700; color: #8B95A1; }
+.stdbg pre { margin: 0 0 8px; white-space: pre-wrap; word-break: break-all; font: inherit; background: #F2F4F6; border-radius: 10px; padding: 8px 10px; }
+.stdbg pre.warn { background: #FDE7E4; }
+.stdbg details { margin-top: 6px; }
+.stdbg summary { cursor: pointer; font-weight: 700; }
+.stdbg-a { display: inline-block; margin: 2px 0 4px; color: #0A5FC4; font-weight: 700; }
