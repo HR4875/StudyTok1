@@ -35,7 +35,7 @@
 .pdfm .ttl { font: 800 46px/1.3 var(--F); letter-spacing: -.02em; white-space: nowrap; }
 .pdfm .hook { font: 700 50px/1.45 var(--F); text-align: center; letter-spacing: -.02em; }
 .pdfm .lbl { font: 700 34px/1 var(--F); color: var(--blue); background: var(--soft); padding: 12px 22px; border-radius: 999px; white-space: nowrap; }
-.pdfm .hint { font: 800 40px/1 var(--F); color: #fff; background: var(--red); padding: 14px 26px; border-radius: 999px; white-space: nowrap; }
+.pdfm .hint { font: 800 40px/1 var(--F); color: #191F28; background: #FFD43B; padding: 14px 26px; border-radius: 999px; white-space: nowrap; }
 .pdfm .cap { font: 500 40px/1.5 var(--F); color: #333D4B; text-align: center; letter-spacing: -.01em; } .pdfm .cap b { color: var(--blue); }
 .pdfm .vcard { width: 1000px; height: 140px; background: #F2F4F6; border-radius: 28px; }
 .pdfm .vname { position: absolute; left: 250px; right: 330px; top: 0; bottom: 0; display: flex; align-items: center; font: 700 38px/1.3 var(--F); }
