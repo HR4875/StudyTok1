@@ -51,14 +51,24 @@ function cap(s,t,end){if(s)text('cap',rich(s),540,1800,t,end,980)}
 const fitW=(p,b,W,Hmax)=>Math.min(W/(b.w*px(p)),Hmax/(b.h*px(p)));
 const zoomFor=(p,b,maxS)=>Math.min(maxS,900/(b.w*px(p)),(WH-80)/(b.h*px(p)));
 
+// 압도 컷 (2.6초): 쪽 전체가 보이는 채로 살짝 밀고 들어가며, 빽빽한 자리 곳곳에 '?'가 찍힌다
+function huh(p,t,say){const W=P[p].words,k=px(p),c=W.filter(w=>String(w[4]).length>=2);const pool=c.length>=4?c:W;
+ const pts=[];const n=Math.min(4,pool.length);for(let i=0;i<n;i++){const w=pool[Math.floor((i+.5)*pool.length/n)];pts.push(w)}
+ CAM.push([t+.1,0,0,1],[t+2.3,-500*.06,-WH/2*.06,1.06]);
+ pts.forEach((w,i)=>{const x=(w[0]+w[2])/2*k,y=w[1]*k-6,ti=t+.35+i*.32,q=mk('div','huhq',PG[p].e);q.textContent='?';
+  const o=el(q,[[ti-.01,x,y,.2,0],[ti+.18,x,y,1.25,1],[ti+.32,x,y,1,1],[t+2.3,x,y,1,1],[t+2.55,x,y,.6,0]],'fly');o.w=90;o.h=120;o.t0=1e9});
+ text('hook',rich(say&&say!==true?say:'이게 다 뭐지…?'),540,1080,t+.5,t+2.4,960);
+ return 2.6}
 const SC={
+ // 시작: 원본 쪽 전체를 먼저 보여 주고 "이게 뭐지…?" (압도 컷) → 오늘 정복할 자리로 확대·칠하기·들어 올리기
  intro(s,t){page(s.p,t);const ws=ids(s.p,s.focus),b=box(ws,8),z=zoomFor(s.p,b,2.4);
-  camHold(t);camTo(t+1.4,s.p,b,z);camHold(t+3.6);camHome(t+4.3);
-  hl(s.p,ws,t+1.6,t+4.2);
-  text('hook',rich(s.hook||''),540,1040,t+1.8,t+4.3,960);
-  text('lbl','오늘 정복할 공식',540,1020,t+4.9,t+8.2);
-  lift(s.p,b,t+4.4,[540,1260,fitW(s.p,b,880,300)],t+8.2);
-  return 8.8},
+  let o=0;if(s.huh!==false){o=huh(s.p,t,s.huh);camHold(t+o-.2)}
+  camHold(t+o);camTo(t+o+1.4,s.p,b,z);camHold(t+o+3.6);camHome(t+o+4.3);
+  hl(s.p,ws,t+o+1.6,t+o+4.2);
+  text('hook',rich(s.hook||''),540,1040,t+o+1.8,t+o+4.3,960);
+  text('lbl',esc(String(s.label||'오늘 정복할 자리').slice(0,14)),540,1020,t+o+4.9,t+o+8.2);
+  lift(s.p,b,t+o+4.4,[540,1260,fitW(s.p,b,880,300)],t+o+8.2);
+  return o+8.8},
  vars(s,t){page(s.p,t);const items=(s.items||[]).slice(0,5);if(!items.length)throw new Error('재료 없음');const t0=t+.9,end=t0+items.length*1.7+1.6;
   items.forEach((it,n)=>{const ti=t0+n*1.7,y=990+n*165;if(!NAME.test(it.sym||''))throw new Error('변수 이름: '+it.sym);
    const sw=ids(s.p,it.symIds),sb=box(sw,3);let vw=[],vb=null;
@@ -114,6 +124,34 @@ const SC={
   if(s.expr){const v=evalExpr(s.expr,V);if(s.as){if(!NAME.test(s.as))throw new Error('as 이름');V[s.as]=v}
    const tr=t+2.9+parts.length*D;text('res',`계산하면 <b>${esc(fmt(v))}</b>`,540,1380,tr,tEnd)}
   cap(s.say,t+1.2,tEnd);return tEnd-t+.5},
+ // 긴 문장(지문·조문·정의) 한 덩어리를 들어 올려, 조각마다 쉬운 말로 다시 쓴다. 다시 쓴 줄은 쌓여서 끝에 한눈에 보인다
+ rewrite(s,t){page(s.p,t);const ws=ids(s.p,s.ids),b=box(ws,8),z=zoomFor(s.p,b,2),k=px(s.p);
+  const lines=(s.lines||[]).slice(0,4);if(!lines.length)throw new Error('줄 없음');
+  camHold(t);camTo(t+.8,s.p,b,z);camHold(t+2);camHome(t+2.7);hl(s.p,ws,t+.9,t+2.4);
+  const D=2.5,many=lines.length>3,sc=fitW(s.p,b,980,many?250:290),tl=t+2.9+lines.length*D,tEnd=tl+(s.sum?2.6:1.2);
+  const ch=b.h*k*sc,o=lift(s.p,b,t+1.7,[540,900+ch/2+10,sc],tEnd),gap=many?140:160,y0=900+ch+80;
+  lines.forEach((ln,i)=>{const pw=ids(s.p,ln.ids),pb=box(pw,3),ti=t+2.9+i*D,y=y0+i*gap;
+   hlRect(o.e,(pb.x-b.x)*k,(pb.y-b.y)*k,pb.w*k,pb.h*k,ti,tEnd-.3,'mark');
+   const bd=mk('div','mkn',o.e);bd.textContent=String(i+1);bd.style.left=((pb.x-b.x)*k-14)+'px';bd.style.top=((pb.y-b.y)*k-18)+'px';el(bd,[[ti,0,0,1,0],[ti+.3,0,0,1,1],[tEnd-.3,0,0,1,1],[tEnd,0,0,1,0]],'raw');
+   const r=mk('div','rw');r.innerHTML='<span class="pn">'+(i+1)+'</span><span class="pt"></span>';r.querySelector('.pt').innerHTML=rich(ln.plain||'');
+   el(r,[[ti+.25,540,y+24,1,0],[ti+.7,540,y,1,1],[tEnd,540,y,1,1],[tEnd+.35,540,y,1,0]],'txt')});
+  if(s.sum)text('sum',rich(s.sum),540,y0+lines.length*gap+30,tl,tEnd,960);
+  cap(s.say,t+1.2,tEnd);return tEnd-t+.5},
+ // 구조 펼치기 (법 조문의 항·호, 도식의 칸, 분류표): 머리를 들어 올리고, 가지마다 카메라가 그 자리로 가서 칠한 뒤 가지 칸으로 떼어 온다
+ tree(s,t){page(s.p,t);const rw=ids(s.p,s.root),rb=box(rw,8);
+  const nodes=(s.nodes||[]).slice(0,4);if(nodes.length<2)throw new Error('가지 2개 이상');
+  camHold(t);camTo(t+.8,s.p,rb,zoomFor(s.p,rb,2));hl(s.p,rw,t+.9,t+2);
+  const D=2.9,t0=t+2.2,tEnd=t0+nodes.length*D+1.8,many=nodes.length>3,gap=many?160:190,y0=1185,ch=many?140:165;
+  lift(s.p,rb,t+1.5,[540,975,fitW(s.p,rb,940,110)],tEnd);
+  if(s.rootLabel)text('lbl',esc(String(s.rootLabel).slice(0,16)),540,905,t+1.9,tEnd);
+  const tr=mk('div','trunk');el(tr,[[t0-.01,0,0,1,0],[t0+.2,0,0,1,1],[tEnd,0,0,1,1],[tEnd+.3,0,0,1,0]],'raw');
+  tr.style.cssText=`left:66px;top:1035px;width:6px;height:${(nodes.length-1)*gap+y0-1035}px`;
+  nodes.forEach((nd,i)=>{const nw=ids(s.p,nd.ids),nb=box(nw,5),ti=t0+i*D,y=y0+i*gap;
+   camTo(ti,s.p,nb,zoomFor(s.p,nb,1.9));camHold(ti+D-.5);hl(s.p,nw,ti+.2,ti+D-.3);
+   const card=mk('div','tcard');card.style.height=ch+'px';card.innerHTML='<span class="tb">'+esc(String(nd.label||'').slice(0,10))+'</span>';el(card,[[ti+.3,575,y,1,0],[ti+.7,575,y,1,1],[tEnd,575,y,1,1],[tEnd+.35,575,y,1,0]],'txt');
+   lift(s.p,nb,ti+.5,[750,y,fitW(s.p,nb,540,ch-24)],tEnd);
+   cap(nd.say,ti+.4,ti+D-.15)});
+  camHome(tEnd-1.6);cap(s.say,tEnd-1.4,tEnd);return tEnd-t+.5},
  quiz(s,t){let hint=null;
   if(s.hint&&s.hint.p!=null&&P[s.hint.p]){const hp=s.hint.p,hw=ids(hp,s.hint.ids),hb=box(hw,8);page(hp,t);
    el(DIM,[[t,0,0,1,0],[t+.5,0,0,1,1],[t+30,0,0,1,1]],'raw');

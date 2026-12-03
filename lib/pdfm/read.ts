@@ -14,14 +14,15 @@ export interface OpenDoc {
   pickNote: string;
 }
 
-/** 공식 냄새가 나는 낱말 수: 한 글자 변수, 수식 기호, 숫자 */
+/** 어려운 자리 점수: 공식 냄새(한 글자 변수, 수식 기호, 숫자) + 조문·도식 표지(제n조, ①, 화살표) + 빽빽함(낱말 수) */
 export function score(w: Word[]): number {
   let s = 0;
   for (const x of w) {
     const t = x[4];
     if (/^[A-Za-z][*′']?$/.test(t) || /[=√×÷∑∫^]/.test(t) || /^\d[\d,.]*$/.test(t)) s++;
+    else if (/^제\d+조|^[①-⑳]|[→⇒↔]/.test(t)) s += 2;
   }
-  return s;
+  return s + Math.min(20, Math.floor(w.length / 25));
 }
 
 /** 쪽의 글자 조각 → 단어 상자 [x0,y0,x1,y1,글자] (쪽 좌표, 위쪽이 0) */
