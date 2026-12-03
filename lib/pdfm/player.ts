@@ -13,7 +13,7 @@ const mapTxt=K=>LAND?K.map(k=>{const [x,y]=om(k[1],k[2]);return [k[0],x,y,k[3]*O
 let P={};const px=p=>1000/P[p].w, ph=p=>P[p].h*px(p);
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+const rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
 const num=s=>{const v=parseFloat(String(s).replace(/[^0-9.\-]/g,''));if(!isFinite(v))throw new Error('숫자 아님: '+s);return v};
 const fmt=v=>Math.abs(v)>=100?Math.round(v).toLocaleString('en-US'):String(+v.toFixed(Math.abs(v)<1?3:2));
 const NAME=/^[A-Za-z_][A-Za-z_0-9]{0,11}$/;

@@ -15,17 +15,30 @@ import { HOST } from "@/lib/film/host";
 import { Loop } from "@/components/film/BrowseView";
 import { useEffect, useRef, useState } from "react";
 
-/** STUDY T@K 워드마크 (디자인팀장 11/16 C안, 12/2 결정으로 유지) */
+/** StudyTok 워드마크 (디자인팀장 12/3 B안: 한 단어, Tok의 o만 색. @ 없앰) */
 export const Wordmark = ({ big }: { big?: boolean }) => (
-  <b className={"twm" + (big ? " big" : "")} aria-label="STUDY T@K">
-    STUDY{big ? <br /> : " "}T<span>@</span>K
+  <b className={"twm" + (big ? " big" : "")} aria-label="StudyTok">
+    Study{big ? <br /> : null}T<span>o</span>k
   </b>
 );
 
-/** 홈 모션그래픽: '원본 PDF 모션그래픽' 엔진을 가로 4:3으로 뽑은 예시 (9강 EOQ · 민법 조문). 좌우로 넘기고 점으로 몇 번째인지 (12/3 사용자 요청) */
-const HERO: { src: string; name: string }[] = [
-  { src: HOST.heroDir + "eoq9.mp4", name: "공급사슬관리 9강 EOQ" },
-  { src: HOST.heroDir + "civil.mp4", name: "민법 제245조 점유취득시효" },
+/** 홈 맨 위 상자 (12/3 사용자 요청): 왼쪽은 '원본 PDF 모션그래픽' 9:16 영상, 오른쪽은 그 예시에 맞춘 한눈 설명.
+ *  좌우로 넘기면 영상과 문구가 같이 바뀌고, 점으로 몇 번째인지 보여 준다. */
+const HERO: { src: string; name: string; tag: string; head: string; body: string }[] = [
+  {
+    src: HOST.heroDir + "eoq9-916.mp4",
+    name: "공급사슬관리 9강 EOQ",
+    tag: "대학 전공 교재",
+    head: "막히던 공식이\n한 장면씩 풀려요",
+    body: "교재 속 핵심 줄을 집어 올려 왜 그런지부터 보여 줘요.",
+  },
+  {
+    src: HOST.heroDir + "civil-916.mp4",
+    name: "민법 제245조 점유취득시효",
+    tag: "자격증 · 민법",
+    head: "딱딱한 조문이\n세 줄로 남아요",
+    body: "AI가 지어낸 말 대신, 내 자료 원문을 그대로 짚어 설명해요.",
+  },
 ];
 
 function HeroCarousel({ paused, style }: { paused: boolean; style: React.CSSProperties }) {
@@ -40,17 +53,21 @@ function HeroCarousel({ paused, style }: { paused: boolean; style: React.CSSProp
   }, []);
   const go = (i: number) => ref.current?.scrollTo({ left: i * ref.current.clientWidth, behavior: "smooth" });
   return (
-    <div className="hvid thvid tstag" style={style}>
+    <div className="thvid tstag" style={style}>
       <div className="thslides" ref={ref} aria-roledescription="carousel" aria-label="모션그래픽 예시">
         {HERO.map((h, i) => (
           <a key={h.src} className="thslide" href="#m-ex" aria-label={`${h.name} 예시 (${i + 1}/${HERO.length}), 눌러서 예시 숏폼 보기`}>
-            <Loop src={h.src} paused={paused || i !== on} />
+            <span className="thv">
+              <Loop src={h.src} paused={paused || i !== on} />
+            </span>
+            <span className="tht">
+              <em>{h.tag}</em>
+              <strong>{h.head}</strong>
+              <span>{h.body}</span>
+            </span>
           </a>
         ))}
       </div>
-      <span className="hplay" aria-hidden="true">
-        <Icon name="play" />
-      </span>
       <div className="thdots" role="tablist" aria-label="예시 고르기">
         {HERO.map((h, i) => (
           <button key={h.src} type="button" role="tab" aria-selected={i === on} aria-label={h.name} className={i === on ? "on" : ""} onClick={() => go(i)} />

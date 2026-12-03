@@ -34,6 +34,7 @@
 .pdfm .crop.up { background-color: #fff; box-shadow: 0 10px 30px rgba(0,23,51,.18); }
 .pdfm .ttl { font: 800 46px/1.3 var(--F); letter-spacing: -.02em; white-space: nowrap; }
 .pdfm .hook { font: 700 50px/1.45 var(--F); text-align: center; letter-spacing: -.02em; }
+.pdfm .hook b { color: var(--blue); }
 .pdfm .lbl { font: 700 34px/1 var(--F); color: var(--blue); background: var(--soft); padding: 12px 22px; border-radius: 999px; white-space: nowrap; }
 .pdfm .hint { font: 800 40px/1 var(--F); color: #191F28; background: #FFD43B; padding: 14px 26px; border-radius: 999px; white-space: nowrap; }
 .pdfm .cap { font: 500 40px/1.5 var(--F); color: #333D4B; text-align: center; letter-spacing: -.01em; } .pdfm .cap b { color: var(--blue); }
