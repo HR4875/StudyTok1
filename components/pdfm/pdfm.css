@@ -34,6 +34,7 @@
 .pdfm .crop.up { background-color: #fff; box-shadow: 0 10px 30px rgba(0,23,51,.18); }
 .pdfm .ttl { font: 800 46px/1.3 var(--F); letter-spacing: -.02em; white-space: nowrap; }
 .pdfm .hook { font: 700 50px/1.45 var(--F); text-align: center; letter-spacing: -.02em; }
+.pdfm .hook b { color: var(--blue); }
 .pdfm .lbl { font: 700 34px/1 var(--F); color: var(--blue); background: var(--soft); padding: 12px 22px; border-radius: 999px; white-space: nowrap; }
 .pdfm .hint { font: 800 40px/1 var(--F); color: #191F28; background: #FFD43B; padding: 14px 26px; border-radius: 999px; white-space: nowrap; }
 .pdfm .cap { font: 500 40px/1.5 var(--F); color: #333D4B; text-align: center; letter-spacing: -.01em; } .pdfm .cap b { color: var(--blue); }
@@ -60,6 +61,9 @@
 /* 퀴즈: 보기 줄 + 디자인 A안 오답 */
 .pdfm .lay > .quiz { left: 56px; width: 968px; padding: 40px 36px 36px; border-radius: 36px; background: #F2F4F6; }
 .pdfm .quiz h3 { margin: 0 0 28px; font: 700 46px/1.4 var(--F); color: var(--ink); letter-spacing: -.02em; }
+/* 힌트: "힌트 보기"를 눌러야 무대 위 힌트 공식이 보인다 */
+.pdfm .hintgate:not(.on) { visibility: hidden; }
+.pdfm .quiz button.hbtn { display: inline-flex; min-height: 0; margin: 0 0 24px; padding: 18px 30px; border-radius: 999px; background: #FFD43B; color: #191F28; font: 800 34px/1 var(--F); box-shadow: none; }
 .pdfm .quiz .ch { display: flex; flex-direction: column; gap: 16px; }
 .pdfm .quiz button { display: flex; align-items: center; gap: 24px; min-height: 120px; padding: 0 32px; border: 0; border-radius: 28px; background: #fff; color: var(--ink); font: 700 42px/1.2 var(--F); text-align: left; box-shadow: inset 0 0 0 3px #E5E8EB; cursor: pointer; transition: transform .12s; }
 .pdfm .quiz button:active { transform: scale(.98); }
@@ -102,12 +106,24 @@
 @media (prefers-reduced-motion: reduce) { .pdfm .quiz button.no { animation: none; } .pdfm .pfin { animation: none; } }
 
 /* 디버그 창 (?debug=1) */
-.stdbg { position: fixed; right: 8px; top: 8px; z-index: 80; width: min(360px, calc(100vw - 16px)); font: 500 12.5px/1.55 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
-.stdbg-t { display: block; margin-left: auto; height: 30px; padding: 0 12px; border: 1px dashed #8B95A1; border-radius: 999px; background: #FFF8DB; color: #4E5968; font-weight: 700; font-size: 12px; font-family: inherit; cursor: pointer; }
+/* 홈 오른쪽 위 화면 색 톱니(높이 56px)를 가리지 않게 그 아래에 둔다 */
+.stdbg { position: fixed; right: 8px; top: 64px; z-index: 80; width: min(360px, calc(100vw - 16px)); font: 500 12.5px/1.55 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
+.stdbg .stdbg-t { display: block; margin-left: auto; height: 30px; padding: 0 12px; border: 1px dashed #8B95A1; border-radius: 999px; background: #FFF8DB; color: #4E5968; font-weight: 700; font-size: 12px; font-family: inherit; cursor: pointer; }
 .stdbg-b { margin-top: 6px; max-height: 70vh; overflow: auto; background: #fff; border: 1px dashed #8B95A1; border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
 .stdbg-h { margin: 0 0 6px; font-weight: 700; color: #8B95A1; }
 .stdbg pre { margin: 0 0 8px; white-space: pre-wrap; word-break: break-all; font: inherit; background: #F2F4F6; border-radius: 10px; padding: 8px 10px; }
 .stdbg pre.warn { background: #FDE7E4; }
 .stdbg details { margin-top: 6px; }
+.stdbg-reset { margin: 6px 0 2px; padding: 8px 10px; border: 1px dashed #F04452; border-radius: 10px; }
+.stdbg-reset p { margin: 0 0 6px; color: #4E5968; }
+.stdbg .stdbg-reset button { height: 30px; margin-right: 6px; padding: 0 12px; border: 1px solid #D1D6DB; border-radius: 8px; background: #fff; color: #333D4B; font: 700 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.stdbg .stdbg-reset button.danger { border-color: #F04452; background: #F04452; color: #fff; }
+.stdbg .stdbg-reset button:disabled { opacity: .6; cursor: default; }
 .stdbg summary { cursor: pointer; font-weight: 700; }
 .stdbg-a { display: inline-block; margin: 2px 0 4px; color: #0A5FC4; font-weight: 700; }
+
+/* 가로 4:3 무대 (1080×810, 홈 예시 영상): 쪽 창을 화면 가득, 설명은 그 위에 (player.ts layout:"landscape") */
+.pdfm .stage.land { width: 1080px; height: 810px; }
+.pdfm .stage.land .win, .pdfm .stage.land .dim { left: 0; top: 23px; width: 1000px; height: 707px; transform: scale(1.08); transform-origin: 0 0; border-radius: 0; border: 0; box-shadow: none; }
+.pdfm .stage.land .dim { top: 23px; background: rgba(255,255,255,.9); }
+.pdfm .stage.land .hook, .pdfm .stage.land .cap { background: rgba(255,255,255,.94); padding: 14px 26px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,23,51,.12); }

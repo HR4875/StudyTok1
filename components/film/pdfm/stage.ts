@@ -447,19 +447,14 @@ export function createStage(host: HTMLElement): PdfmStage {
       cap(s.say, t + 1.2, tEnd);
       return tEnd - t + 0.5;
     },
-    // 퀴즈는 다음 장(퀴즈 카드)에서 푼다. 영상 끝에서는 힌트 공식을 위쪽에 띄워 둔다
+    // 퀴즈는 다음 장(퀴즈 카드)에서 푼다. 영상 끝에서는 힌트 공식을 미리 보여 주지 않는다
+    // (12/3 사용자: 바로 보이면 답을 알려 주는 셈). 힌트는 퀴즈 카드의 "힌트 보기"를 눌러야 열린다.
     quiz(s, t) {
       const h = s.hint as { p?: unknown; ids?: unknown } | undefined;
       const hp = h && h.p != null ? Number(h.p) : 0;
       if (!hp || !P[hp]) throw new Error("힌트 쪽 없음");
-      const hw = words(hp, h!.ids);
-      const hb = boxOf(hw, 8);
-      page(hp, t);
-      hl(hp, hw, t + 0.2, t + 1.4);
-      add({ mode: "raw", e: DIM, K: [[t + 1, 0, 0, 1, 0], [t + 1.5, 0, 0, 1, 1]] });
-      text("pm-hint", "힌트!", 540, 250, t + 1.3, t + 30);
-      lift(hp, hb, t + 1.2, [540, 500, fitW(hp, hb, 900, 330)], t + 30);
-      text("pm-hook", "이 공식을 기억하고<br><b>다음 장 퀴즈</b>를 풀어 보세요", 540, 1150, t + 2, t + 30, 960);
+      add({ mode: "raw", e: DIM, K: [[t, 0, 0, 1, 0], [t + 0.5, 0, 0, 1, 1]] });
+      text("pm-hook", "방금 본 내용으로<br><b>퀴즈</b>를 풀어 보세요", 540, 960, t + 0.6, t + 30, 960);
       return 5.2;
     },
   };
