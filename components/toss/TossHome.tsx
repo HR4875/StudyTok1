@@ -11,6 +11,8 @@ import Still from "@/components/film/Still";
 import RollingNumber from "./RollingNumber";
 import ThemeSetting from "./ThemeSetting";
 import { listVideos, usePdfm } from "@/lib/pdfm/store";
+import { HOST } from "@/lib/film/host";
+import { Loop } from "@/components/film/BrowseView";
 
 /** STUDY T@K 워드마크 (디자인팀장 11/16 C안, 12/2 결정으로 유지) */
 export const Wordmark = ({ big }: { big?: boolean }) => (
@@ -21,7 +23,7 @@ export const Wordmark = ({ big }: { big?: boolean }) => (
 
 const stag = (i: number) => ({ "--i": Math.min(i, 7) }) as React.CSSProperties;
 
-export default function TossHome() {
+export default function TossHome({ paused = false }: { paused?: boolean }) {
   useFilmStore();
   useStudy();
   usePdfm();
@@ -38,15 +40,22 @@ export default function TossHome() {
         <ThemeSetting />
       </header>
       {fresh ? (
-        <section className="tbrand tstag" style={stag(row++)}>
-          <p className="tq">Our semester&apos;s best study?</p>
-          <Wordmark big />
-          <p className="tsl">: 자료만 올리면 숏폼 강의 완성</p>
-          <p className="tbd">교재 PDF를 올리면 원본 쪽에서 공식을 떼어 와 쉬운 말로 하나씩 풀어 줘요.</p>
-          <a className="btn primary tcta" href="#make">
-            PDF 올리고 시작하기
+        <>
+          {/* 처음 온 사람에게 '비전'부터: 큰 모션그래픽(포지셔닝 맵), 바로 아래에서 즉시 만들기 (12/3 사용자 결정) */}
+          <a className="hvid thvid tstag" style={stag(row++)} href="#m-ex" aria-label="예시 숏폼 바로 보기">
+            <Loop src={HOST.heroVideo} paused={paused} />
+            <span className="hplay" aria-hidden="true">
+              <Icon name="play" />
+            </span>
           </a>
-        </section>
+          <section className="tbrand tlite tstag" style={stag(row++)}>
+            <Wordmark />
+            <p className="tsl">자료만 올리면 숏폼 강의 완성</p>
+            <a className="btn primary tcta" href="#make">
+              PDF 올리고 바로 만들기
+            </a>
+          </section>
+        </>
       ) : (
       <section className="thero tstag" style={stag(row++)}>
         <p className="t7">{due ? COPY.homeHeroSub(stepsLabel()) : COPY.homeHeroDone}</p>

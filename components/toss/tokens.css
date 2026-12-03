@@ -399,3 +399,17 @@ html[data-theme="dark"] .toss .film .trun > .t6 { color: #F2F4F6; }
 html[data-theme="dark"] .toss .film .trun .runner-rest { border-color: #B0B8C1; color: #B0B8C1; }
 html[data-theme="dark"] .toss .film :is(.watch, .flayer, .fbar) { background: #101215; }
 html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
+
+/* 처음 화면 큰 모션그래픽 (12/3): 9:16 영상을 화면 절반 남짓 크게, 아래 즉시 만들기 */
+.toss .film .thvid { flex: none; aspect-ratio: 9 / 16; width: min(100%, calc(56dvh * 9 / 16)); max-height: none; min-height: 0; margin: 4px auto 0; border-radius: 24px; box-shadow: var(--sh2); }
+.toss .film .tbrand.tlite { margin: 16px 0 12px; padding: 0; background: none; color: var(--t-text); text-align: center; }
+.toss .film .tbrand.tlite b.twm { display: block; font: 900 28px/1 var(--t-font); letter-spacing: -0.02em; color: var(--t-text); }
+.toss .film .tbrand.tlite b.twm span { color: var(--t-blue-ink); }
+.toss .film .tbrand.tlite .tsl { margin: 6px 0 0; font: 600 16px/1.4 var(--t-font); color: var(--t-sub); }
+.toss .film .tbrand.tlite .btn.primary.tcta { margin-top: 16px; background: var(--b500); color: #fff; }
+
+/* 아래 탭(.tpill)이 보이는 만들기·복습 화면: 하단 버튼 줄을 탭 위로 띄운다 (12/3) */
+.toss .film .tmake .tdock { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.toss .film .tmake { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+.toss .film .tpill.over { z-index: 60; }
+.toss .film:has(.tpill.over) .fscroll :is(.fend .cta, .tqcard .tdock) { margin-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
