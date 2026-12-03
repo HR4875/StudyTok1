@@ -4,7 +4,7 @@ import { findModel } from "../models";
 import { createPlayer } from "./player";
 import { inputOf, pagesOf, readDoc } from "./read";
 import { getJob, saveVideo, setDebug, setJob } from "./store";
-import { doneOf, type MakeStats, type Pages, type PdfmScript } from "./types";
+import { MAX_USD, covOf, doneOf, listed, type CovBy, type MakeStats, type Pages, type PdfmScript, type Scene } from "./types";
 
 const KRW_PER_USD = 1430;
 export const krw = (usd: number) => Math.round(usd * KRW_PER_USD);
@@ -15,22 +15,29 @@ export function cancelMake() {
   setJob(null);
 }
 
-type Fail = { type: string; reason: string };
+type Fail = { type: string; reason: string; i?: number };
+/** 못 다룬 ★ 하나: 쪽·개념 번호·종류·이름, 길이 컷으로 빠졌나 */
+export type Miss = { p: string; id: string; kind: string; label: string; cut: boolean };
 export interface Dry {
   T: number;
   log: string[];
   ms: number;
   dropped: number;
-  /** 코드 검사에서 빠진 장면 (player가 fails를 주면 그것, 없으면 로그 "x 장면을 뺐어요: …"에서) */
+  /** 코드 검사에서 빠진 장면 (player가 fails를 주면 그것(i = 원래 장면 번호), 없으면 로그 "x 장면을 뺐어요: …"에서) */
   fails: Fail[];
   /** 빠진 table·steps·quiz 수 (95초 길이로 자른 것은 빼고) */
   lost: { ts: number; quiz: number };
-  /** ★ 필수 개념: 전체 수와 못 다룬 것 ("p2 [c8] 총수입") */
-  star: { all: number; miss: string[] };
+  /** ★ 필수 개념: 전체 수와 못 다룬 것 ("p2 [c8] 총수입"), 같은 것의 자세한 꼴 */
+  star: { all: number; miss: string[]; items: Miss[] };
+  /** 정확도 검사 경고 (player check()의 "검사:" 줄 중 조건어·인과어·원문에 없는 말·계수·숫자) */
+  warn: string[];
   /** 살아남은 장면 수 */
   built: number;
 }
-/** 장면 틀로 한 번 조립해 본다: 영상 길이, 코드 검사에서 뺀 장면, ★ 필수 개념을 다뤘는지 */
+type Built = { T: number; log: string[]; dropped?: number; fails?: Fail[]; scenes?: { type: string }[]; coverage?: Record<string, number[]>; coverageBy?: Record<string, CovBy>; cut?: { type?: string; reason?: string; stars?: string[] }[] };
+/** 정확도 경고로 치는 검사 줄 */
+const ACC = /조건|한정|인과|원문에 없는|계수|~율|식의 숫자|이름만/;
+/** 장면 틀로 한 번 조립해 본다: 영상 길이, 코드 검사에서 뺀 장면, ★ 필수 개념을 다뤘는지 (끝 화면 체크리스트와 같은 doneOf·coverageBy) */
 export function dryBuild(pages: Pages, script: PdfmScript): Dry {
   const box = document.createElement("div");
   const pin = document.createElement("div");
@@ -39,11 +46,11 @@ export function dryBuild(pages: Pages, script: PdfmScript): Dry {
   box.append(pin, lay, dim);
   const t = performance.now();
   const p = createPlayer({ pin, lay, dim });
-  const r = p.build(pages, script) as { T: number; log: string[]; dropped?: number; fails?: Fail[]; scenes?: { type: string }[]; coverage?: Record<string, number[]> };
-  // 95초를 넘겨 자른 장면("길이:")은 대본을 다시 받아도 나아지지 않으므로 빠진 장면 수에서 뺀다
+  const r = p.build(pages, script) as Built;
+  // 95초를 넘겨 자른 장면("길이:")은 빠진 장면 수에서 뺀다 (잃은 ★는 star.items의 cut으로 따로 센다)
   const cuts = r.log.filter((x) => x.startsWith("길이:"));
   const fails: Fail[] = Array.isArray(r.fails)
-    ? r.fails.map((f) => ({ type: String(f?.type || "?"), reason: String(f?.reason || "") }))
+    ? r.fails.map((f) => ({ type: String(f?.type || "?"), reason: String(f?.reason || ""), ...(Number.isInteger(f?.i) && (f.i as number) >= 0 ? { i: f.i } : {}) }))
     : r.log.flatMap((x) => {
         const m = /^(\S+) 장면을 뺐어요: (.*)$/.exec(x);
         return m ? [{ type: m[1], reason: m[2] }] : [];
@@ -51,65 +58,165 @@ export function dryBuild(pages: Pages, script: PdfmScript): Dry {
   const n = (ss: { type: string }[] | undefined, re: RegExp) => (ss || []).filter((s) => re.test(s?.type)).length;
   const sc = script?.scenes || [];
   const lost = r.scenes
-    ? { ts: Math.max(0, n(sc, /^(table|steps)$/) - n(r.scenes, /^(table|steps)$/)), quiz: Math.max(0, n(sc, /^quiz$/) - n(r.scenes, /^quiz$/) - cuts.filter((x) => / quiz 장면/.test(x)).length) }
+    ? { ts: Math.max(0, n(sc, /^(table|steps)$/) - n(r.scenes, /^(table|steps)$/) - cuts.filter((x) => / (table|steps) 장면/.test(x)).length), quiz: Math.max(0, n(sc, /^quiz$/) - n(r.scenes, /^quiz$/) - cuts.filter((x) => / quiz 장면/.test(x)).length) }
     : { ts: fails.filter((f) => /^(table|steps)$/.test(f.type)).length, quiz: fails.filter((f) => f.type === "quiz").length };
-  // ★: 끝 화면 체크리스트와 같은 기준(doneOf)으로 센다
+  // ★: 끝 화면 체크리스트와 같은 기준(doneOf)으로 센다. 길이 컷이 잃은 ★는 cut 표시
+  const cv = covOf(r.coverage, r.coverageBy);
+  const cutStars = new Set((r.cut || []).flatMap((c) => c.stars || []));
   let all = 0;
-  const miss: string[] = [];
-  for (const [pg, d] of Object.entries(pages)) {
-    const cov = new Set(r.coverage?.[pg] || []);
+  const items: Miss[] = [];
+  for (const [pg, d] of Object.entries(pages))
     for (const c of d.concepts || [])
-      if (c.star) {
+      if (c.star && listed(c)) {
         all++;
-        if (!doneOf(c, cov)) miss.push(`p${pg} [${c.id}] ${c.label.slice(0, 20)}`);
+        if (!doneOf(c, cv[pg] || { all: new Set<number>() })) items.push({ p: pg, id: c.id, kind: c.kind, label: c.label, cut: cutStars.has(`p${pg} ${c.label.slice(0, 20)}`) });
       }
-  }
-  return { T: r.T, log: r.log, dropped: Math.max(0, (r.dropped ?? 0) - cuts.length), ms: performance.now() - t, fails, lost, star: { all, miss }, built: r.scenes ? r.scenes.length : Math.max(0, sc.length - (r.dropped ?? 0)) };
+  const warn = r.log.filter((x) => x.startsWith("검사:") && ACC.test(x)).map((x) => x.slice(3).trim());
+  return {
+    T: r.T,
+    log: r.log,
+    dropped: Math.max(0, (r.dropped ?? 0) - cuts.length),
+    ms: performance.now() - t,
+    fails,
+    lost,
+    star: { all, miss: items.map((m) => `p${m.p} [${m.id}] ${m.label.slice(0, 20)}${m.cut ? " (길이 컷)" : ""}`), items },
+    warn,
+    built: r.scenes ? r.scenes.length : Math.max(0, sc.length - (r.dropped ?? 0)),
+  };
 }
 
-/** 장면이 이만큼 빠지면 대본을 한 번 다시 받는다 */
+/** 장면이 이만큼 빠지면 다시 받는다 */
 const RETRY_DROPS = 3;
-/** ★ 필수 개념을 이보다 많이 못 다루면 다시 받는다 */
-const RETRY_STAR_MISS = 2;
-/** 영상당 비용 상한 (첫 대본 + 재요청 합계) */
-const MAX_USD = 0.05;
-/** 재요청 출력 토큰이 이보다 적게 남으면 다시 받지 않는다 (대본은 보통 900~1,300토큰: 잘리면 JSON이 깨진다) */
-const RETRY_MIN_OUT = 1400;
-/** 재요청 출력 상한: (남은 예산 − 재요청 입력값(첫 입력 + 고칠 거리, 10% 여유)) ÷ 출력 단가. 최악(상한까지 출력)에도 합계 $0.05 아래. 모자라면 0 */
-function retryBudget(model: string, u: Usage, extraChars: number): number {
+/** 패치 재요청 출력 상한·하한 (대체·추가 장면 1~3개) */
+const PATCH_OUT = 700;
+/** 대체 장면 하나(한글 JSON)가 300~500토큰이라 이보다 적게 남으면 다시 받지 않는다 (잘린 패치는 버려지고 돈만 든다) */
+const PATCH_MIN = 500;
+/** 패치 재요청 비용 어림: 첫 호출이 캐시한 부분(시스템, 자료를 캐시했으면 자료도)은 캐시 읽기, 캐시 안 한 입력과 고칠 거리 글(한 글자 = 1토큰, 한글 최악)은 입력가, 10% 여유.
+ *  캐시가 제대로 잡혔는지 본다: 자료를 캐시했으면 입력의 90% 이상, 아니면 시스템만이라도 캐시에 있어야 한다. 아니면 캐시 부분을 쓰기값(1.25배)으로 친다(사실상 다시 안 받음).
+ *  출력 상한 = (남은 예산 − 입력 어림) ÷ 출력 단가, PATCH_OUT까지. PATCH_MIN보다 적게 남으면 0 (다시 받지 않음) */
+function patchBudget(model: string, u: Usage, patchChars: number, matCached: boolean): { outMax: number; est: number; hit: boolean } {
   const m = findModel(model) ?? findModel("claude-sonnet-5-5");
-  if (!m) return 0;
-  const inTok = (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0) + Math.ceil(extraChars / 1.5);
-  const left = MAX_USD - (u.usd || 0) - (inTok * 1.1 * m.inputPerM) / 1e6 - 0.0005;
-  const out = Math.floor((left * 1e6) / m.outputPerM);
-  return out >= RETRY_MIN_OUT ? Math.min(2500, out) : 0;
+  if (!m) return { outMax: 0, est: 0, hit: false };
+  const cached = (u.cacheRead || 0) + (u.cacheWrite || 0);
+  const hit = matCached ? cached >= 0.9 * (cached + (u.input || 0)) : cached > 0;
+  const inUsd = (((cached * (hit ? m.cacheReadPerM : m.cacheWritePerM) + ((u.input || 0) + patchChars) * m.inputPerM) / 1e6) * 1.1);
+  const left = MAX_USD - (u.usd || 0) - inUsd - 0.0005;
+  const outMax = Math.min(PATCH_OUT, Math.floor((left * 1e6) / m.outputPerM));
+  return outMax >= PATCH_MIN ? { outMax, est: inUsd + (outMax * m.outputPerM) / 1e6, hit } : { outMax: 0, est: inUsd + (PATCH_MIN * m.outputPerM) / 1e6, hit };
 }
 
-/** 다시 받을 까닭 (없으면 빈 목록): 장면 3개 이상 빠짐 · table/steps 빠짐 · 퀴즈 검사에서 빠짐 · ★ 3개 이상 못 다룸 */
-function problemsOf(r: Dry): string[] {
+/** 글자 비교 꼴 */
+const sq = (t: string) => t.replace(/[\s·()]/g, "");
+/** 꼭 다시 받을 ★: 예제·그림, 또는 영상 제목·쪽 제목·학습목표 글에 나오는 것 */
+function hotOf(pages: Pages, title: string): string {
+  const out = [title];
+  for (const d of Object.values(pages))
+    for (const c of d.concepts || []) {
+      if (c.kind === "heading") out.push(c.label);
+      if (c.kind === "goal") out.push(c.ids.map((i) => d.words[i]?.[4] || "").join(""));
+    }
+  return sq(out.join("|"));
+}
+const keyStar = (m: Miss, hot: string) => m.kind === "example" || m.kind === "figure" || (sq(m.label).length >= 2 && hot.includes(sq(m.label)));
+
+/** 다시 받을 까닭 (없으면 빈 목록): 장면 3개 이상 빠짐 · table/steps·퀴즈 빠짐 · ★ 못 다룸(예제·그림·제목·목표에 걸린 것 1개, 그 밖 2개) · 정확도 경고 */
+function problemsOf(r: Dry, hot: string): string[] {
   const out: string[] = [];
   if (r.dropped >= RETRY_DROPS) out.push(`장면 ${r.dropped}개가 장면 틀에 맞지 않아 빠졌어요`);
   if (r.lost.ts) out.push(`table·steps 장면 ${r.lost.ts}개가 빠졌어요`);
   if (r.lost.quiz) out.push(`퀴즈 ${r.lost.quiz}개가 빠졌어요 (hint.ids는 앞 장면에서 짚은 자리여야 해요)`);
-  if (r.star.miss.length > RETRY_STAR_MISS) out.push(`★ 필수 ${r.star.all}개 중 ${r.star.miss.length}개에 어느 장면 ids도 닿지 않았어요`);
+  const key = r.star.items.filter((m) => keyStar(m, hot));
+  if (key.length || r.star.items.length >= 2) out.push(`★ 필수 ${r.star.all}개 중 ${r.star.items.length}개를 못 다뤘어요${key.length ? ` (핵심 ${key.length}개)` : ""}`);
+  if (r.warn.length) out.push(`정확도 경고 ${r.warn.length}개`);
   return out;
 }
-/** 재요청 끝에 붙일 고칠 거리 (구체적으로): 문제 줄 + 빠진 장면의 까닭 + 못 다룬 ★ */
-function fixNote(r: Dry, probs: string[]): string {
-  const fl = r.fails.slice(0, 6).map((f) => `- ${f.type} 장면 빠짐: ${f.reason.slice(0, 80)}`);
-  const st = r.star.miss.length > RETRY_STAR_MISS ? ["못 다룬 ★ (각각 장면 ids로 닿게, 예제는 마지막 답 줄까지):", ...r.star.miss.slice(0, 10).map((x) => "- " + x)] : [];
-  return `\n\n# 다시 쓰기\n앞 대본의 문제:\n${[...probs.map((x) => "- " + x), ...fl, ...st].join("\n")}\nids는 위 자료의 단어 번호만(범위는 문자열 "a-b"), 장면 형식은 지시문 그대로 지켜서 전체 대본을 다시 써 주세요.`;
+
+/** 번호 목록 첫 수 ("12-16" → 12) */
+const firstId = (v: unknown): number => {
+  const a = Array.isArray(v) ? v : v != null ? [v] : [];
+  for (const x of a) {
+    const k = parseInt(String(x), 10);
+    if (Number.isFinite(k)) return k;
+  }
+  return NaN;
+};
+/** 장면의 쪽·첫 번호 (자리 순서로 끼워 넣을 때). intro는 맨 앞 */
+function posOf(s: Scene): [number, number] {
+  if (s.type === "intro") return [-Infinity, -Infinity];
+  const p = Number(s.p ?? s.from?.p ?? s.hint?.p);
+  const sub = [s.ids, s.focus, s.root, s.lines?.[0]?.ids, s.parts?.[0]?.ids, s.steps?.[0]?.ids, s.nodes?.[0]?.ids, s.items?.[0]?.symIds, s.from?.ids];
+  const k = sub.map(firstId).find((x) => Number.isFinite(x));
+  return [Number.isFinite(p) ? p : Infinity, k ?? Infinity];
 }
-/** 두 대본 중 나은 것: 살아남은 장면 수, 같으면 다룬 ★ 수 */
-const scoreOf = (r: Dry) => r.built * 100 + (r.star.all - r.star.miss.length);
+const before = (a: [number, number], b: [number, number]) => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]);
+/** 장면 한 줄 요약 (패치 요청에 앞 대본 대신): 번호 type p 첫 번호와 말 앞부분 */
+function sceneLine(s: Scene, i: number): string {
+  const [p, k] = posOf(s);
+  const txt = String(s.hook || s.say || s.q || "").replace(/\s+/g, " ").slice(0, 36);
+  return `${i} ${s.type}${Number.isFinite(p) ? " p" + p : ""}${Number.isFinite(k) ? " @" + k : ""} ${txt}`;
+}
+/** 패치 요청 글: 앞 대본 요약 + 고칠 것 (빠진 장면·못 다룬 ★·정확도 경고) + 답 형식 */
+function patchNote(script: PdfmScript, r: Dry, probs: string[]): string {
+  const fl = r.fails.slice(0, 4).map((f) => `- ${f.i != null ? `장면 ${f.i} ` : ""}${f.type} 빠짐: ${f.reason.slice(0, 70)}`);
+  const st = r.star.items.slice(0, 6).map((m) => `- 못 다룬 ★ p${m.p} [${m.id}] ${m.label.slice(0, 24)}${m.cut ? " (길이 때문에 잘림: 더 짧게)" : ""}`);
+  const wn = r.warn.slice(0, 4).map((w) => `- ${w.slice(0, 90)}`);
+  return [
+    "# 고치기 (패치)",
+    `앞 대본 "${String(script.title || "").slice(0, 20)}" (줄 앞 수 = 장면 번호):`,
+    ...(script.scenes || []).map(sceneLine),
+    "고칠 것: " + probs.join(" · "),
+    ...fl,
+    ...st,
+    ...wn,
+    '고칠 장면만 JSON 하나로: {"replace":[{"i":장면 번호,"scene":{…}}],"add":[{…}],"drop":[번호]}. 빠진 장면·경고 난 장면은 replace(같은 번호), 못 다룬 ★는 add(★ 하나에 장면 하나, 단계·줄 3개 이하로 짧게), 영상이 85초를 넘을 것 같으면 덜 중요한 장면을 drop. 바꾸거나 더할 장면은 모두 3개 이하, 장면 형식은 지시문 그대로. 코드 펜스 없이.',
+  ].join("\n");
+}
+type Patch = { replace?: { i?: unknown; scene?: Scene }[]; add?: Scene[]; drop?: unknown[] };
+/** 패치를 앞 대본에 합친다: replace는 같은 번호에, drop은 빼고(intro는 못 뺌), add는 쪽·번호 순서 자리(퀴즈는 맨 뒤)에 끼운다 */
+export function mergePatch(script: PdfmScript, pt: Patch): { script: PdfmScript; n: number } {
+  // 패치 대신 대본 전체(scenes)가 오면 받지 않는다 (지시를 안 따른 답: 끼워 넣을 자리가 없다)
+  if (!pt || typeof pt !== "object" || Array.isArray((pt as { scenes?: unknown }).scenes)) return { script, n: 0 };
+  const ok = (s: unknown): s is Scene => !!s && typeof s === "object" && typeof (s as Scene).type === "string";
+  const list = (script.scenes || []).slice();
+  let n = 0;
+  for (const x of Array.isArray(pt.replace) ? pt.replace : []) {
+    const i = Number(x?.i);
+    if (Number.isInteger(i) && i >= 0 && i < list.length && ok(x?.scene)) {
+      list[i] = x.scene;
+      n++;
+    }
+  }
+  const drop = new Set((Array.isArray(pt.drop) ? pt.drop : []).map(Number).filter((i) => Number.isInteger(i) && list[i] && list[i].type !== "intro"));
+  const out = list.filter((_, i) => !drop.has(i));
+  n += drop.size;
+  for (const s of (Array.isArray(pt.add) ? pt.add : []).filter(ok).slice(0, 3)) {
+    n++;
+    if (s.type === "quiz") {
+      out.push(s);
+      continue;
+    }
+    const k = posOf(s);
+    let at = 0;
+    out.forEach((o, j) => {
+      if (o.type !== "quiz" && before(posOf(o), k)) at = j + 1;
+    });
+    out.splice(at, 0, s);
+  }
+  return { script: { ...script, scenes: out }, n };
+}
+/** 두 대본 중 나은 것: 다룬 ★ 수, 그다음 살아남은 장면 수, 정확도 경고가 적은 쪽 */
+const scoreOf = (r: Dry) => (r.star.all - r.star.items.length) * 1000 + (r.built - r.fails.length) * 10 - r.warn.length;
 
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; usd: number };
-type Bad = { code: string; message?: string; raw?: string; stop?: string };
-/** 대본 API 한 번: Sonnet 대본(JSON)과 사용량. JSON이 깨지면 원문과 stop_reason을 실어 던진다 (디버그 창) */
-async function askScript(input: string, maxTokens?: number): Promise<{ script: PdfmScript; usage: Usage; model: string; mock: boolean; stop: string }> {
+type Bad = { code: string; message?: string; raw?: string; stop?: string; usage?: Usage };
+/** 대본 API 한 번: Sonnet 대본(JSON)과 사용량. patch를 주면 같은 자료(캐시)에 고칠 거리만 보내 패치 JSON을 받는다 (scenes 검사 없음).
+ *  JSON이 깨지면 원문과 stop_reason을 실어 던진다 (디버그 창) */
+type Plan = { cache: boolean; maxTokens: number; estUsd: number; over: boolean };
+type PatchReq = { note: string; maxTokens: number; spent: number; cache: boolean };
+async function askScript(input: string, pr?: PatchReq): Promise<{ script: PdfmScript; usage: Usage; model: string; mock: boolean; stop: string; plan: Plan | null }> {
   let res: Response;
   try {
-    res = await fetch("/api/film/pdfm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(maxTokens ? { input, maxTokens } : { input }) });
+    res = await fetch("/api/film/pdfm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, ...(pr ? { patch: pr.note, maxTokens: pr.maxTokens, spent: pr.spent, cache: pr.cache } : {}) }) });
   } catch {
     throw { code: "net" };
   }
@@ -117,6 +224,11 @@ async function askScript(input: string, maxTokens?: number): Promise<{ script: P
   if (!res.ok) throw { code: j.code || "http_" + res.status, message: j.message };
   const raw = String(j.text || "");
   const stop = String(j.stop_reason || (j.truncated ? "max_tokens" : "?"));
+  const patch = !!pr;
+  const u = j.usage || {};
+  const usage: Usage = { input: u.input || 0, output: u.output || 0, cacheRead: u.cacheRead || 0, cacheWrite: u.cacheWrite || 0, usd: u.usd || 0 };
+  // 잘린 패치는 읽지 않는다 (반쪽 장면을 끼우면 더 나빠진다). 쓴 돈은 기록에 넣도록 usage를 싣는다
+  if (patch && stop === "max_tokens") throw { code: "patch_truncated", message: "패치가 출력 상한에서 잘렸어요", raw, stop, usage } as Bad;
   const a = raw.indexOf("{");
   const b = raw.lastIndexOf("}");
   if (a < 0 || b < a) throw { code: "bad_output", message: "대본 JSON을 찾지 못했어요", raw, stop } as Bad;
@@ -124,16 +236,16 @@ async function askScript(input: string, maxTokens?: number): Promise<{ script: P
   try {
     script = JSON.parse(raw.slice(a, b + 1));
   } catch (e) {
-    throw { code: "bad_output", message: "대본 JSON이 깨졌어요: " + (e as Error).message, raw, stop } as Bad;
+    throw { code: "bad_output", message: "대본 JSON이 깨졌어요: " + (e as Error).message, raw, stop, usage } as Bad;
   }
-  if (!script || !Array.isArray(script.scenes)) throw { code: "bad_output", message: "대본에 scenes가 없어요", raw, stop } as Bad;
-  const u = j.usage || {};
+  if (!script || (!patch && !Array.isArray(script.scenes))) throw { code: "bad_output", message: "대본에 scenes가 없어요", raw, stop } as Bad;
   return {
     script,
-    usage: { input: u.input || 0, output: u.output || 0, cacheRead: u.cacheRead || 0, cacheWrite: u.cacheWrite || 0, usd: u.usd || 0 },
+    usage,
     model: j.model || "?",
     mock: !!j.mock,
     stop,
+    plan: j.plan && typeof j.plan === "object" ? (j.plan as Plan) : null,
   };
 }
 /** 디버그 창 note 끝: 깨진 대본의 stop_reason과 원문 (DebugPanel이 RAW_MARK 뒤를 접어 보인다) */
@@ -177,35 +289,43 @@ export async function makeFromPdf(buf: ArrayBuffer, name: string, fixed?: number
     const u = { ...call.usage };
     let retryNote = "";
     let rawDbg = "";
-    // 문제(장면 3개 이상 빠짐 · table/steps 빠짐 · 퀴즈 빠짐 · ★ 3개 이상 못 다룸)가 있으면 같은 길로 딱 한 번만 다시 받는다 (고칠 거리를 덧붙여서).
-    // 살아남은 장면이 많은 쪽, 같으면 ★을 더 다룬 쪽을 쓴다. 비용: 재요청 출력 상한을 남은 예산으로 정해 최악에도 합계 $0.05 아래 (retryBudget)
-    const probs = problemsOf(r);
-    const fix = probs.length ? fixNote(r, probs) : "";
-    const outMax = probs.length && !call.mock ? retryBudget(call.model, call.usage, fix.length) : 0;
-    if (probs.length && !call.mock && outMax) {
+    let retry: MakeStats["retry"] = null;
+    // 문제(장면 빠짐 · ★ 못 다룸 · 정확도 경고)가 있으면 패치로 딱 한 번 다시 받는다: 자료는 캐시 읽기, 고칠 장면만 받아(출력 ≤700) 원래 대본에 끼워 다시 조립.
+    // 비용: 첫 호출의 실제 사용량 + 캐시 읽기 단가로 어림해 합계 $0.05 아래일 때만 (patchBudget). 다룬 ★·살아남은 장면이 나은 쪽을 쓴다
+    const hot = hotOf(pages, script.title || "");
+    const probs = problemsOf(r, hot);
+    const note = probs.length ? patchNote(script, r, probs) : "";
+    const matCached = !!call.plan?.cache;
+    const bud = probs.length && !call.mock ? patchBudget(call.model, call.usage, note.length, matCached) : { outMax: 0, est: 0, hit: false };
+    if (probs.length && !call.mock && bud.outMax) {
       const t2 = performance.now();
       try {
         setJob({ ...getJob()!, stage: "write" });
-        const c2 = await askScript(input + fix, outMax);
+        const c2 = await askScript(input, { note, maxTokens: bud.outMax, spent: call.usage.usd || 0, cache: matCached });
         if (!alive()) return null;
         tScript += (performance.now() - t2) / 1000;
         for (const k of ["input", "output", "cacheRead", "cacheWrite", "usd"] as const) u[k] = (u[k] || 0) + (c2.usage[k] || 0);
+        retry = { estUsd: bud.est, usd: c2.usage.usd || 0, outMax: bud.outMax };
         setJob({ ...getJob()!, stage: "build" });
-        const r2 = dryBuild(pages, c2.script);
-        const better = r2.T >= 8 && (scoreOf(r2) > scoreOf(r) || (scoreOf(r2) === scoreOf(r) && r2.T > r.T));
-        const desc = (x: Dry) => `장면 ${x.built}개(${x.dropped}개 빠짐)·★ ${x.star.all - x.star.miss.length}/${x.star.all}`;
-        retryNote = `재요청 1번 (${probs.join(" · ")}): 처음 ${desc(r)} → 다시 쓴 대본 ${desc(r2)} (${better ? "다시 쓴 대본" : "처음 대본"} 사용) · 재요청 비용 $${(c2.usage.usd || 0).toFixed(4)}`;
-        if (better) {
-          script = c2.script;
+        const mg = mergePatch(script, c2.script as unknown as Patch);
+        const r2 = mg.n ? dryBuild(pages, mg.script) : null;
+        const better = !!r2 && r2.T >= 8 && scoreOf(r2) > scoreOf(r);
+        const desc = (x: Dry) => `장면 ${x.built}개(${x.fails.length}개 빠짐)·★ ${x.star.all - x.star.items.length}/${x.star.all}·경고 ${x.warn.length}`;
+        retryNote = `패치 재요청 1번 (${probs.join(" · ")}): 처음 ${desc(r)} → 패치 ${mg.n}곳 ${r2 ? desc(r2) : "(바꿀 장면 없음)"} (${better ? "패치 대본" : "처음 대본"} 사용) · 어림 $${bud.est.toFixed(4)} · 실제 $${retry.usd.toFixed(4)} (캐시 읽기 ${c2.usage.cacheRead}) · 합계 $${u.usd.toFixed(4)}`;
+        if (better && r2) {
+          script = mg.script;
           r = { ...r2, ms: r.ms + r2.ms };
-        } else r = { ...r, ms: r.ms + r2.ms };
+        } else if (r2) r = { ...r, ms: r.ms + r2.ms };
       } catch (e) {
         if (!alive()) return null;
         // 다시 받기가 실패해도 처음 대본으로 이어 간다
-        retryNote = `재요청 1번 실패 (${(e as Bad)?.code || "?"}) · 처음 대본 사용`;
+        const eu = (e as Bad)?.usage;
+        if (eu) for (const k of ["input", "output", "cacheRead", "cacheWrite", "usd"] as const) u[k] = (u[k] || 0) + (eu[k] || 0);
+        retryNote = `패치 재요청 실패 (${(e as Bad)?.code || "?"}) · 처음 대본 사용${eu ? ` · 패치 $${(eu.usd || 0).toFixed(4)} · 합계 $${u.usd.toFixed(4)}` : ""}`;
         rawDbg = rawNote((e || {}) as Bad);
       }
-    } else if (probs.length) retryNote = call.mock ? "재요청 안 함 (가짜 AI)" : `재요청 안 함 (${probs.join(" · ")}): 첫 대본 비용 $${call.usage.usd.toFixed(4)} · 남은 예산으로 출력 ${RETRY_MIN_OUT}토큰을 못 받아서`;
+    } else if (probs.length)
+      retryNote = call.mock ? "재요청 안 함 (가짜 AI)" : `재요청 안 함 (${probs.join(" · ")}): 첫 대본 $${call.usage.usd.toFixed(4)} + 패치 어림 $${bud.est.toFixed(4)} → $${MAX_USD} 넘음${matCached ? (bud.hit ? "" : " (자료 캐시가 안 잡혀 쓰기값으로 셈)") : " (자료가 커서 캐시하지 않음)"}`;
     const starNote = r.star.all ? `★ 필수 ${r.star.all - r.star.miss.length}/${r.star.all} 다룸${r.star.miss.length ? " · 못 다룸: " + r.star.miss.join(", ") : ""}` : "";
     const stats: MakeStats = {
       file: name,
@@ -217,10 +337,12 @@ export async function makeFromPdf(buf: ArrayBuffer, name: string, fixed?: number
       inTok: (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0),
       outTok: u.output || 0,
       cacheRead: u.cacheRead || 0,
+      cacheWrite: u.cacheWrite || 0,
+      retry,
       usd: u.usd || 0,
       model: call.model || "?",
       videoS: r.T,
-      log: [...(retryNote ? [retryNote] : []), ...(starNote ? [starNote] : []), ...r.log],
+      log: [...(call.plan ? [`첫 호출: 자료 캐시 ${call.plan.cache ? "함" : "안 함(커서)"} · 출력 상한 ${call.plan.maxTokens} · 최악 어림 $${Number(call.plan.estUsd).toFixed(4)}${call.plan.over ? " (입력만으로 예산에 가까움)" : ""} · 실제 $${call.usage.usd.toFixed(4)}`] : []), ...(retryNote ? [retryNote] : []), ...(starNote ? [starNote] : []), ...r.log],
       mock: call.mock,
     };
     setDebug({ stats, script, note: rawDbg ? "재요청 대본이 깨졌어요" + rawDbg : "" });

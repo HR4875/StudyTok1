@@ -419,7 +419,11 @@ export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages>
 }
 
 /** 블록 머리 줄: 그림·표·예제·학습목표 같은 캡션 ("<그림 5-3>과 같이"처럼 번호 뒤에 조사가 바로 붙으면 본문 문장) */
-const BLOCK = /^[■□●○◆◇▶▷•·\s]*([[<〈【(]?\s*(표|그림|도표|Figure|Fig\.|Table)\s*\d[\d.-]*(?:\([a-z\d]\))?(?![\d.-]*(?:\([a-z\d]\))?[\]>〉】)]?[가-힣])|[[<〈【(]?\s*예제\s*(\d|$|[[<〈【(:])|학습\s?목표|핵심\s?용어|생각해)/;
+const BLOCK = /^[■□●○◆◇▶▷•·\s]*([[<〈【(]?\s*(표|그림|도표|Figure|Fig\.|Table)\s*\d[\d.-]*(?:\([a-z\d]\))?(?![\d.-]*(?:\([a-z\d]\))?[\]>〉】)]?[가-힣])|[[<〈【(]?\s*예제\s*(\d|$|[[<〈【(:])|학습\s?목표|핵심\s?용어|KEY\s?TERMS|생각해|확인\s?학습|CASE\b|사례\s*(?:\d|[:：]|$))/;
+/** 퀴즈 소재 블록 머리 (예제로 두고 quizSeed) */
+const SEED = /CASE|사례|생각해|확인\s?학습/;
+/** 다른 절로 보내는 줄 ("→ 5.4절 참고"): 블록 범위·개념에서 뺀다 */
+const XREF = /^\(?\s*→\s*(제\s*)?\d+(\.\d+)*\s*[장절]/;
 
 /** 줄 글자: 단어 사이가 글자 높이의 0.12배보다 넓을 때만 띄운다 (한글 조각이 붙은 낱말은 붙여 쓴다) */
 function textOf(ws: Word[], ids: number[]): string {
@@ -436,6 +440,76 @@ function textOf(ws: Word[], ids: number[]): string {
 const nH = (t: string) => (t.match(/[가-힣]/g) || []).length;
 const nL = (t: string) => (t.match(/[A-Za-z]/g) || []).length;
 const cut = (t: string, n = 30) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+
+/** 마지막 음절의 받침 번호 (0 = 받침 없음, 8 = ㄹ, 한글 음절이 아니면 -1) */
+const jong = (ch: string) => {
+  const c = ch.charCodeAt(0) - 0xac00;
+  return c >= 0 && c < 11172 ? c % 28 : -1;
+};
+/** 조사처럼 끝나지만 한 낱말인 것 ("증가"·"원가"는 받침 규칙이 거르고, 여기는 받침이 맞는데도 낱말인 것) */
+const WHOLE = /(길이|높이|넓이|깊이|놀이|먹이|주가|대가|시가|화가|부가|휴가|요가|결과|성과|학과|통과|초과|경과|일과|인과|교과|주의|정의|합의|회의|논의|강의|협의|건의|동의|의의|모의|결의|임의|창의|편의|문의|유의|거의|회로|도로|미로|수로|기로|활로|철로|주로|서로|새로|바로|따로|홀로|스스로)$/;
+/** 낱말 끝 조사·어미를 뗀다 ("해시 함수와"→"해시 함수", "무정부 상태이고"→"무정부 상태"). 한 글자 조사는 받침이 맞을 때만 ("증가"의 가, "결과"의 과는 그대로) */
+export function stripTail(w: string): string {
+  if (WHOLE.test(w)) return w;
+  let m = /^(.*?[가-힣])(이고|이다|이며|이라고|이라는|이라|이란|라고|라는|에서|에게|에는|에도|까지|부터|보다|처럼|만큼|으로서|으로써|으로)$/.exec(w);
+  if (m && (!m[2].startsWith("으로") || jong(m[1].slice(-1)) > 0)) return m[1];
+  m = /^(.*[가-힣])(은|는|을|를|이|가|와|과|의|로|에)$/.exec(w);
+  if (!m) return w;
+  const j = jong(m[1].slice(-1));
+  const P = m[2];
+  const ok = P === "의" || P === "에" || (/^(은|을|이|과)$/.test(P) ? j > 0 : P === "로" ? j === 0 || j === 8 : j === 0);
+  return ok ? m[1] : w;
+}
+/** 줄 끝에서 끊긴 한 글자로 보지 않는 낱말 ("수", "것"…) */
+const ONE = /^(수|것|및|등|그|이|저|더|또|각|두|세|네|한|될|할|줄|때|곳|중|뒤|앞|안|밖|위|간|즉|곧|단|약|좀|꼭|늘|잘|못|안)$/;
+/** 어절 묶음: 단어 사이 틈(글자 높이 0.12배 이하는 붙임)으로 나누고, 줄 끝 한 글자 + 다음 줄 첫 낱말은 하나로 ("거 래의" → "거래의") */
+function eojeolOf(ws: Word[], ids: number[]): { t: string; ids: number[] }[] {
+  const out: { t: string; ids: number[] }[] = [];
+  ids.forEach((i, k) => {
+    const pv = k ? ws[ids[k - 1]] : null;
+    const last = out[out.length - 1];
+    let sp = true;
+    if (pv && last) sp = ws[i][1] > pv[3] ? !(/^[가-힣]$/.test(last.t) && !ONE.test(last.t) && /^[가-힣]/.test(ws[i][4])) : ws[i][0] - pv[2] > Math.min(hOf(ws[i]), hOf(pv)) * 0.12;
+    if (sp || !last) out.push({ t: ws[i][4], ids: [i] });
+    else {
+      last.t += ws[i][4];
+      last.ids.push(i);
+    }
+  });
+  return out;
+}
+const ADV = /^(정확히|매우|훨씬|가장|더|특히|반드시|오히려|바로|모두|이미|흔히|주로|보통|이른바|소위|즉|또한|다만|아주|너무|거의|약|곧|흔히)$/;
+/** 굵은 구절 끝에 붙은 보조 용언: 떼고 앞 어절의 조사를 다시 뗀다 ("대변 합계가 되는지" → "대변 합계") */
+const AUX = /^(되는지|하는지|인지|된다|한다|이다|있다|없다|되며|하며|되고|하고|된|한|할|될|되어|하여)$/;
+/** 용언으로 끝나는 구절 표지 */
+const VERB_END = /(다|는지|은지|수록|고르|하고|하며|하여|되어|되는|하는|있는|없는|않는|않은|도록|지만|므로|으며|니다|해야|하면|되면|라면|이면)$/;
+/** 떼어 낸 끝이 문장 성분 조사(주격·목적격·처소)인가: 이런 어절이 구절 가운데 있으면 용어가 아니라 구절 */
+const caseTail = (w: string) => /^(이|가|을|를|에|에서|이고|이며|이다)$/.test(w.slice(stripTail(w).length));
+/** 굵은 낱말 묶음 → 용어 꼴: 끝 조사·보조 용언 떼기, 앞의 조사 어절 하나·부사 떼기. 4어절 넘거나 용언으로 끝나거나 가운데 절이 있으면 point, =·+가 있으면 식 */
+function termOf(g: { t: string; ids: number[] }[]): { kind: "term" | "point" | "equation"; label: string; ids: number[] } {
+  const a = g.map((x) => ({ t: x.t.replace(/[\s,.:;]+$/, ""), ids: x.ids })).filter((x) => x.t);
+  if (!a.length) return { kind: "point", label: "", ids: [] };
+  while (a.length >= 2 && AUX.test(a[a.length - 1].t)) a.pop();
+  a[a.length - 1].t = stripTail(a[a.length - 1].t);
+  let dropped = false;
+  while (a.length >= 2) {
+    if (ADV.test(a[0].t)) a.shift();
+    else if (!dropped && caseTail(a[0].t)) {
+      a.shift();
+      dropped = true;
+    } else break;
+  }
+  const n = a.length;
+  const label = a.map((x) => x.t).join(" ");
+  const ids = a.flatMap((x) => x.ids);
+  if (/[=+]/.test(label) && nH(label) >= 2) return { kind: "equation", label, ids };
+  const mid = a.slice(0, -1).map((x) => x.t);
+  const pt = n > 4 || VERB_END.test(a[n - 1].t) || ADV.test(a[n - 1].t) || mid.some((w) => /는$/.test(w) || caseTail(w)) || (n >= 4 && mid.some((w) => /(한|된|인|던|운|은)$/.test(w)));
+  if (pt) return { kind: "point", label: g.map((x) => x.t).join(" ").replace(/[\s,.:;]+$/, ""), ids: g.flatMap((x) => x.ids) };
+  return { kind: "term", label, ids };
+}
+/** 용어 비교 꼴: 띄어쓰기·가운뎃점 없애고 끝 조사 뗌 */
+const normT = (t: string) => stripTail(t.replace(/\([^)]*\)/g, "").replace(/[\s·]/g, ""));
 
 interface Ln {
   ids: number[];
@@ -456,7 +530,7 @@ interface Ln {
 const INK = 1.35;
 /** 코드 줄 표지 */
 const CODE = /;\s*($|\/\/|\})|#(include|define)\b|\breturn\b[^,.]*;|\+\+|==|^\s*\d*\s*[{}]\s*$/;
-const PRI: Record<ConceptKind, number> = { equation: 0, table: 1, figure: 1, example: 2, goal: 2, term: 3, heading: 4, box: 5 };
+const PRI: Record<ConceptKind, number> = { equation: 0, table: 1, figure: 1, example: 2, goal: 2, term: 3, heading: 4, box: 5, point: 6 };
 
 /** 개념 지도 (AI 없이, 정해진 규칙): 본문 속 굵은·다른 글꼴 낱말 = 용어, 크거나 번호 붙은 굵은 줄 = 제목,
  *  오른쪽 끝 "(4-2)" 번호가 달린 따로 선 줄 = 식, 캡션(표·그림·예제·학습목표) = 그 블록 전체, 곁글의 굵은 머리 = 상자.
@@ -558,17 +632,22 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
   /** 산문 줄: 본문 크기이고 본문 폭의 72% 이상, 표 칸 틈이 없다 */
   const letters = (t: string) => (nH(t) + nL(t)) / Math.max(1, t.replace(/\s/g, "").length);
   const prose = (L: Ln) => !L.side && near(L.h, H) && L.x1 - L.x0 >= colW * 0.72 && L.cells === 0 && letters(L.t) >= 0.5;
-  const edge = (L: Ln) => L.y1 < p.h * 0.05 || L.y0 > p.h * 0.955;
 
-  const found: (Concept & { y: number; side: boolean })[] = [];
+  const found: (Concept & { y: number; side: boolean; rule?: boolean })[] = [];
+  const edge = (L: Ln) => L.y1 < p.h * 0.05 || L.y0 > p.h * 0.955;
   const used = new Set<number>(); // 식·표·그림에 든 단어 (용어·제목 중복을 막는다)
-  const add = (kind: ConceptKind, label: string, ids: number[], side = false) => {
-    const u = [...new Set(ids)].sort((a, b) => a - b);
-    if (!u.length || !label.trim()) return;
-    found.push({ id: "", kind, label: cut(label.replace(/\s+/g, " ").trim()), ids: u, y: Math.min(...u.map((i) => ws[i][1])), side });
-  };
   const lineOf = new Map<number, Ln>();
   for (const L of [...mainL, ...sideL]) for (const i of L.ids) lineOf.set(i, L);
+  // 쪽 머리글·꼬리말과 "→ n절 참고" 줄의 번호는 어느 개념 범위에도 넣지 않는다 (모두 그런 번호뿐이면 그대로)
+  const junk = new Set<number>();
+  for (const L of [...mainL, ...sideL]) if (edge(L) || XREF.test(L.t)) L.ids.forEach((i) => junk.add(i));
+  const add = (kind: ConceptKind, label: string, ids: number[], side = false, x?: { quizSeed?: boolean; alt?: number[][]; rule?: boolean }) => {
+    let u = [...new Set(ids)].sort((a, b) => a - b);
+    const v = u.filter((i) => !junk.has(i));
+    if (v.length) u = v;
+    if (!u.length || !label.trim() || XREF.test(label.trim())) return;
+    found.push({ id: "", kind, label: cut(label.replace(/\s+/g, " ").trim()), ids: u, y: Math.min(...u.map((i) => ws[i][1])), side, ...(x?.quizSeed ? { quizSeed: true } : {}), ...(x?.alt?.length ? { alt: x.alt } : {}), ...(x?.rule ? { rule: true } : {}) });
+  };
 
   /** 띠 넓히기: 시작 줄들과 위아래로 붙은(틈 gap 이하) 산문 아닌 줄을 모은다 */
   const band = (seed: Ln[], pool: Ln[], gap: number, dir: 0 | 1 | -1 = 0, stop?: (L: Ln) => boolean): Ln[] => {
@@ -635,7 +714,7 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       sideAbove.set(L, pv.length ? L.y0 - Math.max(...pv.map((M) => M.y1)) : 1e9);
     });
   }
-  const sideTitle = (L: Ln) => (sideAbove.get(L) ?? 1e9) > sh * 0.6 && !edge(L) && !isCap(L) && L.t.replace(/\s/g, "").length >= 2 && L.t.length <= 30 && /[가-힣A-Za-z]{2}/.test(L.t) && (L.h >= sh * 1.04 || (!!st && L.em >= 0.8));
+  const sideTitle = (L: Ln) => (sideAbove.get(L) ?? 1e9) > sh * 0.6 && !edge(L) && !isCap(L) && L.t.replace(/\s/g, "").length >= 2 && L.t.length <= 30 && /[가-힣A-Za-z]{2}/.test(L.t) && (L.h >= sh * 1.04 || (!!st && L.em >= 0.8 && (sideAbove.get(L) ?? 1e9) > sh * 1.2));
   /** 본문 제목 같은 줄: 크거나 번호 붙은 굵은 줄 */
   const headLike = (L: Ln) => L.h >= H * 1.12 || (!!st && L.em >= 0.8 && headNo.test(L.t));
 
@@ -647,12 +726,13 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       const m = BLOCK.exec(L.t);
       if (!m || edge(L)) return;
       const t = L.t.replace(/^[■□●○◆◇▶▷•·\s]+/, "");
-      const kind: ConceptKind = /학습\s?목표/.test(m[0]) ? "goal" : /그림|도표|Fig/.test(m[0]) ? "figure" : /표|Table/.test(m[0]) ? "table" : /예제/.test(m[0]) ? "example" : "box";
+      const seed = SEED.test(m[0]);
+      const kind: ConceptKind = seed ? "example" : /학습\s?목표/.test(m[0]) ? "goal" : /그림|도표|Fig/.test(m[0]) ? "figure" : /표|Table/.test(m[0]) ? "table" : /예제/.test(m[0]) ? "example" : "box";
       // 같은 단(가로로 겹치는) 줄만
       const col = sorted.filter((M) => M !== L && Math.min(M.x1, L.x1 + colW * 0.3) - Math.max(M.x0, L.x0 - colW * 0.3) > 0);
       let rows: Ln[];
       if (kind === "table" || kind === "figure") {
-        const pool2 = col.filter((M) => !prose(M) && !isCap(M) && !M.ids.some((i) => used.has(i)));
+        const pool2 = col.filter((M) => !prose(M) && !isCap(M) && !edge(M) && !M.ids.some((i) => used.has(i)));
         const dn = band([L], pool2, H * (kind === "figure" ? 3 : 2), 1);
         const up = band([L], pool2, H * (kind === "figure" ? 3 : 2), -1);
         // 표는 캡션 아래가 먼저, 그림은 위가 먼저 (그림 캡션은 보통 그림 밑)
@@ -668,13 +748,13 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
         const below = (rows.length > 1 ? allL : sorted).filter((M) => M.y0 >= L.y1 - L.h * 0.3 && !rows.includes(M)).sort(byY);
         for (const M of below) {
           if (M.y0 - bot > hh * 1.3 || isCap(M) || (M.side ? sideTitle(M) : M.h >= H * 1.12) || rows.length > 24) break;
-          if (Math.min(M.x1, rx1) - Math.max(M.x0, rx0 - colW * 0.1) <= 0) continue;
+          if (Math.min(M.x1, rx1) - Math.max(M.x0, rx0 - colW * 0.1) <= 0 || edge(M)) continue;
           rows.push(M);
           bot = Math.max(bot, M.y1);
         }
       }
       const ids = rows.flatMap((M) => M.ids);
-      add(kind, kind === "goal" ? "학습목표" : t, ids, side);
+      add(kind, kind === "goal" ? "학습목표" : t, ids, side, { quizSeed: seed });
       if (kind === "table" || kind === "figure") ids.forEach((j) => used.add(j));
     });
   };
@@ -751,18 +831,24 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       if (pv && pv.z && r.a && r.li === pv.li + 1) runs[runs.length - 1].push(...r.ids);
       else runs.push([...r.ids]);
     });
-    const seen = new Set<string>();
+    const seen = new Map<string, Concept & { y: number; side: boolean }>();
     for (const r of runs) {
-      // 끝 낱말 뒤에 붙은 보통 글씨 조사는 뗀다: 글꼴이 바뀐 자리를 알면 거기서, 모르면 흔한 조사만
+      // 끝 낱말 뒤에 붙은 보통 글씨 조사: 글꼴이 바뀐 자리를 알면 거기서 뗀다 (모르면 termOf가 흔한 조사만)
       const lw = r[r.length - 1];
       const c = st[lw].cut;
-      let t = textOf(ws, r);
-      if (c && c > 0 && c < ws[lw][4].length && nH(ws[lw][4].slice(c)) <= 3 && (r.length > 1 || nH(ws[lw][4].slice(0, c)) >= 2 || nL(ws[lw][4].slice(0, c)) >= 3))
-        t = t.slice(0, t.length - (ws[lw][4].length - c));
-      else t = t.replace(/([가-힣]{2,})(은|는|을|를|에서|에게|에|이다|이라고|라고|이라는|라는|이라|라|이고)$/, "$1");
-      t = t.replace(/^[■□●○◆◇▶▷•·\-–—\s]+/, "").replace(/[\s,.:;·]+$/, "");
+      const g = eojeolOf(ws, r);
+      const lg = g[g.length - 1];
+      if (c && c > 0 && c < ws[lw][4].length && nH(ws[lw][4].slice(c)) <= 3 && (r.length > 1 || nH(ws[lw][4].slice(0, c)) >= 2 || nL(ws[lw][4].slice(0, c)) >= 3)) lg.t = lg.t.slice(0, lg.t.length - (ws[lw][4].length - c));
+      g.forEach((x) => (x.t = x.t.replace(/^[■□●○◆◇▶▷•·\-–—\s]+/, "")));
+      // "한글 (English)": 괄호 영어는 이름에서 빼고 용어로 둔다 (어절 수로 point가 되지 않게)
+      const en = g.findIndex((x, k) => k > 0 && /^\(\s*[A-Za-z]/.test(x.t));
+      const tm = termOf(en > 0 ? g.slice(0, en) : g);
+      if (en > 0 && tm.kind === "point" && tm.label.split(" ").length <= 5) tm.kind = "term";
+      let t = tm.label;
       if (/^(풀이|해설|답|정답|예|예제|주의|참고|보기|단|힌트)$/.test(t)) continue;
       if (!nH(t) && nL(t) < 4 && !/^[A-Z]{2,}$/.test(t.replace(/[^A-Za-z]/g, ""))) continue; // "The", "of" 같은 짧은 영어 (NPV·IRR 같은 약어는 둔다)
+      // 한글 없는 영어 낱말 하나 (학술지·책 이름의 일부 "Organization"): 약어·대문자 낱말만 둔다
+      if (!nH(t) && !/^[A-Z][A-Z0-9-]+$/.test(t) && !/\s/.test(t) && en < 0) continue;
       // 날짜·금액처럼 숫자와 단위뿐인 굵은 글씨, 코드 줄의 낱말은 용어가 아니다
       if (/\d/.test(t) && /^(월|일|년|원|백만|천|만|억|개|명|회|분|초|시간|kg|g|m|cm|mm|km|%|\s|[\d.,~\-–])+$/.test(t.replace(/\d+/g, " "))) continue;
       if (CODE.test(lineOf.get(r[0])?.t ?? "")) continue;
@@ -770,10 +856,16 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       if (/\($/.test(t)) t = t.slice(0, -1).trim();
       if (nH(t) < 2 && nL(t) < 3) continue;
       if (/^[\d\s.,%()+\-=×÷/]+$/.test(t)) continue;
-      const key = t.replace(/\s+/g, "");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      add("term", t, r);
+      // 같은 용어(띄어쓰기·끝 조사 무시)가 또 굵게 나오면 하나로 (뒤 자리는 alt)
+      const key = tm.kind + ":" + normT(t);
+      const old = seen.get(key);
+      if (old) {
+        (old.alt = old.alt || []).push(tm.ids);
+        continue;
+      }
+      add(tm.kind, t, tm.ids);
+      const nw = found[found.length - 1];
+      if (nw && nw.label === cut(t.replace(/\s+/g, " ").trim())) seen.set(key, nw);
     }
   }
 
@@ -790,6 +882,23 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
   for (let k = 0; k < heads.length; k++) {
     const g = [heads[k]];
     while (k + 1 < heads.length && heads[k + 1].y0 - g[g.length - 1].y1 < Math.max(heads[k + 1].h, H) * 0.9) g.push(heads[++k]);
+    // "■ 가격 변화와 총수입의 관계" 아래 글머리(•·①·1.) 목록이 이어지면 규칙 상자 (머리 + 목록 줄)
+    const L0 = g[0];
+    if (g.length === 1 && /^[■□▶◆]/.test(L0.t) && L0.h < H * 1.12) {
+      const rows = [L0];
+      let bot = L0.y1;
+      for (const M of [...mainL].filter((M) => M.y0 >= L0.y1 - L0.h * 0.3 && M !== L0).sort(byY)) {
+        const bul = /^[•·\-–▪○●◦①-⑳]|^\(?\d{1,2}[.)]\s/.test(M.t);
+        if (M.y0 - bot > H * 1.3 || isCap(M) || M.h >= H * 1.12 || heads.includes(M) || rows.length > 12) break;
+        if (!bul && !(rows.length > 1 && (M.x0 - colL > H * 0.8 || !prose(M)))) break; // 글머리도, 들여 쓰거나 짧은 이음 줄도 아니면 끝
+        rows.push(M);
+        bot = M.y1;
+      }
+      if (rows.length >= 3) {
+        add("box", L0.t.replace(/^[■□▶◆\s]+/, ""), rows.flatMap((M) => M.ids), false, { rule: true });
+        continue;
+      }
+    }
     add("heading", g.map((L) => L.t).join(" "), g.flatMap((L) => L.ids));
   }
 
@@ -813,6 +922,115 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
     });
   }
 
+  // 6) KEY TERMS·핵심 용어 상자: 왼쪽 칸(첫 칸 틈 앞)의 낱말을 용어로 ("탄력적 / 비탄력적"은 둘로, 괄호 뒤는 뺀다). 상자는 용어들이 대신한다
+  for (const c of found.filter((c) => c.kind === "box" && /핵심\s?용어|KEY\s?TERMS/i.test(c.label))) {
+    const cs = new Set(c.ids);
+    const rows = allL.filter((L) => L.ids.every((i) => cs.has(i)) && !/핵심\s?용어|KEY\s?TERMS/i.test(L.t)).sort(byY);
+    let n = 0;
+    for (const L of rows) {
+      const k = L.ids.findIndex((i, j) => j > 0 && ws[i][0] - ws[L.ids[j - 1]][2] > L.h * 1.5);
+      if (k <= 0) continue;
+      const left = L.ids.slice(0, k);
+      const parts: number[][] = [[]];
+      for (const i of left) {
+        if (ws[i][4] === "/") parts.push([]);
+        else if (/^\(/.test(ws[i][4])) break;
+        else parts[parts.length - 1].push(i);
+      }
+      for (const q of parts) {
+        const tm = termOf(eojeolOf(ws, q));
+        if (tm.label && nH(tm.label) + nL(tm.label) >= 2) {
+          add("term", tm.label, tm.ids, c.side);
+          n++;
+        }
+      }
+    }
+    if (n >= 2) for (const d of found.filter((d) => d === c || ((d.kind === "table" || d.kind === "heading" || d.kind === "point" || (d.kind === "term" && /핵심\s?용어|KEY/i.test(d.label))) && d.ids.every((i) => cs.has(i))))) found.splice(found.indexOf(d), 1);
+  }
+
+  // 7) 본문 속 등식 "자산 = 부채 + 자본에서": 한글 낱말을 =와 +·−로 이은 것 (숫자 없는 것만, 줄 하나 안에서)
+  for (const L of mainL) {
+    if (L.side || edge(L) || L.ids.some((i) => used.has(i))) continue;
+    const e = eojeolOf(ws, L.ids);
+    let txt = "";
+    const at: number[] = [];
+    e.forEach((x, k) => {
+      if (k) {
+        txt += " ";
+        at.push(k);
+      }
+      for (const _ of x.t) at.push(k);
+      txt += x.t;
+    });
+    const W = "[가-힣]{1,8}";
+    const re = new RegExp(`(?:^|(?<= ))(${W}) ?= ?(${W})((?: ?[+−] ?${W})+)(?! ?[=+−])`, "g");
+    for (let m; (m = re.exec(txt)); ) {
+      const k0 = at[m.index];
+      const k1 = at[m.index + m[0].length - 1];
+      const ids = e.slice(k0, k1 + 1).flatMap((x) => x.ids);
+      const lab = m[0].replace(/\s*([=+−])\s*/g, " $1 ").replace(/\s+/g, " ");
+      const last = lab.split(" ").pop()!;
+      add("equation", "식: " + lab.slice(0, lab.length - last.length) + stripTail(last), ids);
+      ids.forEach((i) => used.add(i));
+    }
+  }
+
+  // 8) 학습목표 줄은 다른 블록 범위에서 뺀다 (남는 게 있을 때)
+  const gIds = new Set(found.filter((c) => c.kind === "goal").flatMap((c) => c.ids));
+  if (gIds.size)
+    for (const c of found)
+      if (c.kind !== "goal" && c.kind !== "heading") {
+        const v = c.ids.filter((i) => !gIds.has(i));
+        if (v.length && v.length < c.ids.length) c.ids = v;
+      }
+
+  // 9) 같은 용어(띄어쓰기·끝 조사 무시)는 하나로, 본문(머리글·꼬리말 뺀 본문 줄)에 같은 글자가 또 나온 자리는 alt로 (용어는 그중 한 곳만 다뤄도 된다)
+  {
+    const tk = new Map<string, Concept & { y: number; side: boolean }>();
+    for (const c of [...found]) {
+      if (c.kind !== "term") continue;
+      const k = normT(c.label);
+      const o = tk.get(k);
+      if (!o) {
+        tk.set(k, c);
+        continue;
+      }
+      // 본문 쪽을 남긴다
+      const [a, b] = o.side && !c.side ? [c, o] : [o, c];
+      (a.alt = a.alt || []).push(b.ids, ...(b.alt || []));
+      found.splice(found.indexOf(b), 1);
+      tk.set(k, a);
+    }
+    const stream = [...mainL]
+      .filter((L) => !edge(L) && !XREF.test(L.t))
+      .sort(byY)
+      .flatMap((L) => eojeolOf(ws, L.ids))
+      .map((x) => ({ t: x.t.replace(/^[(‘“'"\[<]+/, "").replace(/[)’”'"\],.:;!?>]+$/, ""), ids: x.ids }));
+    const TAIL = /^(은|는|이|가|을|를|의|에|에서|에서는|에는|에도|으로|로|으로는|로는|와|과|와의|과의|이다|이고|이며|이라|이란|도|만|보다|까지|부터|이라는|라는)?$/;
+    for (const [k, c] of tk) {
+      if (k.length < 2) continue;
+      const own = new Set([...c.ids, ...(c.alt || []).flat()]);
+      const alt = [...(c.alt || [])];
+      for (let s0 = 0; s0 < stream.length && alt.length < 12; s0++) {
+        let t = "";
+        for (let n = 0; n < 4 && s0 + n < stream.length; n++) {
+          t += stream[s0 + n].t;
+          if (t.length > k.length + 4) break;
+          if (!t.startsWith(k.slice(0, Math.min(k.length, t.length)))) break;
+          if (t.length >= k.length && TAIL.test(t.slice(k.length))) {
+            const ids = stream.slice(s0, s0 + n + 1).flatMap((x) => x.ids);
+            if (!ids.some((i) => own.has(i))) {
+              alt.push(ids);
+              ids.forEach((i) => own.add(i));
+            }
+            break;
+          }
+        }
+      }
+      if (alt.length) c.alt = alt;
+    }
+  }
+
   // 겹침 정리: 표·그림·식 속 제목은 버림, 같은 글자는 하나만
   const blk = found.filter((c) => c.kind === "table" || c.kind === "figure" || c.kind === "equation");
   const boxes = found.filter((c) => c.kind === "box" || c.kind === "example" || c.kind === "goal");
@@ -825,24 +1043,31 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
       // 목표·곁글 상자 속 굵은 낱말은 상자가 대신한다 (예제 속 용어는 둔다)
       !(c.kind === "term" && plain.some((b) => inside(c, b))) &&
       !(c.kind === "term" && boxes.some((b) => inside(c, b) && b.label.replace(/\s/g, "").startsWith(c.label.replace(/\s/g, "")))) &&
-      !((c.kind === "table" || c.kind === "heading") && boxes.some((b) => inside(c, b) && c.ids.length >= b.ids.length * 0.6))
+      !((c.kind === "table" || c.kind === "heading") && boxes.some((b) => inside(c, b) && c.ids.length >= b.ids.length * 0.6)) &&
+      // 블록 머리·블록 속 굵은 구절은 블록이 대신한다
+      !(c.kind === "point" && [...blk, ...boxes].some((b) => inside(c, b)))
   );
-  const pick = keep
-    .map((c, k) => ({ c, k }))
-    .sort((a, b) => PRI[a.c.kind] - PRI[b.c.kind] || a.k - b.k)
-    .slice(0, 20)
-    .map((x) => x.c);
+  // 쪽당 24개까지 (point는 체크리스트·AI 입력에 안 쓰니 세지 않고 8개까지 둔다)
+  const rank = (a: { c: Concept; k: number }, b: { c: Concept; k: number }) => PRI[a.c.kind] - PRI[b.c.kind] || a.k - b.k;
+  const ranked = keep.map((c, k) => ({ c, k }));
+  const pick = [...ranked.filter((x) => x.c.kind !== "point").sort(rank).slice(0, 24), ...ranked.filter((x) => x.c.kind === "point").slice(0, 8)].map((x) => x.c);
   pick.sort((a, b) => Number(a.side) - Number(b.side) || a.y - b.y || a.ids[0] - b.ids[0]);
-  const star = starOf(pick, keep);
-  return pick.map((c, k) => ({ id: `c${k + 1}`, kind: c.kind, label: c.label, ids: c.ids, ...(star.has(c) ? { star: true } : {}) }));
+  const star = starOf(pick, keep, gIds.size ? textOf(ws, [...gIds].sort((a, b) => a - b)) : "");
+  return pick.map((c, k) => ({ id: `c${k + 1}`, kind: c.kind, label: c.label, ids: c.ids, ...(star.has(c) ? { star: true } : {}), ...(c.alt?.length ? { alt: c.alt } : {}), ...(c.quizSeed ? { quizSeed: true } : {}) }));
 }
 
-/** ★ 필수 개념 (앱 규칙, AI 아님): 번호 붙은 식·그림·표·예제·학습목표, 그 쪽 제목에 나오는 용어. 곁글 속 항목은 장면이 닿지 못하니 뺀다 */
-function starOf<C extends { kind: ConceptKind; label: string; side?: boolean }>(cs: C[], all: C[]): Set<C> {
+/** ★ 필수 개념 (앱 규칙, AI 아님): 번호 붙은 식·그림·표·예제, 그 쪽 제목에 나오는 용어, 제목·학습목표와 낱말이 겹치는 규칙 상자(■ 목록).
+ *  학습목표는 intro가 덮으니(장면을 만들지 않는다) ★가 아니다. 곁글 속 항목은 장면이 닿지 못하니 뺀다 */
+function starOf<C extends { kind: ConceptKind; label: string; side?: boolean; rule?: boolean }>(cs: C[], all: C[], goal = ""): Set<C> {
   const sq = (t: string) => t.replace(/\s+/g, "");
   const hd = all.filter((c) => c.kind === "heading").map((c) => sq(c.label));
+  const GEN = /^(관계|방법|분류|종류|특징|순서|계산|정리|요약|과정|원리|구조|변화|의미|개념|정의|이해)$/;
+  const nouns = (t: string) => t.split(/[\s·,]+/).map(stripTail).filter((w) => nH(w) >= 2 && !GEN.test(w));
+  const hot = sq(hd.join("|") + "|" + goal);
   const ok = (c: C) =>
-    c.kind === "equation" ? /^식 \(/.test(c.label) : c.kind === "figure" || c.kind === "table" || c.kind === "example" || c.kind === "goal" || (c.kind === "term" && sq(c.label).length >= 2 && hd.some((h) => h.includes(sq(c.label))));
+    c.kind === "equation"
+      ? /^식 \(/.test(c.label)
+      : c.kind === "figure" || c.kind === "table" || c.kind === "example" || (c.kind === "box" && !!c.rule && nouns(c.label).some((w) => hot.includes(w))) || (c.kind === "term" && sq(c.label).length >= 2 && hd.some((h) => h.includes(sq(c.label))));
   return new Set(cs.filter((c) => !c.side && ok(c)));
 }
 
@@ -860,16 +1085,16 @@ export const rangesOf = (ids: number[]): string => {
   }
   return out.join(",");
 };
-const KO: Record<ConceptKind, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "목표", heading: "제목", box: "상자" };
+const KO: Record<ConceptKind, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "목표", heading: "제목", box: "상자", point: "구절" };
 /** 개념 지도 입력 줄: "[c3] ★식 (4-2) @583-635", "[c4] 용어 중간점 방법 @344-345" (@ 뒤는 단어 번호, ★는 꼭 다룰 것).
  *  토큰을 아끼려고 제목은 빼고(입력에 이미 줄로 보임), 용어만 이름을 다 쓰고(캡션·상자 머리는 12자까지, 식은 번호만), 블록 번호는 처음-끝만 쓴다 */
 export const conceptLines = (cs: Concept[]): string[] =>
   cs
-    .filter((c) => c.kind !== "heading")
+    .filter((c) => c.kind !== "heading" && c.kind !== "point")
     .map((c) => {
       const label = c.kind === "term" ? `용어 ${c.label}` : c.kind === "equation" ? c.label.replace(/^(식 \([^)]*\)).*$/, "$1") : `${KO[c.kind]} ${cut(c.label, 12)}`;
       const ids = c.kind === "term" ? rangesOf(c.ids) : c.ids.length > 1 ? `${c.ids[0]}-${c.ids[c.ids.length - 1]}` : `${c.ids[0]}`;
-      return `[${c.id}] ${c.star ? "★" : ""}${label} @${ids}`;
+      return `[${c.id}] ${c.star ? "★" : ""}${label} @${ids}${c.quizSeed ? " 퀴즈감" : ""}`;
     });
 
 const PUNCT = /^[^\[\]\p{L}\p{N}\p{S}]+$/u;

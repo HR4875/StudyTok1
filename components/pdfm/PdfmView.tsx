@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPlayer } from "@/lib/pdfm/player";
 import { SAMPLE } from "@/lib/pdfm/prompt";
 import { getVideo, loadExamplePages, markResult, setDebug } from "@/lib/pdfm/store";
-import { doneOf, type Concept, type Pages, type PdfmScript } from "@/lib/pdfm/types";
+import { covOf, doneOf, listed, type Concept, type Cov, type CovBy, type Pages, type PdfmScript } from "@/lib/pdfm/types";
 import "./pdfm.css";
 
 interface Loaded {
@@ -23,6 +23,8 @@ interface Built {
   scenes?: { type: string; t0: number; t1: number }[];
   dropped?: number;
   coverage?: Record<string, number[]>;
+  /** 쪽마다 들어 올린(fly)·칠하기만 한(hl) 번호 (없으면 coverage만) */
+  coverageBy?: Record<string, CovBy>;
 }
 type Gate = { t: number; picked: number; ans: number };
 interface Res {
@@ -146,7 +148,7 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
   const [ticks, setTicks] = useState<number[]>([]);
   const [finish, setFinish] = useState<null | Res>(null);
   const [orig, setOrig] = useState(false);
-  const [coverage, setCoverage] = useState<Record<string, number[]>>({});
+  const [coverage, setCoverage] = useState<Record<string, Cov>>({});
   const [note, setNote] = useState("");
   const [noteOn, setNoteOn] = useState(false);
   const [tip, setTip] = useState("");
@@ -201,7 +203,7 @@ function Stage({ id, data }: { id: string; data: Loaded }) {
     setT(r.T);
     setQuizMarks((p.gates as Gate[]).map((g) => g.t / r.T));
     setTicks((r.scenes || []).map((x) => x.t0 / r.T).filter((k) => k > 0.01 && k < 0.99));
-    setCoverage(r.coverage || {});
+    setCoverage(covOf(r.coverage, r.coverageBy));
     const dn = dropNote(r);
     setNote(dn);
     let noteT = 0;
@@ -514,17 +516,17 @@ interface Item {
 }
 /** 원본 보기 최대 배율 (저장된 쪽 그림 해상도 안에서) */
 const MAXZ = 4;
-const KIND: Record<string, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "학습목표", heading: "제목", box: "상자" };
+const KIND: Record<string, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "학습목표", heading: "제목", box: "상자", point: "구절" };
 
-/** 개념 지도 → 체크리스트 항목. 제목은 구조라 빼고, 빌드가 쓴 단어 번호에 용어는 전부·나머지는 절반 이상 닿으면 "다룬 것" (doneOf) */
-function itemsOf(pages: Pages, coverage: Record<string, number[]>, extra: Record<string, Concept[]>): Item[] {
+/** 개념 지도 → 체크리스트 항목. 제목·구절·학습목표는 빼고(listed), 다뤘나는 doneOf (용어는 한 자리 전부, 식은 들어 올림, 표·그림·예제는 절반) */
+function itemsOf(pages: Pages, coverage: Record<string, Cov>, extra: Record<string, Concept[]>): Item[] {
   const out: Item[] = [];
   for (const p of Object.keys(pages)) {
     const d = pages[p];
     const cs = d.concepts ?? extra[p] ?? [];
-    const cov = new Set(coverage[p] || []);
+    const cov = coverage[p] || { all: new Set<number>() };
     for (const c of cs) {
-      if (c.kind === "heading") continue;
+      if (!listed(c)) continue;
       const ws = c.ids.map((i) => d.words[i]).filter(Boolean);
       if (!ws.length) continue;
       const x0 = Math.min(...ws.map((w) => w[0])),
@@ -538,7 +540,7 @@ function itemsOf(pages: Pages, coverage: Record<string, number[]>, extra: Record
   return out;
 }
 
-function Original({ pages, coverage, onDone }: { pages: Pages; coverage: Record<string, number[]>; onDone: () => void }) {
+function Original({ pages, coverage, onDone }: { pages: Pages; coverage: Record<string, Cov>; onDone: () => void }) {
   const keys = useMemo(() => Object.keys(pages), [pages]);
   // 예전에 저장한 영상(개념 지도 없음): 글꼴 없이 크기·번호·캡션 규칙으로만 찾아 본다. 그래도 없으면 확대 보기만
   const [extra, setExtra] = useState<Record<string, Concept[]>>({});

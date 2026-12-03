@@ -30,9 +30,9 @@ export default function DebugPanel() {
             <pre>
               {`${st.file} · p.${st.pages.join(", ")}${st.mock ? " · 가짜 AI(MOCK)" : ""}
 첫 화면 ${s1(st.firstScreenS)}초 · 대본 ${s1(st.scriptS)}초 · 조립 ${st.buildMs.toFixed(0)}ms
-비용 $${st.usd.toFixed(4)} (약 ${krw(st.usd).toLocaleString()}원) · 입력 ${st.inTok} 토큰 (캐시 읽기 ${st.cacheRead}) · 출력 ${st.outTok} 토큰
+비용 $${st.usd.toFixed(4)} (약 ${krw(st.usd).toLocaleString()}원) · 입력 ${st.inTok} 토큰 (캐시 읽기 ${st.cacheRead}${st.cacheWrite != null ? ` · 쓰기 ${st.cacheWrite}` : ""}) · 출력 ${st.outTok} 토큰${st.retry ? `\n패치 재요청: 어림 $${st.retry.estUsd.toFixed(4)} · 실제 $${st.retry.usd.toFixed(4)} · 출력 상한 ${st.retry.outMax}` : ""}
 모델 ${st.model} · 영상 ${st.videoS.toFixed(0)}초
-${st.log.filter((x) => /^(재요청|★)/.test(x)).map((x) => x + "\n").join("")}${st.log.filter((x) => !/^(재요청|★)/.test(x)).length ? "코드 검사에서 뺀 장면: " + st.log.filter((x) => !/^(재요청|★)/.test(x)).join(" / ") : "모든 장면 통과"}
+${st.log.filter((x) => /^(재요청|패치 재요청|★)/.test(x)).map((x) => x + "\n").join("")}${st.log.filter((x) => !/^(재요청|패치 재요청|★)/.test(x)).length ? "코드 검사에서 뺀 장면: " + st.log.filter((x) => !/^(재요청|패치 재요청|★)/.test(x)).join(" / ") : "모든 장면 통과"}
 ${st.pickNote}`}
             </pre>
           ) : (

@@ -79,10 +79,10 @@
 .pdfm .sbdg { position: absolute; left: 0; top: 0; width: 50px; height: 50px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 28px/1 var(--F); box-shadow: 0 0 0 4px #fff, 0 4px 12px rgba(0,23,51,.25); opacity: 0; z-index: 2; }
 .pdfm .sarw { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; z-index: 1; }
 .pdfm .schips { display: flex; align-items: center; gap: .3em; white-space: nowrap; font-weight: 800; }
-.pdfm .schips span { display: inline-flex; align-items: center; gap: .3em; padding: .32em .6em; border-radius: 999px; background: #F2F4F6; color: var(--sub); transition: background .2s, color .2s; }
-.pdfm .schips span b { font-size: .8em; color: var(--blue); }
-.pdfm .schips span.on { background: var(--blue); color: #fff; } .pdfm .schips span.on b { color: #fff; }
-.pdfm .schips i { font-style: normal; color: #B0B8C1; }
+.pdfm .schips > span { display: inline-flex; align-items: center; gap: .3em; padding: .32em .6em; border-radius: 999px; background: #F2F4F6; color: var(--sub); transition: background .2s, color .2s; }
+.pdfm .schips > span > b { font-size: .8em; color: var(--blue); }
+.pdfm .schips > span.on { background: var(--blue); color: #fff; } .pdfm .schips > span.on > b { color: #fff; }
+.pdfm .schips > i { font-style: normal; color: #B0B8C1; }
 /* 칩이 980px을 넘으면 두 줄로 (player.ts steps가 폭을 재서 붙인다) */
 .pdfm .schips.wrap { flex-wrap: wrap; justify-content: center; width: 980px; row-gap: .35em; }
 .pdfm .stcard { width: 980px; background: #F2F4F6; border-radius: 28px; padding: 34px 38px; }
@@ -221,4 +221,18 @@
 .pdfm .stage.land { width: 1080px; height: 810px; }
 .pdfm .stage.land .win, .pdfm .stage.land .dim { left: 0; top: 23px; width: 1000px; height: 707px; transform: scale(1.08); transform-origin: 0 0; border-radius: 0; border: 0; box-shadow: none; }
 .pdfm .stage.land .dim { top: 23px; background: rgba(255,255,255,.9); }
-.pdfm .stage.land .hook, .pdfm .stage.land .cap { background: rgba(255,255,255,.94); padding: 14px 26px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,23,51,.12); }
+.pdfm .stage.land .hook, .pdfm .stage.land .cap, .pdfm .stage.land .sum { background: rgba(255,255,255,.94); padding: 14px 26px; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,23,51,.12); }
+/* 4라운드 ⑨ 글 꾸미기: 숫자 묶음(.nm)·첨자. 숫자는 모양이 같은 폭 숫자로 (1과 이·0이 헷갈리지 않게) */
+.pdfm .lay .nm { font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.pdfm .lay sub, .pdfm .lay sup { font-size: .62em; line-height: 0; position: relative; vertical-align: baseline; }
+.pdfm .lay sup { top: -.55em; } .pdfm .lay sub { top: .25em; }
+.pdfm .lay .tsym sub, .pdfm .lay .tsym sup { position: static; }
+.pdfm .part .pt b, .pdfm .stcard .sy b { color: var(--blue); }
+/* 4라운드 ⑥ 표 카드 모드: 행 머리 칩 + "열 머리 / 칸" 카드 */
+.pdfm .tchip { max-width: 980px; font: 800 44px/1.3 var(--F); color: #fff; background: var(--blue); padding: 14px 30px; border-radius: 30px; text-align: center; letter-spacing: -.02em; }
+.pdfm .tchip i { font-style: normal; font-size: .68em; font-weight: 700; opacity: .8; margin-right: .5em; }
+.pdfm .tcell { width: 980px; background: #F2F4F6; border-radius: 24px; padding: 18px 32px; border-left: 10px solid var(--soft); }
+.pdfm .tcell .th { display: block; font: 700 30px/1.35 var(--F); color: var(--sub); letter-spacing: -.01em; }
+.pdfm .tcell .tv { display: block; font: 800 42px/1.38 var(--F); color: var(--ink); letter-spacing: -.02em; }
+/* 4라운드 ⑥ 가지 조각이 너무 작을 때: 가지 설명 칩 */
+.pdfm .tcard .tsay { flex: 1; min-width: 0; margin: 0 26px 0 24px; font: 700 36px/1.3 var(--F); color: var(--ink); letter-spacing: -.02em; }

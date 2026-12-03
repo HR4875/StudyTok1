@@ -3,6 +3,7 @@
 // 바뀐 점: 화면 요소를 인자로 받는다 · 퀴즈는 답을 고를 때까지 멈춰 기다린다(gate) · 오답 표시는 디자인 A안
 //         (빨간 테두리, 빨간 원에 흰 번호, 줄 끝 '내 답'/'정답', 안 고른 보기는 진한 글자).
 // 1라운드 레드팀 반영: 줄 단위 들어 올리기(liftLines) · vars key · 퀴즈 가림판/보기 섞기 · 자막 시점 · 빌드 검사기
+import {doneOf} from './types';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function createPlayer({ pin: PIN, lay: LAY, dim: DIM, onAnswer, layout }: { pin: HTMLElement; lay: HTMLElement; dim: HTMLElement; onAnswer?: (ok: boolean, g: object) => void; layout?: "portrait" | "landscape" }): any {
 // 쪽 창 높이 WH는 장면마다 정한다 (세로 화면에서 아래 설명이 적으면 900까지 키운다, 3라운드). 아래 설명은 LT()부터 1720까지
@@ -15,7 +16,17 @@ const mapTxt=K=>LAND?K.map(k=>{const [x,y]=om(k[1],k[2]);return [k[0],x,y,k[3]*O
 let P={};const px=p=>1000/P[p].w, ph=p=>P[p].h*px(p);
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
+// 4라운드 ⑨ 글 꾸미기: _x·^x는 아래·위 첨자(L_0, 10^9). 밑줄 없이 쓴 L0·k1은 원문 쪽에 그 기호가 첨자로 찍혀 있을 때만(SUBS, run에서 모은다).
+// 숫자는 span으로 감싸고, 숫자 바로 뒤 첫소리 ㅇ 글자(이·에·은·을·와…) 앞에 얇은 칸 ("67→1이에요"가 "67→10에요"로 읽히지 않게)
+let SUBS=new Set();
+const OI=c=>{const x=c.charCodeAt(0)-0xAC00;return x>=0&&x<11172&&(x/588|0)===11};
+const deco=h=>h.replace(/([A-Za-z0-9Ͱ-Ͽ)\]])\^(?:\{([^{}<]*)\}|\(([^()<]*)\)|(-?[A-Za-z0-9.]+))/g,(m,a,b,c,d)=>`${a}<sup>${b??c??d}</sup>`)
+ .replace(/([A-Za-zͰ-Ͽ)])_(?:\{([^{}<]*)\}|([A-Za-z0-9]+))/g,(m,a,b,c)=>`${a}<sub>${b??c}</sub>`)
+ .replace(/(^|[^A-Za-z0-9_&#;])([A-Za-z])(\d{1,2}|[a-z])(?![A-Za-z0-9.,])/g,(m,a,b,c)=>SUBS.has(b+c)?`${a}${b}<sub>${c}</sub>`:m)
+ .replace(/(\d)([가-힣])/g,(m,a,b)=>OI(b)?a+' '+b:m).replace(/&#?\w+;|\d+(?:[.,]\d+)*/g,m=>m[0]==='&'?m:`<span class="nm">${m}</span>`);
+const rich=s=>deco(esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')).replace(/\n/g,'<br>');
+// 글이 이미 번호로 시작하면(①, "1." "2)") 번호 배지를 또 달지 않는다. 라벨(LBN)은 숫자·"(a) "·"가) "로 시작하기만 해도 (그림에 제 번호가 있다)
+const OWNN=s=>/^\s*([\u2460-\u2473\u2776-\u277f]|\(?\d{1,2}[.)]\s)/.test(String(s||'')),LBN=s=>/^\s*([\u2460-\u2473\u2776-\u277f]|\d|\(?[a-zA-Z가-하]\)\s)/.test(String(s||''));
 const num=s=>{const v=parseFloat(String(s).replace(/[^0-9.\-]/g,''));if(!isFinite(v))throw new Error('숫자 아님: '+s);return v};
 // 소수 자릿수: dp(원문 수의 자릿수)를 주면 그대로 따른다 (1,469.3 → 1,469.3). 없으면 100 이상은 정수, 1 미만은 3자리, 그 밖은 2자리
 // fmtUp: 원문 자릿수는 정밀도를 더할 때만 쓴다 (기본보다 줄이지 않는다: 0.7513 옆에 "0.1"이 있어도 0.751)
@@ -85,6 +96,8 @@ function normWords(W){const o=W.map(w=>w&&w.slice()),s=o.filter(Boolean).sort((a
   for(const w of L)if(w[3]-w[1]>1.6*hm&&/[가-힣A-Za-z]{2}/.test(w[4])){w[1]=Math.max(w[1],a-.1*hm);w[3]=Math.min(w[3],b+.1*hm)}};
  let L=[],cy=0,hm=0;for(const w of s){const c=(w[1]+w[3])/2,h=w[3]-w[1];if(L.length&&Math.abs(c-cy)<=.45*Math.min(h,hm)){L.push(w);hm=Math.min(hm,h)}else{if(L.length)fl(L);L=[w];cy=c;hm=h}}if(L.length)fl(L);return o}
 let EL=[],CAM=[],PG={},T=10,cur=null,V={},GATES=[],META=[],DK=[],CV=[],TRACK=0,CVB=new Set(),TXB=[],FAILS=[],WK=[[0,WH0]];
+// FLY: 들어 올린 조각에 든 단어 [p,k] (커버 증거 'fly'. CV에만 있고 FLY에 없으면 'hl' = 칠하기만) · ANS: intro.answer 자리 {p,ks} · RC: 끝 정리 카드 {t0,d}
+let FLY=[],ANS=null,RC=null;
 const WIN=PIN.parentElement;
 function kf(K,t){if(t<=K[0][0])return K[0].slice(1);for(let i=1;i<K.length;i++){if(t<K[i][0]){const a=K[i-1],b=K[i],e=ease((t-a[0])/(b[0]-a[0]));return a.slice(1).map((v,j)=>typeof v==='number'?v+(b[j+1]-v)*e:v).concat([e,a,b])}}return K[K.length-1].slice(1)}
 function camAt(t){const r=kf(CAM,t);return {tx:r[0],ty:r[1],s:r[2]}}
@@ -99,7 +112,10 @@ function el(e,K,mode){if(mode==='txt')K=mapTxt(K);const o={e,K,mode};EL.push(o);
 function onPage(p,b,t){const c=camAt(t),k=px(p);return {x:PL+c.tx+b.cx*k*c.s,y:PT+c.ty+b.cy*k*c.s,s:c.s}}
 function hlRect(parent,x,y,w,h,t,t1,cls='hl',K){const d=mk('div',cls,parent);d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;el(d,K||[[t,0,0,0,1],[t+.45,1,0,0,1],[t1,1,0,0,1],[t1+.4,1,0,0,0]],'hl');return d}
 function hl(p,ws,t,t1){const k=px(p);for(const w of ws)hlRect(PG[p].e,w[0]*k-3,w[1]*k,(w[2]-w[0])*k+6,(w[3]-w[1])*k,t,t1)}
-function crop(p,b,parent){const k=px(p),d=mk('div','crop',parent);d.style.cssText=`width:${b.w*k}px;height:${b.h*k}px;background-image:url(${P[p].img});background-size:1000px ${ph(p)}px;background-position:${-b.x*k}px ${-b.y*k}px`;return d}
+// 조각 상자 안에 넓이 40% 이상 든 단어를 'fly'로 적는다 (기호 하나만 자른 조각도 그 단어를 든 것으로)
+function flyMark(p,b){const W=P[p].words;for(let k=0;k<W.length;k++){const w=W[k];if(!w)continue;const ix=Math.min(w[2],b.x+b.w)-Math.max(w[0],b.x),iy=Math.min(w[3],b.y+b.h)-Math.max(w[1],b.y);
+ if(ix>0&&iy>0&&ix*iy>=.4*Math.min(Math.max(1e-6,(w[2]-w[0])*(w[3]-w[1])),b.w*b.h))FLY.push([p,k])}}
+function crop(p,b,parent){if(TRACK)flyMark(p,b);const k=px(p),d=mk('div','crop',parent);d.style.cssText=`width:${b.w*k}px;height:${b.h*k}px;background-image:url(${P[p].img});background-size:1000px ${ph(p)}px;background-position:${-b.x*k}px ${-b.y*k}px`;return d}
 function lift(p,b,t,to,end){const d=crop(p,b),st=onPage(p,b,t);let K=[[t-.001,st.x,st.y,st.s,0],[t,st.x,st.y,st.s,1],[t+.9,to[0],to[1],to[2],1]];const L=K[K.length-1];K.push([end,L[1],L[2],L[3],1],[end+.4,L[1],L[2],L[3],0]);
  if(LAND)K=K.map((k,i)=>{const [x,y]=i<2?pm(k[1],k[2]):om(k[1],k[2]);return [k[0],x,y,k[3]*(i<2?PS:OS),k[4]]});
  const o=el(d,K,'fly');o.w=b.w*px(p);o.h=b.h*px(p);o.t0=t;return o}
@@ -136,6 +152,10 @@ function text(cls,html,x,y,t,end,w,fi=.45){const d=mk('div',cls);d.innerHTML=htm
 // 폰(약 390px)에서 18px 이상이 되게 52px. 두 줄을 넘으면 44px로 줄이고, 아래 끝(1885)에 맞춰 올린다
 function cap(s,t,end){if(!s)return;let f=LAND?46:52;const n=f_=>Math.max(1,Math.ceil(tw(s,f_)/(LAND?920:980)));if(n(f)>2)f=44;const h=n(f)*f*1.45;
  const o=text('cap',rich(s),540,Math.min(1800,1885-h/2),Math.max(t,end-6),end,980);o.e.style.fontSize=f+'px'}
+// 한 줄 라벨 글자 크기: 폭 W에 들 때까지 줄인다 (잘라 내지 않는다, 4라운드 ⑨)
+const fitF=(s,f,W,lo)=>{while(f>lo&&tw(s,f)/1.12>W)f-=2;return f};
+// 알약 라벨(.lbl): 줄이고, 30px에서도 넘치면 두 줄로
+function lblFit(o,s){const f=fitF(s,44,900,30);if(f<44)o.e.style.fontSize=f+'px';if(tw(s,f)/1.12>900)Object.assign(o.e.style,{whiteSpace:'normal',width:'900px',textAlign:'center',lineHeight:'1.25',borderRadius:'28px'})}
 const fitW=(p,b,W,Hmax)=>Math.min(W/(b.w*px(p)),Hmax/(b.h*px(p)));
 const zoomFor=(p,b,maxS)=>Math.min(maxS,900/(b.w*px(p)),(WH-80)/(b.h*px(p)));
 
@@ -156,6 +176,10 @@ function tableBands(p,ws,t,end,{top,W=980,Hmax=400,minG=44,maxG=58,cx=540,dim=tr
  const X0=cx-(Mx-mx)*k*sc/2,G=[];let y=top;
  bs.forEach((q,i)=>{const w=q.b.w*k*sc,h=q.b.h*k*sc,x=X0+(q.b.x-mx)*k*sc,o=lift(p,q.b,t+Math.min(.3,i*.05),[x+w/2,y+h/2,sc],end);G.push({o,b:q.b,ws:q.ws,x,y,sc,t0:t,t1:end,tb:1});y+=h+gap});
  if(dim)dimP(t,t+.9);LOG.push(`표 칸이라 표 행 ${bs.length}개를 통째로 들어 올렸어요: p${p}`);return {G,top,bottom:y-gap,k,sc}}
+// 칸 꼴 줄 = 틈 2개 이상이고 낱말 사이의 40% 이상이 칸 틈 (수식이 섞인 본문 줄의 우연한 넓은 틈은 아니다)
+// 한 줄 안의 칸 사이 틈 수 (읽기 단계 입력의 " | "와 같은 기준: 글자 높이 2배보다 넓거나, 0.9배보다 넓고 보통 틈의 2.5배보다 넓음)
+function cellGaps(L){const s=[...L].sort((a,b)=>a[0]-b[0]),G=s.slice(1).map((w,i)=>w[0]-s[i][2]),gm=[...G].sort((a,b)=>a-b)[G.length>>1]||0;let n=0;
+ G.forEach((g,i)=>{const h=Math.min(s[i][3]-s[i][1],s[i+1][3]-s[i+1][1]);if(g>2*h||g>.9*h&&g>2.5*gm)n++});return n}
 // 줄 단위로 들어 올리기: 단어를 줄(y)로 묶고, 줄마다 따로 잘라 위에서부터 왼쪽 맞춤으로 쌓는다.
 // 폭 W를 넘는 줄은 단어 경계에서 접는다. 글자 높이는 무대 기준 minG px 이상(1080 폭 기준, 폰에서 약 16px).
 // 분수·첨자처럼 위아래가 붙은 수식 줄은 한 덩어리로 둔다. 쌓은 높이가 Hmax를 넘으면 아래 '너무 길면'.
@@ -165,25 +189,37 @@ function liftLines(p,ws,t,end,opt){
  if(!opt._s){const PW=P[p].words,S0=new Set(ws);for(const w of [...ws]){const n=PW[PW.indexOf(w)+1];if(n&&!S0.has(n)&&n[0]>=w[0]&&n[0]-w[2]<.4&&n[3]-n[1]<.95*(w[3]-w[1])&&n[1]<w[3]&&n[3]>w[1]&&n[4].length<=3){ws=ws.concat([n]);S0.add(n)}}}
  if(!opt._s&&!opt.noTable&&inTable(p,ws)){const r=tableBands(p,ws,t,end,opt);if(r)return r}
  const {top,W=980,Hmax=400,minG=44,maxG=58,cx=540,gap=12,pri=null,dim=true}=opt;
+ const EQW=new Set((P[p].concepts||[]).filter(c=>c&&c.kind==='equation'&&c.ids).flatMap(c=>c.ids.map(i=>P[p].words[i])));
  const k=px(p),mh=medH(ws),isM=s=>s.length<=4&&/^[A-Za-zͰ-Ͽ̀-ͯ\d=+\-−×÷/≈()\[\]^_.,|]+$/.test(s),sG=.45*mh,wOf=a=>box(a).w,cr=Math.max(...ws.map(w=>w[2]));
  // 단어 묶음 → 줄 덩어리(units). 나눠 들어 올릴 때 조각마다 다시 쓴다
  const unitsOf=ws=>{const lines=[];for(const w of [...ws].sort((a,b)=>a[1]+a[3]-b[1]-b[3])){const cy=(w[1]+w[3])/2,L=lines[lines.length-1];if(L&&Math.abs(cy-L.cy)<=.45*mh){L.ws.push(w);L.cy+=(cy-L.cy)/L.ws.length}else lines.push({ws:[w],cy})}
-  const units=[];for(const L of lines){const b=box(L.ws,0,0),m=L.ws.filter(w=>isM(w[4])).length/L.ws.length,U=units[units.length-1];
-   if(U&&(b.y-U.y1<-.3*mh||b.y-U.y1<.35*mh&&(m>=.4||U.m>=.4))){U.ws.push(...L.ws);U.multi=1;U.y1=Math.max(U.y1,b.y+b.h);U.m=Math.max(U.m,m)}else units.push({ws:L.ws.slice(),y1:b.y+b.h,m,multi:0})}
+  // 칸 꼴 줄 후보: 틈 조건 + 식 줄이 아님(식 개념에 든 낱말·식 번호 "(6.1)"이 있으면 식) + 위나 아래 이웃 줄도 칸 꼴이고 칸 틈 자리가 맞을 때만 (분수의 분자·분모를 따로 자르지 않게)
+  const gx=L=>{const s=[...L.ws].sort((a,b)=>a[0]-b[0]),o=[];s.slice(1).forEach((w,i)=>{const g=w[0]-s[i][2],h=Math.min(s[i][3]-s[i][1],w[3]-w[1]);if(g>2*h||g>.9*h)o.push((w[0]+s[i][2])/2)});return o};
+  const GC=lines.map(L=>{const gc=cellGaps(L.ws);return gc>=2&&gc>=.4*(L.ws.length-1)&&!L.ws.some(w=>EQW.has(w)||/^\(\d{1,2}[.\-]\d{1,2}\)$/.test(w[4]))}),GX=lines.map(gx);
+  const al=(i,j)=>j>=0&&j<lines.length&&GC[j]&&Math.abs(lines[j].cy-lines[i].cy)<4*mh&&GX[i].some(x=>GX[j].some(y=>Math.abs(x-y)<2*mh));
+  const GD=GC.map((g,i)=>g&&(al(i,i-1)||al(i,i+1)));
+  const units=[];lines.forEach((L,li)=>{const b=box(L.ws,0,0),m=L.ws.filter(w=>isM(w[4])).length/L.ws.length,U=units[units.length-1],gd=GD[li];
+   // 칸 꼴 줄(칸 사이 틈 2개 이상, 입력의 " | "): 이어진 칸 줄끼리 한 덩어리로, 다시 흘리지 않고 사각형 그대로 잘라 든다 (4라운드 ⑨: 67이 h(k) 줄로 밀리지 않게)
+   // 칸 안에서 감싼 짧은 줄(4단어 이하, 첫 칸보다 오른쪽에서 시작, 바로 밑)은 그 칸 덩어리에 붙인다
+   const cont=!gd&&U&&U.grid&&L.ws.length<=4&&b.y-U.y1<.6*mh&&b.x>Math.min(...U.ws.map(w=>w[0]))+2*mh;
+   if(gd||U&&U.grid){if((gd||cont)&&U&&U.grid&&b.y-U.y1<1.2*mh){U.ws.push(...L.ws);U.y1=Math.max(U.y1,b.y+b.h)}else units.push({ws:L.ws.slice(),y1:b.y+b.h,m,multi:gd?1:0,grid:gd?1:0});return}
+   if(U&&(b.y-U.y1<-.3*mh||b.y-U.y1<.35*mh&&(m>=.4||U.m>=.4))){U.ws.push(...L.ws);U.multi=1;U.y1=Math.max(U.y1,b.y+b.h);U.m=Math.max(U.m,m)}else units.push({ws:L.ws.slice(),y1:b.y+b.h,m,multi:0})});
   // 가로로 크게 떨어진 곳(식 번호·쪽 끝 글)에서 토막
-  for(const U of units){const s=[...U.ws].sort((a,b)=>a[0]-b[0]),segs=[];let c=null,r=-1e9;for(const w of s){if(!c||w[0]-r>1.5*mh){c=[];segs.push(c)}c.push(w);r=Math.max(r,w[2])}U.segs=segs}
+  for(const U of units){if(U.grid){U.segs=[[...U.ws].sort((a,b)=>a[0]-b[0])];continue}const s=[...U.ws].sort((a,b)=>a[0]-b[0]),segs=[];let c=null,r=-1e9;for(const w of s){if(!c||w[0]-r>1.5*mh){c=[];segs.push(c)}c.push(w);r=Math.max(r,w[2])}U.segs=segs}
   // 문단은 이어 흘린다. 새 줄로 시작: 수식 덩어리 · 번호/기호로 시작하는 줄 · 앞 줄이 짧게 끝남(문단 끝)
   units.forEach((U,i)=>{const A=units[i-1],f=U.segs[0][0][4];U.brk=!A||U.multi||A.multi||/^([①-⑳•·▶■□○●◦\-–]|\(?\d{1,2}[).]|[가-하][.)])/.test(f)||Math.max(...A.ws.map(w=>w[2]))<cr-3*mh});return units};
  const pack=(sc,units)=>{const lim=W/(k*sc),rows=[];let row=null;const nr=()=>{row={runs:[],w:0};rows.push(row)};
   for(const U of units){if(U.brk)nr();
+   // 칸 꼴 덩어리는 혼자 한 줄, 제 배율(폭 W에 맞춤, 글 배율보다 크지 않게)로 (글 줄의 배율을 끌어내리지 않는다)
+   if(U.grid){const run=[...U.segs[0]];run.grid=1;if(row.runs.length)nr();row.runs.push(run);row.gs=Math.min(sc,W/(k*wOf(run)));nr();continue}
    for(const sg of U.segs){const atoms=U.multi?[sg]:sg.map(w=>[w]);let run=null;
     for(const a of atoms){const add=run?wOf(run.concat(a))-wOf(run):wOf(a)+(row.runs.length?sG:0);
      if(row.runs.length&&row.w+add>lim){nr();run=null}
-     if(!run){run=[];row.runs.push(run);row.w+=wOf(a)+(row.runs.length>1?sG:0);run.push(...a)}else{row.w+=add;run.push(...a)}}}}
-  return rows.map(r=>({runs:r.runs,w:r.w*k*sc,h:Math.max(...r.runs.map(x=>box(x).h))*k*sc}))};
+     if(!run){run=[];if(U.grid)run.grid=1;row.runs.push(run);row.w+=wOf(a)+(row.runs.length>1?sG:0);run.push(...a)}else{row.w+=add;run.push(...a)}}}}
+  return rows.filter(r=>r.runs.length).map(r=>{const q=r.gs||sc;return {runs:r.runs,w:r.gs?wOf(r.runs[0])*k*q:r.w*k*sc,h:Math.max(...r.runs.map(x=>box(x).h))*k*q,gs:r.gs}})};
  const units=unitsOf(ws),unitW=U=>U.segs.reduce((m,s)=>m+wOf(s),0)+sG*(U.segs.length-1);
  const lo=minG/(mh*k);let sc=Math.min(maxG/(mh*k),Math.max(lo,W/(k*Math.max(...units.map(unitW)))));
- for(const U of units)if(U.multi)for(const s of U.segs)sc=Math.min(sc,W/(k*wOf(s)));
+ for(const U of units)if(U.multi&&!U.grid)for(const s of U.segs)sc=Math.min(sc,W/(k*wOf(s)));
  const tot=rs=>rs.reduce((m,r)=>m+r.h,0)+gap*(rs.length-1);
  let rows=pack(sc,units);for(let i=0;i<4&&tot(rows)>Hmax&&sc>lo+1e-6;i++){sc=Math.max(lo,Math.min(sc*.97,sc*Hmax/tot(rows)));rows=pack(sc,units)}
  // 너무 길면 (3라운드): ① 번호가 가리킨 단어(pri: 조각·줄의 ids)가 든 문장만 남긴다 ② 그래도 길면 문장 경계에서 나눠, 그 조각을 설명할 때 차례로 들어 올린다.
@@ -203,11 +239,14 @@ function liftLines(p,ws,t,end,opt){
   it.forEach((x,i)=>{const js=[...new Set(x.ws.map(cOf).filter(j=>j>=0))].sort((a,b)=>a-b),d=(i<it.length-1?it[i+1].t:end-1)-x.t;js.forEach((j,r)=>{st[j]=Math.min(st[j],x.t+r*d/js.length)})});
   const keep=C.map((_,j)=>isFinite(st[j]));if(keep.some(v=>!v))LOG.push(`나눈 조각 ${keep.filter(v=>!v).length}개는 번호가 가리키지 않아 뺐어요`);
   const C2=[],S2=[];C.forEach((rs,j)=>{if(keep[j]){C2.push(rs);S2.push(st[j])}});if(C2.length){C=C2;S=S2}else C=[C[0]]}
- S[0]=t;for(let j=1;j<C.length;j++)S[j]=Math.min(end-1,Math.max(S[j-1]+.8,S[j]-1));
+ // 조각 N+1은 조각 N이 다 사라진 뒤에만 뜬다 (1.6초 간격). 장면 끝(end−1.2) 안에 못 드는 뒤 조각은 겹쳐 띄우지 않고 뺀다
+ S[0]=t;for(let j=1;j<C.length;j++)S[j]=Math.max(S[j-1]+1.6,S[j]-1);
+ {const n=S.filter(v=>v<=end-1.2).length||1;if(n<C.length){LOG.push(`나눈 조각 ${C.length-n}개는 장면 안에 차례로 띄울 시간이 없어 뺐어요: p${p}`);C=C.slice(0,n);S=S.slice(0,n)}}
  const bw=Math.max(...C.flat().map(r=>r.w)),x0=cx-bw/2,G=[];let bot=top;
- C.forEach((rs,j)=>{const t0=S[j],t1=j<C.length-1?S[j+1]-.1:end;let y=top,i=0;
-  for(const r of rs){let x=x0;for(const run of r.runs){const b=clipBox(p,box(run),run),w=b.w*k*sc,h=b.h*k*sc;
-    const o=lift(p,b,t0+Math.min(.3,i*.05),[x+w/2,y+r.h/2,sc],t1);G.push({o,b,ws:run,x,y:y+r.h/2-h/2,sc,t0,t1});x+=w+sG*k*sc}y+=r.h+gap;i++}
+ // 앞 조각은 다음 조각이 뜨기 전에 다 사라진다 (사라지는 0.4초 + 여유 0.1초)
+ C.forEach((rs,j)=>{const t0=S[j],t1=j<C.length-1?Math.max(t0+1,S[j+1]-.5):end;let y=top,i=0;
+  for(const r of rs){const q=r.gs||sc;let x=r.gs?cx-r.w/2:x0;for(const run of r.runs){const b=clipBox(p,box(run),run),w=b.w*k*q,h=b.h*k*q;
+    const o=lift(p,b,t0+Math.min(.3,i*.05),[x+w/2,y+r.h/2,q],t1);G.push({o,b,ws:run,x,y:y+r.h/2-h/2,sc:q,t0,t1,tb:run.grid?1:0});x+=w+sG*k*q}y+=r.h+gap;i++}
   bot=Math.max(bot,y-gap)});
  if(dim)dimP(t,t+.9);
  return {G,top,bottom:bot,k,sc}}
@@ -241,9 +280,74 @@ function headOf(p,hd,all,rowsOf,mh){const R=rowsOf(all),it=[].concat(hd||[]).fil
    out=out.concat(ws);if(got.size<tx.length)LOG.push(`table: 머리행 글자 ${tx.length}개 중 ${got.size}개를 표 줄에서 찾았어요`)}
   else LOG.push('table: 머리행 글자를 표에서 못 찾아 첫 줄을 머리행으로 썼어요')}
  return out.length?[...new Set(out)]:R[0].ws}
+// ── 표 카드 모드 (4라운드 ⑥): 칸 글자가 폰에서 안 읽히는 표. 쪽 창은 1초 뒤 표만 보이게 접고, 단계마다 행 머리 칩 + "열 머리: 칸" 카드를 쌓는다.
+// 카드 글은 원문 낱말을 그대로 이어 쓴다 (AI 글·새 숫자 없음). 2×2 행렬처럼 행 머리(A국 군축)와 열 머리(B국 군축)가 따로 있으면 둘 다 붙는다
+// 원문 낱말 → 글: 줄 안은 틈이 있으면 띄우고, 줄이 바뀔 때 한 글자짜리 한글 조각("지"+"급")은 붙인다
+// 바로 붙은 작고 낮은(높은) 짧은 낱말은 아래(위) 첨자 표시(_ ^)로 → rich가 sub/sup으로 그린다 (E d → E_d)
+const joinW=ws=>{if(!ws.length)return '';let o='',pz='';lineRows(ws,medH(ws)).forEach((r,i)=>{let z='';r.ws.forEach((w,j)=>{if(j){const v=r.ws[j-1],h=v[3]-v[1],g=w[0]-v[2];
+  if(g<.3*h&&w[3]-w[1]<.85*h&&/^[A-Za-z0-9\u0370-\u03ff]{1,3}$/.test(w[4])&&/[A-Za-z\u0370-\u03ff)]$/.test(v[4])){const d=(w[1]+w[3])/2-(v[1]+v[3])/2;if(Math.abs(d)>.08*h){z+=(d>0?'_':'^')+(w[4].length>1?`{${w[4]}}`:w[4]);return}}
+  if(g>.15*Math.min(w[3]-w[1],h))z+=' '}z+=w[4]});
+ // 짧은 두 줄(각 10자 이하: "1"/"31", "(차) 현금"/"(대) 자본금", "자산 증가"/"자본 증가")은 감싼 줄이 아니라 항목이라 ' · '로
+ if(i){const a=o.split(' ').pop(),b=z.split(' ')[0],n=x=>x.replace(/\s/g,'').length;o+=/^[가-힣]$/.test(a)||/^[가-힣][.,)]?$/.test(b)?'':n(pz)<=10&&n(z)<=10&&!/^[)\]]/.test(z)&&!/[(\[]$/.test(pz)?' · ':' '}o+=z;pz=z});return o.trim()};
+let FOLD=null,LAYK='';
+function tableCards({p,k,s,t,steps,all,head,mh,tb,T0,tl,tEnd,sumH}){const W=P[p].words,HS=new Set(head),HR=lineRows(head,mh),bot=HR[HR.length-1].ws;LAYK='cards';
+ // 열: 맨 아래 머리 줄의 낱말 묶음. 열 경계는 이웃 열 사이 가운데. 첫 열보다 왼쪽(1줄 높이 넘게)은 행 머리 칸(-1)
+ const C=[];for(const w of [...bot].sort((a,b)=>a[0]-b[0])){const q=C[C.length-1];if(q&&w[0]<=q[1]+.6*mh)q[1]=Math.max(q[1],w[2]);else C.push([w[0],w[2]])}
+ // 열 경계: 두 머리 사이에서 몸 낱말이 지나가지 않는 세로 틈(가운데에 가장 가까운 것). 없으면 두 머리 사이 가운데
+ // (넓은 열 가운데 맞춘 머리 때문에 "(차) 현금"의 "(차)"가 날짜 열로 가지 않게)
+ const SP=[];for(const w of all.filter(w=>!HS.has(w)&&w[2]-w[0]<.4*tb.w).sort((a,b)=>a[0]-b[0])){const q=SP[SP.length-1];if(q&&w[0]<=q[1]+.5*mh)q[1]=Math.max(q[1],w[2]);else SP.push([w[0],w[2]])}
+ // 행 머리 칸(-1): 첫 머리 열 가운데보다 왼쪽에 몸 낱말의 세로 틈이 있을 때만 (없으면 첫 열이 곧 행 머리 열: "A → B (A 기준)"이 쪼개지지 않게)
+ const GP=SP.slice(1).map((q,i)=>(SP[i][1]+q[0])/2),L0=(g=>g.length?Math.max(...g):-1e9)(GP.filter(x=>x<(C[0][0]+C[0][1])/2&&x>tb.x+mh));
+ const R=C.map((c,j)=>{if(j===C.length-1)return 1e9;const a=(c[0]+c[1])/2,b=(C[j+1][0]+C[j+1][1])/2,m=(c[1]+C[j+1][0])/2,g=GP.filter(x=>x>a&&x<b).sort((x,y)=>Math.abs(x-m)-Math.abs(y-m));return g.length?g[0]:m}),Lb=C.map((c,j)=>j?R[j-1]:L0);
+ const colOf=w=>{const cx=(w[0]+w[2])/2;if(cx<L0)return -1;const j=R.findIndex(r=>cx<r);return j<0?C.length-1:j};
+ const body=all.filter(w=>!HS.has(w)),rc=body.some(w=>colOf(w)<0)?-1:0,cy=w=>(w[1]+w[3])/2;
+ // 열 머리 글: 맨 아래 머리 줄의 그 열 + 위 머리 줄 가운데 그 열에 걸친 낱말 (B국처럼 두 열에 걸친 머리는 두 열 모두에)
+ // 붙은 괄호·쉼표 낱말(번호 범위 밖)도 같이: "(3, 3)"이 "3, 3"으로, "(거의 없음)"이 "(거의 없음"으로 보이지 않게
+ const ext=ws=>{const S=new Set(ws);for(const w of ws){const i=W.indexOf(w);for(const d of [-1,1]){const n=W[i+d];if(n&&!S.has(n)&&/^[()\[\]{}.,·:;'"“”‘’]+$/.test(n[4])&&Math.abs(cy(n)-cy(w))<=.45*mh&&(d>0?n[0]-w[2]:w[0]-n[2])<mh)S.add(n)}}return [...S]};
+ // 위 머리 줄은 낱말 묶음(틈 0.6줄 높이)마다, 각 열에 가장 가까운 묶음을 붙인다 (B국처럼 하나뿐이면 모든 열에)
+ const sgs=lineRows(head.filter(w=>!bot.includes(w)),mh).map(r=>{const o=[];for(const w of r.ws){const q=o[o.length-1];if(q&&w[0]-q.x1<=.6*mh){q.ws.push(w);q.x1=Math.max(q.x1,w[2])}else o.push({ws:[w],x0:w[0],x1:w[2]})}return o.filter(q=>(q.x0+q.x1)/2>=Math.max(L0,C[0][0]-mh))}).filter(o=>o.length);
+ const chW=j=>{const c=(C[j][0]+C[j][1])/2;return ext(sgs.flatMap(o=>o.reduce((a,b)=>Math.abs((b.x0+b.x1)/2-c)<Math.abs((a.x0+a.x1)/2-c)?b:a).ws).concat(bot.filter(w=>colOf(w)===j)))};
+ const cor=rc===0?joinW(chW(0)):'',corOk=!!cor&&!/[＼\\/]|구분/.test(cor);
+ const xr=[Math.max(L0,tb.x)-2*mh,C[C.length-1][1]+3*mh];
+ const rows=steps.map(({st,sw})=>{const bw=sw.filter(w=>!HS.has(w));
+  // 표 밖(오른쪽 범례 등) 낱말이 절반 넘는 단계: 칸으로 나누지 않고 글 그대로 카드 하나
+  if(bw.filter(w=>w[2]<xr[0]||w[0]>xr[1]).length>.5*bw.length)return {rh:[],rt:'',cells:[{hw:[],h:'',v:joinW(bw),ws:bw}],ws:bw};
+  let rh=bw.filter(w=>colOf(w)===rc);const y0=Math.min(...sw.map(w=>w[1])),y1=Math.max(...sw.map(w=>w[3]));
+  if(!rh.length){rh=body.filter(w=>colOf(w)===rc&&cy(w)>=y0-.6*mh&&cy(w)<=y1+.6*mh);
+   if(!rh.length){const m=(y0+y1)/2,c=body.filter(w=>colOf(w)===rc).sort((a,b)=>Math.abs(cy(a)-m)-Math.abs(cy(b)-m));if(c.length&&Math.abs(cy(c[0])-m)<3*mh)rh=c.filter(w=>Math.abs(cy(w)-cy(c[0]))<=.45*mh)}}
+  // 더 왼쪽에 있는 바깥 행 머리(A국): 3줄 높이 안
+  let ro=[];if(rh.length){const x0=Math.min(...rh.map(w=>w[0])),m=(Math.min(...rh.map(w=>w[1]))+Math.max(...rh.map(w=>w[3])))/2;ro=body.filter(w=>!rh.includes(w)&&w[2]<x0-.3*mh&&Math.abs(cy(w)-m)<3*mh)}
+  // 행 머리 글: 가로로 떨어진 묶음(바깥 머리 A국 | 안쪽 머리 군축(협력))을 왼쪽부터
+  rh=ro.concat(ext(rh));const XC=[];for(const w of [...rh].sort((a,b)=>a[0]-b[0])){const q=XC[XC.length-1];if(q&&w[0]<=q.x1+mh){q.ws.push(w);q.x1=Math.max(q.x1,w[2])}else XC.push({ws:[w],x1:w[2]})}
+  const rt=XC.map(q=>joinW(q.ws)).filter(Boolean).join(' ');
+  const by={};for(const w of bw)if(!rh.includes(w)){const j=colOf(w);if(j===rc||j<0)continue;(by[j]=by[j]||[]).push(w)}
+  const cells=Object.keys(by).map(Number).sort((a,b)=>a-b).slice(0,5).map(j=>{const hw=chW(j),cw=ext(by[j]);return {hw,h:joinW(hw),v:joinW(cw),ws:cw}});
+  return {rh,rt,cells,ws:bw.concat(cells.flatMap(c=>c.ws))}});
+ // 단계마다 카드 묶음(행 머리 칩 · 칸 카드 · 단계 설명)을 먼저 만들어 높이를 잰다
+ const ES=rows.map((r,i)=>{const st=steps[i].st,E=[];
+  if(r.rt){const e=mk('div','tchip');e.innerHTML=(corOk&&rc===0?`<i>${rich(cor)}</i>`:'')+rich(r.rt);E.push({e,h:e.offsetHeight||estH(r.rt,44,900,28,1.3)})}
+  r.cells.forEach(c=>{const e=mk('div','tcell');e.innerHTML=(c.h?`<span class="th">${rich(c.h)}</span>`:'')+`<span class="tv">${rich(c.v)}</span>`;E.push({e,h:e.offsetHeight||(c.h?50:0)+estH(c.v,42,900,32,1.35)})});
+  {const e=mk('div','part');e.innerHTML=(OWNN(st.say)?'':`<span class="pn">${i+1}</span>`)+`<span class="pt">${rich(st.say||'')}</span>`;E.push({e,h:e.offsetHeight||Math.max(118,estH(st.say||'',42,832,60,1.45)),pt:1})}
+  return E});
+ const gap=14,HS_=ES.map(E=>E.reduce((m,x)=>m+x.h,0)+gap*(E.length-1)),need=Math.max(sumH,...HS_);
+ // 카메라·창: 표 전체로 확대 → 1초 뒤 창을 카드가 들어갈 만큼만 접는다(세로 화면, 300~707) → 단계마다 그 행으로
+ const zt=Math.min(1.6,984/(tb.w*k)),FH=LAND?WH:Math.round(clamp(1720-40-PT-38-40-need,300,WH0));
+ camHold(t);camTo(t+.6,p,tb,zoomFor(p,tb,1.6));hl(p,all,t+.5,t+1.4);if(!LAND){FOLD={t:t+1,h:FH};WH=FH}camHold(t+1);camTo(t+1.5,p,tb,zt);
+ // 가로 화면: 카드가 쪽 위에 겹치므로 카드가 떠 있는 동안 쪽을 흐린다
+ if(LAND&&DK[DK.length-1][0]<=T0[0])DK.push([T0[0],0,0,1,0],[T0[0]+.3,0,0,1,1],[tEnd,0,0,1,1],[tEnd+.3,0,0,1,0]);
+ const top=LT()+20,avail=1720-40-top,fly=ws=>{if(TRACK)for(const w of ws){const i=W.indexOf(w);if(i>=0)FLY.push([p,i])}};
+ rows.forEach((r,i)=>{const a=T0[i],nx=i<rows.length-1?T0[i+1]:tl,rb=box(r.rh.concat(r.ws),6),E=ES[i];
+  camHold(a);camTo(a+.4,p,{x:tb.x,w:tb.w,y:rb.y,h:rb.h,cx:tb.cx,cy:rb.cy},zt);
+  const hw=r.cells.flatMap(c=>c.hw);hl(p,r.ws,a,nx-.3);hl(p,r.rh.concat(hw),a,nx-.3);fly(r.ws.concat(r.rh,hw));
+  const sc=Math.min(1,avail/HS_[i]);let y=top;
+  E.forEach((x,j)=>{const yc=y+x.h*sc/2,d=x.pt?.25:j*.12;el(x.e,[[a+d-.01,540,yc+20,sc,0],[a+d+.4,540,yc,sc,1],[nx-.4,540,yc,sc,1],[nx-.05,540,yc,sc,0]],'txt');y+=(x.h+gap)*sc})});
+ camHold(tl);camTo(tl+.5,p,tb,zt);
+ if(s.sum)text('sum',rich(s.sum),540,top+20+sumH/2,tl,tEnd,960);
+ cap(s.say,tl,tEnd);return tEnd-t+.5}
 const SC={
  // 시작: 훅은 바로(0.15s) · 오늘 볼 자리로 확대·칠하기 · 줄 단위로 들어 올리기
- // 3라운드: 라벨은 focus가 닿은 개념의 종류(식·표·그림·예제…)로 엔진이 정한다(AI 라벨은 맞을 때만). focus가 제목뿐이면 그 쪽의 첫 ★ 개념으로 바꾼다.
+ // 4라운드: AI 라벨은 focus 종류와 맞으면 그대로 쓴다. 분명히 틀릴 때만(라벨은 '표'인데 focus에 표가 없음) 바꾸고, focus가 여러 종류에 걸치면 '오늘의 질문'. focus가 제목뿐이면 그 쪽의 첫 ★ 개념으로 바꾼다.
+ // answer {p,ids}(선택): 훅의 답이 있는 원문 자리. 화면에는 안 쓰고, 검사(앞 60% 안에 들어 올렸나)·길이 컷 점수(훅답변)에만 쓴다
  // 0.5초 안에 확대. 표·그림은 낱말로 흩지 않고 통째로 잘라 들어 올린다
  intro(s,t){page(s.p,t);const p=s.p,k=px(p),tr=TRACK;TRACK=0;let fx;try{fx=ixs(p,focusIds(p,s.focus))}finally{TRACK=tr}
   const C=(P[p].concepts||[]).filter(c=>c&&c.ids&&c.ids.length),hit=(c,a)=>{const S=new Set(a);return c.ids.filter(i=>S.has(i)).length};
@@ -254,8 +358,10 @@ const SC={
   let best=null;for(const c of C){const n=hit(c,fx);if(n&&(n>=.5*fx.length||n>=.5*c.ids.length)&&(!best||n>best.n||best.c.kind==='heading'))best={c,n}}
   const KL={equation:'오늘 정복할 식',table:'오늘 볼 표',figure:'오늘 볼 그림',example:'오늘 풀 예제',term:'오늘의 핵심 용어',goal:'오늘의 목표',box:'오늘의 핵심',heading:'오늘의 주제'};
   let ws=fx.map(i=>P[p].words[i]);const ai=String(s.label||'').trim(),kd=best&&best.c.kind;
-  const ok=!!ai&&(/식|공식/.test(ai)?kd==='equation'||ws.some(w=>/[=＝]/.test(w[4])):/표/.test(ai)?kd==='table':/그림|도식|그래프/.test(ai)?kd==='figure':/예제|문제/.test(ai)?kd==='example':!kd);
-  const lb=kd&&KL[kd]?KL[kd]:ok?ai:'오늘의 핵심';if(ai&&lb!==ai)LOG.push(`intro 라벨 "${ai}" 대신 "${lb}" (focus: ${kd||'본문'})`);
+  // focus가 닿은 큰 개념 종류들 (2개 이상이면 섞인 focus)
+  const KS=new Set(C.filter(c=>big(c)&&hit(c,fx)).map(c=>c.kind)),mixed=KS.size>=2;
+  const bad=!ai?false:/식|공식/.test(ai)?!(KS.has('equation')||ws.some(w=>/[=＝]/.test(w[4]))):/표/.test(ai)?!KS.has('table'):/그림|도식|그래프/.test(ai)?!KS.has('figure'):/예제/.test(ai)?!KS.has('example'):false;
+  const lb=ai&&!bad?ai:mixed?'오늘의 질문':kd&&KL[kd]?KL[kd]:ai?'오늘의 질문':'오늘의 핵심';if(ai&&lb!==ai)LOG.push(`intro 라벨 "${ai}" 대신 "${lb}" (focus: ${[...KS].join('·')||kd||'본문'})`);
   // 표·그림: 개념 전체를 한 조각으로
   const whole=kd==='table'||kd==='figure';if(whole){const cw=best.c.ids.map(i=>P[p].words[i]).filter(Boolean);if(TRACK)for(const i of best.c.ids)CV.push([p,i]);ws=[...new Set(ws.concat(cw))]}
   const b=box(ws,8),z=zoomFor(p,b,2.4);
@@ -263,7 +369,7 @@ const SC={
   hl(p,fx.map(i=>P[p].words[i]),t+.55,t+3.8);
   const Y=LAND?{h:1040,l:1000,top:1080}:{h:LT()+150,l:LT()+40,top:LT()+100};
   if(s.hook)text('hook',rich(s.hook),540,Y.h,t+.15,t+3.7,960,.2);
-  text('lbl',esc(lb.slice(0,14)),540,Y.l,t+4.1,t+7.6);
+  lblFit(text('lbl',rich(lb.slice(0,40)),540,Y.l,t+4.1,t+7.6),lb.slice(0,40));
   const Hm=LAND?520:Math.max(300,1720-Y.top-20);
   if(whole){const cb=clipBox(p,box(ws,6,3),ws),sc=Math.min(1000/(cb.w*k),Hm/(cb.h*k),2.4);lift(p,cb,t+3.8,[540,Y.top+cb.h*k*sc/2,sc],t+7.6);dimP(t+3.8,t+4.7)}
   else liftLines(p,ws,t+3.8,t+7.6,{top:Y.top,W:900,Hmax:Hm});
@@ -279,14 +385,16 @@ const SC={
    // 값 조각이 깨끗한가: 숫자(통화 기호·%·단위 허용)만 있고 그 수가 val과 같아야 잘라 온다. 아니면 글자로 친다
    let vok=true;if(vw.length){const z=bare(vt),m=z.match(/^[$₩€£]?-?[\d,]*\.?\d+(.*)$/);let nv=NaN;try{nv=num(vt)}catch(e){}
     vok=!!m&&(!m[1]||m[1]==='%'||UNIT.test(m[1]))&&Math.abs(nv-val)<=1e-9*Math.max(1,Math.abs(val))}
-   keys.add(key);its.push({it,sym,key,sw,vw,val,unit,uIn,vok,dp:dpOf(vt||(it.val!=null?String(it.val):'')),ty:typeable(sym),same:bare(sw.map(w=>w[4]).join(''))===bare(sym)})}catch(e){CV.length=c0;LOG.push(`vars 재료 "${it&&it.sym}"만 뺐어요: ${e.message}`)}}
+   // coef(선택): 기호에 곱하는 계수 (D = 고정하중, coef 1.2). 이름과 섞지 않게 따로 받는다. 수는 그 쪽 원문에 있어야 보인다
+   let coef=it.coef!=null?String(it.coef).trim().slice(0,12):'';if(coef){const pt=nrm(W.map(w=>w?w[4]:'').join(' '));if((coef.match(/\d+(?:\.\d+)?/g)||[]).some(n=>!pt.includes(n))){LOG.push(`vars: 계수 "${coef}"의 수가 원문 쪽에 없어 안 보였어요`);coef=''}}
+   keys.add(key);its.push({it,sym,key,sw,vw,val,unit,uIn,vok,coef,dp:dpOf(vt||(it.val!=null?String(it.val):'')),ty:typeable(sym),same:bare(sw.map(w=>w[4]).join(''))===bare(sym)})}catch(e){CV.length=c0;LOG.push(`vars 재료 "${it&&it.sym}"만 뺐어요: ${e.message}`)}}
   if(!its.length)throw new Error('재료 없음');const t0=t+.9,end=t0+its.length*1.7+1.6,ab=box(its.flatMap(x=>x.sw.concat(x.vw)),8);
   camHold(t);camTo(t+.7,s.p,ab,Math.max(1,zoomFor(s.p,ab,1.4)));
   its.forEach((x,n)=>{const ti=t0+n*1.7,y=LT()+95+n*165;if(x.val!=null){V[x.key]=x.val;if(NAME.test(x.sym)&&!(x.sym in V))V[x.sym]=x.val}
    // 칠 수 있는 기호: 원본 식 속 그 글자 자리만 칠하고, 거기서 글자로 바뀌며 카드로 날아간다
    const sb=x.ty?symBox(x.sw,x.sym):null;if(sb)hlBox(s.p,sb,ti,ti+1.2);else hl(s.p,x.sw,ti,ti+1.2);if(x.vw.length)hl(s.p,x.vw,ti,ti+1.2);
    const card=mk('div','vcard');el(card,[[ti+.3,540,y,1,0],[ti+.7,540,y,1,1],[end,540,y,1,1],[end+.4,540,y,1,0]],'txt');
-   const nm=mk('div','vname',card);nm.textContent=(x.it.name||'')+(x.unit&&!x.uIn?` (${x.unit})`:'');if(tw(nm.textContent,46)>2*500)nm.style.fontSize='38px';
+   const nm=mk('div','vname',card);nm.textContent=(x.it.name||'')+(x.unit&&!x.uIn?` (${x.unit})`:'')+(x.coef?` · 계수 ${x.coef}`:'');if(tw(nm.textContent,46)>2*500)nm.style.fontSize='38px';
    // 잘라 온 기호 글자가 sym과 다르면("r)" ≠ "r") 원본을 자르지 않고 기호를 글자로 쓴다
    if(sb)liftTyped(s.p,clipBox(s.p,padB(sb,1.5,1.5),x.sw),ti,[160,y],end,symHTML(x.sym),{F:80,maxW:200});
    else if(x.same)lift(s.p,box(x.sw,3,1.5),ti,[150,y,fitW(s.p,box(x.sw,3,1.5),110,96)],end);else text('vsym',esc(x.sym),150,y,ti+.3,end);
@@ -368,7 +476,7 @@ const SC={
   parts.forEach(({pt,pw,tok},i)=>{const a=T0[i],e=i<parts.length-1?T0[i+1]:tr;
    markLift(L,pw,a,e-.35);hl(s.p,pw,a,e-.3);
    const h=tok?inLift(L,pw)[0]:null,sg=!!h;
-   const c=mk('div','part'+(sg?' sy':''));c.innerHTML=`<span class="pn">${i+1}</span>`+(sg?'<span class="sg"></span>':'')+`<span class="pt"></span>`;c.querySelector('.pt').textContent=pt.say||'';
+   const c=mk('div','part'+(sg?' sy':''));c.innerHTML=(OWNN(pt.say)?'':`<span class="pn">${i+1}</span>`)+(sg?'<span class="sg"></span>':'')+`<span class="pt">${rich(pt.say||'')}</span>`;
    if(sg){const g=h.g,sb=symBox(pw,tok),cb=clipBox(s.p,padB(sb,1,1),pw);
     liftTyped(s.p,cb,a+.15,[214,yc],e-.45,symHTML(tok),{F:72,maxW:96,from:{x:g.x+(cb.cx-g.b.x)*L.k*g.sc,y:g.y+(cb.cy-g.b.y)*L.k*g.sc,s:g.sc}})}
    el(c,[[a-.01,540,yc+20,1,0],[a+.4,540,yc,1,1],[e-.4,540,yc,1,1],[e-.05,540,yc,1,0]],'txt')});
@@ -392,28 +500,33 @@ const SC={
    // 나눠 들어 올린 경우 배지는 그 조각이 내려갈 때 같이 사라진다
    const w0=wordAt(L,pw[0]);if(w0){const e1=Math.min(tEnd,w0.t1==null?tEnd:w0.t1+.1);let x=w0.x-20,yy=w0.y;while(bd.some(q=>q[2]===e1&&Math.hypot(q[0]-x,q[1]-yy)<40))x+=44;x=Math.max(26,x);bd.push([x,yy,e1]);
     const e=mk('div','bdg');e.textContent=String(i+1);el(e,[[a-.01,x,yy,.5,0],[a+.25,x,yy,1,1],[e1-.3,x,yy,1,1],[e1,x,yy,1,0]],'txt')}
-   const r=mk('div','rw');r.innerHTML='<span class="pn">'+(i+1)+'</span><span class="pt"></span>';r.querySelector('.pt').innerHTML=rich(ln.plain||'');const yc=y+hs[i]/2;
+   const r=mk('div','rw');r.innerHTML=(OWNN(ln.plain)?'':'<span class="pn">'+(i+1)+'</span>')+'<span class="pt"></span>';r.querySelector('.pt').innerHTML=rich(ln.plain||'');const yc=y+hs[i]/2;
    el(r,[[a+.2,540,yc+24,1,0],[a+.65,540,yc,1,1],[tEnd,540,yc,1,1],[tEnd+.35,540,yc,1,0]],'txt');y+=hs[i]+gp});
   if(s.sum)text('sum',rich(s.sum),540,y-gp+28+sumH/2,tl,tEnd,960);
   cap(s.say,tl,tEnd);return tEnd-t+.5},
  // 구조 펼치기 (법 조문의 항·호, 도식의 칸, 분류표): 머리를 들어 올리고, 가지마다 카메라가 그 자리로 가서 칠한 뒤 가지 칸으로 떼어 온다
  // 가지는 5개까지. 잘라 온 글자가 라벨과 같은(또는 라벨을 품은) 3단어 이하 가지는 뺀다(라벨 중복: 같은 말을 두 번 보여 줄 뿐)
  tree(s,t){page(s.p,t);const rw=ids(s.p,s.root),rb=box(rw,8),rl=box(rw);
-  const nodes=[];for(const nd of (s.nodes||[]).slice(0,8)){if(nodes.length>=5)break;const nw=ids(s.p,nd.ids),lb=String(nd.label||'').slice(0,10),a=nrm(nw.map(w=>w[4]).join('')),c=nrm(lb);
+  const nodes=[];for(const nd of (s.nodes||[]).slice(0,8)){if(nodes.length>=5)break;const nw=ids(s.p,nd.ids),lb=String(nd.label||'').trim().slice(0,24),a=nrm(nw.map(w=>w[4]).join('')),c=nrm(lb);
    if(nw.length<=3&&c&&a.includes(c)){LOG.push(`tree 가지 "${lb}"를 뺐어요: 라벨 중복 (잘라 온 글자와 같아요)`);continue}nodes.push({nd,nw,lb})}
   if(nodes.length<2)throw new Error('가지 2개 이상');
   camHold(t);camTo(t+.8,s.p,rb,zoomFor(s.p,rb,2));hl(s.p,rw,t+.9,t+2);
   const n=nodes.length,D=2.9,t0=t+2.2,tEnd=t0+n*D+1.8,gap=n>4?132:n>3?160:190,y0=n>4?1150:1185,ch=n>4?116:n>3?140:165;
-  lift(s.p,rl,t+1.5,[540,s.rootLabel?990:975,fitW(s.p,rl,940,110)],tEnd);
-  if(s.rootLabel)text('lbl',esc(String(s.rootLabel).slice(0,16)),540,892,t+1.9,tEnd);
+  // 뿌리 조각도 글자가 20px보다 작으면(회색 덩어리) 라벨이 있을 때는 띄우지 않고 라벨만 (원문은 쪽 창에서 칠한다)
+  const rs=fitW(s.p,rl,940,110),rok=!s.rootLabel||medH(rw)*px(s.p)*rs>=20;if(rok)lift(s.p,rl,t+1.5,[540,s.rootLabel?990:975,rs],tEnd);
+  if(s.rootLabel){const rl_=String(s.rootLabel).slice(0,40);lblFit(text('lbl',rich(rl_),540,rok?892:960,t+1.9,tEnd),rl_)}
   const tr=mk('div','trunk');el(tr,[[t0-.01,0,0,1,0],[t0+.2,0,0,1,1],[tEnd,0,0,1,1],[tEnd+.3,0,0,1,0]],'raw');
   tr.style.cssText=`left:66px;top:1035px;width:6px;height:${(n-1)*gap+y0-1035}px`;
   nodes.forEach(({nd,nw,lb},i)=>{const nb=box(nw),ti=t0+i*D,y=y0+i*gap;
    camTo(ti,s.p,nb,zoomFor(s.p,nb,1.9));camHold(ti+D-.5);hl(s.p,nw,ti+.2,ti+D-.3);
-   const card=mk('div','tcard');card.style.height=ch+'px';card.innerHTML='<span class="tb">'+esc(lb)+'</span>';
-   {let f=44;while(f>30&&Math.ceil(tw(lb,f)/1.12/(290-36))*f*1.25+24>ch)f-=2;card.firstChild.style.fontSize=f+'px'}el(card,[[ti+.3,575,y,1,0],[ti+.7,575,y,1,1],[tEnd,575,y,1,1],[tEnd+.35,575,y,1,0]],'txt');
-   lift(s.p,nb,ti+.5,[750,y,fitW(s.p,nb,540,ch-24)],tEnd);
-   cap(nd.say,ti+.4,ti+D-.15)});
+   // 4라운드 ⑥: 잘라 온 가지 글자가 22px보다 작으면(회색 덩어리) 조각 대신 가지 설명(say)을 칩으로 쓴다. 라벨은 자르지 않고 글자를 줄인다(2~3줄)
+   const fs=fitW(s.p,nb,540,ch-24),thumb=medH(nw)*px(s.p)*fs>=22,sy=String(nd.say||'').trim(),chip=!thumb&&!!sy;
+   const card=mk('div','tcard');card.style.height=ch+'px';card.innerHTML='<span class="tb">'+rich(lb)+'</span>'+(chip?'<span class="tsay">'+rich(sy)+'</span>':'');
+   {let f=44;while(f>26&&Math.ceil(tw(lb,f)/1.12/(290-36))*f*1.25+24>ch)f-=2;card.firstChild.style.fontSize=f+'px'}
+   if(chip){let f=36;while(f>26&&Math.ceil(tw(sy,f)/1.12/540)*f*1.3+20>ch)f-=2;card.lastChild.style.fontSize=f+'px'}
+   el(card,[[ti+.3,575,y,1,0],[ti+.7,575,y,1,1],[tEnd,575,y,1,1],[tEnd+.35,575,y,1,0]],'txt');
+   if(thumb)lift(s.p,nb,ti+.5,[750,y,fs],tEnd);else{LOG.push(`tree 가지 "${lb}": 조각 글자가 작아서(${(medH(nw)*px(s.p)*fs).toFixed(0)}px) 설명 칩으로 보였어요`)}
+   if(!chip)cap(nd.say,ti+.4,ti+D-.15)});
   camHome(tEnd-1.6);cap(s.say,tEnd-1.4,tEnd);return tEnd-t+.5},
  // 표: 표 전체를 한 덩어리로 들어 올려 폭 1000에 맞춘다. 글자가 너무 작아지면 머리행 + 단계가 가리킨 행만 쌓는다.
  // 그래도 작으면(넓은 표) 단계마다 그 칸들을 열 머리와 함께 따로 잘라 크게 보여 준다(확대 띠). 칸 열은 세로 빈 줄(열 사이 틈)로 찾는다.
@@ -421,7 +534,13 @@ const SC={
  table(s,t){page(s.p,t);const p=s.p,k=px(p);
   const steps=(s.steps||[]).slice(0,5).map(st=>({st,sw:ids(p,st.ids)}));if(!steps.length)throw new Error('단계 없음');
   let all=ids(p,s.ids);const mh=medH(all),g=mh*k,rowsOf=ws=>{const R=[];for(const w of [...ws].sort((a,b)=>a[1]+a[3]-b[1]-b[3])){const cy=(w[1]+w[3])/2,r=R[R.length-1];if(r&&Math.abs(cy-r.cy)<=.45*mh){r.ws.push(w);r.cy+=(cy-r.cy)/r.ws.length}else R.push({ws:[w],cy})}R.forEach(r=>r.ws.sort((a,b)=>a[0]-b[0]));return R};
-  const head=headOf(p,s.head,all,rowsOf,mh),HS=new Set(head),keep=new Set([...head,...steps.flatMap(x=>x.sw)]);
+  let head=headOf(p,s.head,all,rowsOf,mh);
+  // 4라운드 ⑨: 머리행 번호가 몸 행과 겹치면 (머리 두 번 그리기 방지) 머리 낱말이 절반 넘는 줄은 머리로 두고 단계(몸)에서 빼고, 아니면 그 줄을 머리에서 뺀다
+  {const H0=new Set(head),SW=new Set(steps.flatMap(x=>x.sw)),AR=rowsOf(all),dr=new Set();
+   for(const r of rowsOf(head)){if(!r.ws.some(w=>SW.has(w)))continue;const L=(AR.find(q=>Math.abs(q.cy-r.cy)<=.45*mh)||r).ws;
+    if(L.filter(w=>H0.has(w)).length>=.5*L.length){for(const x of steps){const n=x.sw.filter(w=>!H0.has(w));if(n.length&&n.length<x.sw.length)x.sw=n}}else r.ws.forEach(w=>dr.add(w))}
+   if(dr.size&&dr.size<head.length){head=head.filter(w=>!dr.has(w));LOG.push(`table: 머리행 번호가 몸 행과 겹쳐서 그 줄은 머리에서 뺐어요 (p${p})`)}}
+  const HS=new Set(head),keep=new Set([...head,...steps.flatMap(x=>x.sw)]);
   // 표 밑 주석·본문 문장 줄(※, ■로 시작 · '~다.'로 끝나는 말 · 칸 사이 틈 없이 5단어 넘게 이어진 줄)은 표가 아니다
   const prose=r=>r.ws.length>=5&&r.ws.every((w,i)=>!i||w[0]-r.ws[i-1][2]<.8*mh);
   const drop=rowsOf(all).filter(r=>!r.ws.some(w=>keep.has(w))&&(/^[※■]/.test(r.ws[0][4])||r.ws.some(w=>/다\.$/.test(w[4]))||prose(r)));
@@ -438,13 +557,17 @@ const SC={
   // 들어 올릴 띠(행 묶음)
   let bands=[{y0:tb.y,y1:tb.y+tb.h,ws:all}],gp=0,Hmax=Math.max(260,1720-LT()-40-Math.max(cardH,sumH));
   const fit=()=>{const hs=bands.reduce((m,b)=>m+b.y1-b.y0,0);return Math.min(1000/(tb.w*k),(Hmax-gp*(bands.length-1))/(hs*k),62/g)};
+  // 4라운드 ⑥ 카드 모드: 머리행+단계 행만 들어 올려도 글자가 28px보다 작으면(폰에서 안 읽힘) 칸 글을 카드로 옮긴다
+  const dense=()=>{const rg=[head,...steps.map(x=>x.sw)].map(ws=>({y0:Math.min(...ws.map(w=>w[1])),y1:Math.max(...ws.map(w=>w[3]))})).sort((a,b)=>a.y0-b.y0),M=[];
+   for(const r of rg){const q=M[M.length-1];if(q&&r.y0<=q.y1+.8*mh)q.y1=Math.max(q.y1,r.y1);else M.push({...r})}
+   const py=Math.min(2,.15*mh)+1;return M.map(r=>{const ws=all.filter(w=>{const c=(w[1]+w[3])/2;return c>=r.y0-.2*mh&&c<=r.y1+.2*mh});return {y0:Math.min(...ws.map(w=>w[1]))-py,y1:Math.max(...ws.map(w=>w[3]))+py,ws}})};
+  {const b0=bands;let s1=fit();if(s1*g<34){bands=dense();gp=bands.length>1?10:0;s1=fit()}bands=b0;gp=0;
+   if(s1*g<28){LOG.push(`table: 들어 올린 표 글자가 ${(s1*g).toFixed(0)}px라 카드 모드로 보였어요 (p${p})`);return tableCards({p,k,s,t,steps,all,head,mh,tb,T0,tl,tEnd,sumH})}}
   const zoom=Math.min(1000/(tb.w*k),62/g)*g<40;let Z=null;
   if(zoom)Hmax=Math.max(200,Hmax-30-200);
   let sc=fit();
   // 촘촘한 표: 머리행 + 단계가 가리킨 행만 (확대 띠를 쓰면 높이가 모자랄 때만)
-  if(zoom?sc<.85*Math.min(1000/(tb.w*k),62/g):sc*g<34){const rg=[head,...steps.map(x=>x.sw)].map(ws=>({y0:Math.min(...ws.map(w=>w[1])),y1:Math.max(...ws.map(w=>w[3]))})).sort((a,b)=>a.y0-b.y0),M=[];
-   for(const r of rg){const q=M[M.length-1];if(q&&r.y0<=q.y1+.8*mh)q.y1=Math.max(q.y1,r.y1);else M.push({...r})}
-   const py=Math.min(2,.15*mh)+1;bands=M.map(r=>{const ws=all.filter(w=>{const c=(w[1]+w[3])/2;return c>=r.y0-.2*mh&&c<=r.y1+.2*mh});return {y0:Math.min(...ws.map(w=>w[1]))-py,y1:Math.max(...ws.map(w=>w[3]))+py,ws}});
+  if(zoom?sc<.85*Math.min(1000/(tb.w*k),62/g):sc*g<34){bands=dense();
    gp=bands.length>1?10:0;sc=fit();if(bands.length<rowsOf(all).length)LOG.push(`table: 표가 촘촘해서 머리행과 단계가 가리킨 줄만 들어 올렸어요 (p${p})`)}
   // 확대 띠: 단계의 칸들을 (열 머리 / 행마다 칸) 격자로 따로 잘라 크게
   if(zoom){Z=steps.map(({sw})=>{const cs=[...new Set(sw.map(spanOf))].sort((a,b)=>a-b),R=mergeRows(rowsOf(sw.filter(w=>!HS.has(w))),mh);
@@ -472,54 +595,80 @@ const SC={
     z.B.forEach((r,ri)=>{let xx=540-tw_/2;r.forEach((b,j)=>{const W_=z.cw[j]*k*z.zs,H_=z.rh[ri]*k*z.zs;
       if(b){const o=pop(p,b,Math.max(a+.1,t+2)+j*.04,[xx+W_/2,yy+H_/2,z.zs],nx-.45);if(!(ri===0&&z.hdRow))o.e.classList.add('tzc')}xx+=W_+14});yy+=z.rh[ri]*k*z.zs+8});
     yc=LAND?(yy+22+1720)/2:yy+22+cardH/2}
-   const c=mk('div','part');c.innerHTML=`<span class="pn">${i+1}</span><span class="pt"></span>`;c.querySelector('.pt').textContent=st.say||'';
+   const c=mk('div','part');c.innerHTML=(OWNN(st.say)?'':`<span class="pn">${i+1}</span>`)+`<span class="pt">${rich(st.say||'')}</span>`;
    el(c,[[a-.01,540,yc+20,1,0],[a+.4,540,yc,1,1],[nx-.4,540,yc,1,1],[nx-.05,540,yc,1,0]],'txt')});
   if(s.sum)text('sum',rich(s.sum),540,LAND?(bottom+40+1720)/2:bottom+40+sumH/2,tl,tEnd,960);
   cap(s.say,tl,tEnd);return tEnd-t+.5},
  // 단계 따라가기 (흐름도·그림): 들어 올리지 않고 원본 그림 위에서 진행한다. 단계마다 번호 배지 + 칠하기, 앞 단계에서 화살표,
  // 아래에 지금 단계 카드. 라벨 칩이 한 줄로 쌓여 끝에는 전체 흐름이 한 줄로 남는다
- steps(s,t){page(s.p,t);const p=s.p,k=px(p),rg=ids(p,s.ids),rb=box(rg,8),z=zoomFor(p,rb,2.4);
-  const st=(s.steps||[]).slice(0,6).map(x=>({x,sw:ids(p,x.ids),lb:String(x.label||'').trim().slice(0,8)}));if(st.length<2)throw new Error('단계 2개 이상');
+ // 바깥 범위가 200단어를 넘으면(그림 + 예제처럼 두 블록에 걸침) 버리지 않고 단계 번호의 합집합으로 다시 잡는다
+ steps(s,t){page(s.p,t);const p=s.p,k=px(p);let rg;try{rg=ids(p,s.ids)}catch(e){if(!/범위가 너무 큼/.test(e.message))throw e;rg=ids(p,(s.steps||[]).slice(0,6).flatMap(x=>[].concat(x&&x.ids||[])));LOG.push(`steps: 바깥 범위가 너무 커서 단계 번호를 합쳐 다시 잡았어요 (p${p})`)}
+  const rb=box(rg,8),z=zoomFor(p,rb,2.4);
+  // 라벨은 자르지 않는다 (칩 글자를 줄이고 두 줄까지, 4라운드 ⑨). 라벨이 ①·숫자로 시작하면 번호 배지를 따로 달지 않는다
+  const st=(s.steps||[]).slice(0,6).map(x=>{const lb=String(x.label||'').trim().slice(0,30);return {x,sw:ids(p,x.ids),lb,own:LBN(lb)}});if(st.length<2)throw new Error('단계 2개 이상');
   camHold(t);camTo(t+.6,p,rb,z);
+  // 그림 블록: 단계 낱말의 60% 이상이 든 그림 개념 (그 단계는 아래 빈 칸에 크게 잘라 띄운다)
+  const W_=P[p].words,FG=(P[p].concepts||[]).filter(c=>c&&c.kind==='figure'&&c.ids&&c.ids.length).map(c=>({c,S:new Set(c.ids.map(i=>W_[i]).filter(Boolean))}));
+  st.forEach(q=>{const f=FG.find(g=>q.sw.filter(w=>g.S.has(w)).length>=.6*q.sw.length);if(f)q.fg=[...f.S]});
   let ti=t+1;const T0=st.map(x=>{const a=ti;ti+=rd(x.x.say,2.6,3.6);return a}),tl=ti,tEnd=tl+2.4,pe=PG[p].e,u=1/z;
   // 라벨 칩 줄: 실제 폭을 재서 980px을 넘으면 글자를 줄이고(32px까지), 그래도 넘으면 두 줄로 감싼다 (칩이 화면 밖으로 잘리지 않게)
   const chips=mk('div','schips'),tot=f=>st.reduce((m,x)=>m+tw(x.lb||'·',f)+f*1.1,0)+(st.length-1)*f*1.3;
-  chips.innerHTML=st.map((x,i)=>(i?'<i>→</i>':'')+`<span><b>${i+1}</b>${esc(x.lb||'')}</span>`).join('');
+  chips.innerHTML=st.map((x,i)=>(i?'<i>→</i>':'')+`<span>${x.own&&x.lb?'':`<b>${i+1}</b>`}<span class="cl">${rich(x.lb||'')}</span></span>`).join('');
   const cw=f=>{chips.style.fontSize=f+'px';return Math.max(chips.offsetWidth,chips.scrollWidth)||tot(f)};let f=44;while(f>32&&cw(f)>980)f-=2;
   if(cw(f)>980){f=38;chips.classList.add('wrap');cw(f)}
   const chH=chips.offsetHeight||(chips.classList.contains('wrap')?2.6:1.4)*f,chY=LAND?930:LT()+30+chH/2;
-  const CH=[...chips.querySelectorAll('span')],AR=[...chips.querySelectorAll('i')];
+  const CH=[...chips.querySelectorAll(':scope>span')],AR=[...chips.querySelectorAll(':scope>i')];
   el(chips,[[T0[0]-.01,540,chY,1,0],[T0[0]+.3,540,chY,1,1],[tEnd,540,chY,1,1],[tEnd+.35,540,chY,1,0]],'txt');
   // 지금 단계 카드: 실제 높이를 재서 칩 줄 바로 아래에 (가장 큰 카드 기준으로 가운데)
-  const cards=LAND?[]:st.map(({x,lb},i)=>{const c=mk('div','stcard');c.innerHTML=`<div class="sh"><span class="pn">${i+1}</span><span class="lb"></span></div><div class="sy"></div>`;c.querySelector('.lb').textContent=lb;c.querySelector('.sy').textContent=x.say||'';return c});
+  const cards=LAND?[]:st.map(({x,lb,own},i)=>{const c=mk('div','stcard');c.innerHTML=`<div class="sh">${own&&lb?'':`<span class="pn">${i+1}</span>`}<span class="lb">${rich(lb)}</span></div><div class="sy">${rich(x.say||'')}</div>`;return c});
   const cdH=Math.max(0,...cards.map((c,i)=>c.offsetHeight||(150+estH(st[i].x.say||'',42,904,0,1.45)))),cdY=chY+chH/2+40+cdH/2;
   EL.push({mode:'fn',draw(tt){CH.forEach((c,i)=>{c.style.opacity=tt>=T0[i]?1:0;c.classList.toggle('on',tt>=T0[i]&&(tt<(T0[i+1]??tl)||tt>=tl))});AR.forEach((a,i)=>a.style.opacity=tt>=T0[i+1]?1:0)}});
+  const WW=P[p].words.filter(Boolean),WB=WW.map(w=>[w[0]*k-2,w[1]*k-1,w[2]*k+2,w[3]*k+1,w[4]]),vwOf=()=>{const c=CAM[CAM.length-1],sc_=c[3];return {l:-c[1]/sc_,t:-c[2]/sc_,r:(1000-c[1])/sc_,b:(WH-c[2])/sc_}};
   const bd=[],B=st.map(x=>{const b=box(x.sw,3,1.5);return {x:b.x*k,y:b.y*k,w:b.w*k,h:b.h*k,cx:b.cx*k,cy:b.cy*k}});
-  st.forEach(({x,sw,lb},i)=>{const a=T0[i],nx=i<st.length-1?T0[i+1]:tl;
+  st.forEach(({x,sw,lb,fg},i)=>{const a=T0[i],nx=i<st.length-1?T0[i+1]:tl;
+   // 4라운드 ⑥: 단계마다 카메라가 그 단계 상자로 (창 높이의 60% 이상이 되게, 폭이 먼저 차면 거기까지). 배지·화살표 크기는 그 배율로
+   {const bi=box(sw,8);camHold(a);camTo(a+.5,p,bi,clamp(.6*WH/Math.max(1,bi.h*k),z,3.2))}const u=1/CAM[CAM.length-1][3];
+   // 그림 블록 단계: 그 줄(그림 폭 전체, 위아래 0.8줄 여유)을 잘라 카드 아래 빈 칸에 크게 띄운다 (다음 단계 전에 사라진다)
+   if(!LAND&&fg){const m_=medH(sw),sb=box(sw,0,0),fb=box(fg,0,0),band=P[p].words.filter(w=>w&&(w[1]+w[3])/2>=sb.y&&(w[1]+w[3])/2<=sb.y+sb.h&&w[0]>=fb.x-1&&w[2]<=fb.x+fb.w+1);
+    const cb=clipBox(p,{x:fb.x-4,y:sb.y-.8*m_,w:fb.w+8,h:sb.h+1.6*m_,cx:fb.cx,cy:sb.cy},sw.concat(band)),top=cdY+cdH/2+36,H=1700-top;
+    // 창 안 배율보다 1.3배 이상 커질 때만 (같은 크기 사본은 군더더기)
+    const sc=Math.min(1000/(cb.w*k),H/(cb.h*k),3);if(H>=140&&sc>=1.3/u){lift(p,cb,a+.3,[540,top+cb.h*k*sc/2,sc],Math.max(a+1.3,nx-.5))}}
    for(const w of sw)hlRect(pe,w[0]*k-3,w[1]*k,(w[2]-w[0])*k+6,(w[3]-w[1])*k,0,0,'hl',[[a+.2,0,0,0,1],[a+.65,1,0,0,1],[nx,1,0,0,1],[nx+.35,1,0,0,.45],[tEnd,1,0,0,.45],[tEnd+.4,1,0,0,0]]);
    // 번호 배지: 그 단계 상자 왼쪽 (화면에서 50px이 되게 카메라 배율로 나눈다), 겹치면 오른쪽으로
    // 그림에 이미 같은 번호(1, ①)만 있는 단계면 배지를 또 달지 않는다
-   const own=new RegExp('^[('+(i+1)+String.fromCharCode(0x2460+i)+')]+$').test(nrm(sw.map(w=>w[4]).join('')));
-   let bx=Math.max(30*u,B[i].x-30*u),by=B[i].cy;while(bd.some(q=>Math.hypot(q[0]-bx,q[1]-by)<44*u))bx+=48*u;if(!own)bd.push([bx,by]);
-   const e=own?null:mk('div','sbdg',pe);if(e){e.textContent=String(i+1);e.style.transform=`translate(${bx}px,${by}px) translate(-50%,-50%) scale(${u.toFixed(3)})`;
+   const own=st[i].own&&!!lb||new RegExp('^[('+(i+1)+String.fromCharCode(0x2460+i)+')]+$').test(nrm(sw.map(w=>w[4]).join('')));
+   // 카메라가 당겨져 쪽 왼쪽 끝이 창 밖이면 배지를 창 안쪽(보이는 왼쪽 끝 + 30)에 둔다
+   // 배지 자리 (4라운드 검증): 상자 왼쪽 여백 → 위 → 오른쪽 → 아래 중 창 안에 들고 낱말 상자·다른 배지와 안 겹치는 첫 곳. 없으면 창 안 첫 곳에 0.7배로
+   const VW=vwOf(),bR=27*u,Bi=B[i],cand=[[Bi.x-bR-4*u,Bi.cy],[Bi.x+bR,Bi.y-bR-3*u],[Bi.x+Bi.w+bR+4*u,Bi.cy],[Bi.x+bR,Bi.y+Bi.h+bR+3*u],[Bi.x-bR-4*u,Bi.y-bR]];
+   const inV=([x,y])=>x-bR>=VW.l&&x+bR<=VW.r&&y-bR>=VW.t&&y+bR<=VW.b,hit=([x,y],r)=>bd.some(q=>Math.hypot(q[0]-x,q[1]-y)<2*r)||WB.some(w=>x+r>w[0]&&x-r<w[2]&&y+r>w[1]&&y-r<w[3]);
+   let bp=cand.find(c=>inV(c)&&!hit(c,bR)),bs=u;if(!bp){bp=cand.find(c=>inV(c)&&!hit(c,.7*bR))||cand.find(inV)||[clamp(Bi.x-bR,VW.l+bR,VW.r-bR),clamp(Bi.cy,VW.t+bR,VW.b-bR)];bs=.7*u}
+   const [bx,by]=bp;if(!own)bd.push([bx,by]);
+   const e=own?null:mk('div','sbdg',pe);if(e){e.textContent=String(i+1);e.style.transform=`translate(${bx}px,${by}px) translate(-50%,-50%) scale(${bs.toFixed(3)})`;
    el(e,[[a,0,0,1,0],[a+.25,0,0,1,1],[tEnd,0,0,1,1],[tEnd+.4,0,0,1,0]],'raw')}
    // 앞 단계 상자 가장자리 → 이 단계 상자 가장자리 화살표 (선이 그려진 뒤 화살촉)
    if(i){const A=B[i-1],C=B[i],dx=C.cx-A.cx,dy=C.cy-A.cy,m=6*u,ex=(P_,s_)=>Math.min((P_.w/2+m)/Math.max(1e-6,Math.abs(dx)),(P_.h/2+m)/Math.max(1e-6,Math.abs(dy))),t1=ex(A),t2=1-ex(C);
-    if(t2-t1>.04){const x1=A.cx+dx*t1,y1=A.cy+dy*t1,x2=A.cx+dx*t2,y2=A.cy+dy*t2,an=Math.atan2(y2-y1,x2-x1),hs=16*u,ln=Math.hypot(x2-x1,y2-y1),xe=x2-Math.cos(an)*hs*.8,ye=y2-Math.sin(an)*hs*.8;
+    const x1_=A.cx+dx*t1,y1_=A.cy+dy*t1,x2_=A.cx+dx*t2,y2_=A.cy+dy*t2,VW=vwOf(),inW=(x,y)=>x>=VW.l&&x<=VW.r&&y>=VW.t&&y<=VW.b,SW=new Set(st[i-1].sw.concat(st[i].sw));
+    // 선분이 지나는 낱말 상자 (두 단계 낱말 빼고): 숫자 든 낱말 1개나 낱말 4개 이상이면 본문을 긋는 셈이라 뺀다
+    const cr=WB.filter((w,j)=>!SW.has(WW[j])&&segBox(x1_,y1_,x2_,y2_,w)),arOk=!cr.some(w=>/\d/.test(w[4]))&&cr.length<4,aa=inW(x1_,y1_)&&inW(x2_,y2_)?a:tl+.4;// 단계 확대 창 밖에서 시작하면 끝 전체 보기에서 긋는다
+    if(t2-t1>.04&&arOk){const x1=x1_,y1=y1_,x2=x2_,y2=y2_,an=Math.atan2(y2-y1,x2-x1),hs=16*u,ln=Math.hypot(x2-x1,y2-y1),xe=x2-Math.cos(an)*hs*.8,ye=y2-Math.sin(an)*hs*.8;
      const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');sv.setAttribute('class','sarw');sv.setAttribute('width',1000);sv.setAttribute('height',ph(p));sv.setAttribute('overflow','visible');pe.appendChild(sv);
      const hd=[[x2,y2],[x2-Math.cos(an-.45)*hs,y2-Math.sin(an-.45)*hs],[x2-Math.cos(an+.45)*hs,y2-Math.sin(an+.45)*hs]].map(q=>q.map(v=>v.toFixed(1)).join(',')).join(' ');
      sv.innerHTML=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${xe.toFixed(1)}" y2="${ye.toFixed(1)}" stroke="#E5303E" stroke-width="${(5*u).toFixed(2)}" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/><polygon points="${hd}" fill="#E5303E" opacity="0"/>`;
      const L_=sv.querySelector('line'),H_=sv.querySelector('polygon');
-     EL.push({mode:'fn',draw(tt){const q=clamp((tt-a)/.5);L_.style.strokeDashoffset=1-ease(q);H_.setAttribute('opacity',q>=1?1:0);sv.style.opacity=tt<a||tt>tEnd+.4?0:tt>tEnd?1-(tt-tEnd)/.4:tt>nx+.35?.55:1}})}}
+     EL.push({mode:'fn',draw(tt){const q=clamp((tt-aa)/.5);L_.style.strokeDashoffset=1-ease(q);H_.setAttribute('opacity',q>=1?1:0);sv.style.opacity=tt<aa||tt>tEnd+.4?0:tt>tEnd?1-(tt-tEnd)/.4:aa===a&&tt>nx+.35?.55:1}})}}
    // 지금 단계 카드 (가로 무대에서는 쪽을 가리지 않게 자막으로)
    if(LAND)cap((lb?`**${lb}** · `:'')+(x.say||''),a+.2,nx-.1);
    else el(cards[i],[[a+.15,540,cdY+20,1,0],[a+.55,540,cdY,1,1],[nx-.35,540,cdY,1,1],[nx,540,cdY,1,0]],'txt')});
+  // 끝: 전체 흐름이 보이게 처음 배율로 돌아온다
+  camHold(tl);camTo(tl+.6,p,rb,z);
   cap(s.say,tl,tEnd);return tEnd-t+.5},
- // 퀴즈: 보기 순서는 엔진이 섞는다(문제 글로 정해지는 고정 순서) · 힌트에 정답 글자가 있으면 답할 때까지 가린다 · 답한 뒤 3초
+ // 퀴즈: 보기 순서는 엔진이 섞는다(문제 글로 정해지는 고정 순서) · 힌트에 정답 글자가 있으면 답할 때까지 가린다
+ // 답한 뒤 해설(why)은 max(2.5초, 글자수/12초) 동안 보인다 · 게이트에 걸리면 힌트를 앞 장면이 짚은 자리로 다시 이어 본 뒤에야 뺀다
  quiz(s,t){const c0=(s.choices||[]).slice(0,4).map(String),a0=+s.answer;if(!(a0>=0&&a0<c0.length))throw new Error('정답 번호');
-  {const g=quizGate(s,c0,a0);if(!g.ok)throw new Error('퀴즈 게이트: '+g.why)}
+  {let g=quizGate(s,c0,a0);if(!g.ok){const h=relink(s,c0,a0);if(h){LOG.push(`퀴즈 힌트를 앞 장면이 짚은 자리 p${h.p} ${h.ids[0]}로 다시 이었어요 (${g.why})`);s.hint=h;g=quizGate(s,c0,a0)}}
+   if(!g.ok)throw new Error('퀴즈 게이트: '+g.why)}
   const rnd=seeded(s.q||''),ord=c0.map((_,i)=>i);for(let i=ord.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[ord[i],ord[j]]=[ord[j],ord[i]]}
-  const cs=ord.map(i=>c0[i]),ans=ord.indexOf(a0),masks=[],d=(s.hint&&s.hint.p!=null&&P[s.hint.p]?1.2:0)+.6+3,te=t+d-.5;let hint=null;
+  const cs=ord.map(i=>c0[i]),ans=ord.indexOf(a0),masks=[],wv=Math.max(2.5,String(s.why||'').length/12),d=(s.hint&&s.hint.p!=null&&P[s.hint.p]?1.2:0)+.6+wv+.5,te=t+d-.5;let hint=null;
   if(s.hint&&s.hint.p!=null&&P[s.hint.p]){const hp=s.hint.p,hw=ids(hp,s.hint.ids);page(hp,t);
    // 앞 퀴즈의 흐림이 아직 걷히는 중이면(퀴즈 2개 연속) 그 걷힘을 지우고 흐림을 이어 간다 → 키프레임 시간이 거꾸로 가지 않게
    let dk=0;while(DK.length>1&&DK[DK.length-1][0]>t){DK.pop();dk=1}DK.push([t,0,0,1,dk],[t+.5,0,0,1,1],[te,0,0,1,1],[te+.4,0,0,1,0]);
@@ -564,6 +713,16 @@ function quizGate(s,c0,a0){let fr=null,why=[];
   why.push(`정답 낱말 ${N.join('·')} 중 앞 장면 글에 나온 것 ${hit.length}개`)}else why.push('정답에 비교할 낱말 없음');
  return {ok:false,why:why.join(' / ')}}
 
+// 게이트 실패 → 힌트를 앞 장면이 이미 짚은 자리(CVB) 가운데 정답 핵심 낱말이 든 단어로 다시 잇는다. 원래 힌트와 가장 가까운 것 (같은 쪽 먼저),
+// 그 단어 앞뒤로 짚은 단어가 이어지는 만큼(±6). 정답에 명사가 없으면(예: "줄어든다") 잇지 않는다
+const quiet=f=>{const tr=TRACK;TRACK=0;try{return f()}catch(e){return null}finally{TRACK=tr}};
+function relink(s,c0,a0){const oth=new Set(c0.filter((_,i)=>i!==a0).flatMap(nouns)),all=nouns(c0[a0]),nn=all.filter(x=>!oth.has(x)),N=nn.length?nn:all;if(!N.length)return null;
+ const hp=s.hint&&s.hint.p!=null&&P[s.hint.p]?String(s.hint.p):null,hx=hp?quiet(()=>ixs(hp,s.hint.ids)):null,hm=hx&&hx.length?(hx[0]+hx[hx.length-1])/2:0;let best=null;
+ for(const key of CVB){const [p,ks]=key.split(':'),k=+ks,w=P[p]&&P[p].words[k];if(!w)continue;const n=nrm(w[4]);if(n.length<2||!N.some(x=>n.includes(x)))continue;
+  const dd=p===hp?Math.abs(k-hm):1e6+k;if(!best||dd<best.dd)best={p,k,dd}}
+ if(!best)return null;const {p,k}=best;let a=k,b=k;while(a>k-6&&CVB.has(p+':'+(a-1)))a--;while(b<k+6&&CVB.has(p+':'+(b+1)))b++;
+ return {p:isNaN(+p)?p:+p,ids:[`${a}-${b}`]}}
+
 // ── 빌드 검사기: AI를 다시 부르지 않고 LOG에 경고만 남긴다 ──
 const SKIPK=/^(type|p|ids|symIds|valIds|focus|root|head|expr|answer|x|range|key|unit|mark|xunit)$/;
 function txtOf(o,acc=[]){if(o==null)return acc;if(typeof o==='string'){acc.push(o);return acc}if(typeof o!=='object')return acc;
@@ -571,21 +730,46 @@ function txtOf(o,acc=[]){if(o==null)return acc;if(typeof o==='string'){acc.push(
 const ownTxt=s=>txtOf(s).join(' ');
 function srcTxt(s){try{if(s.type==='intro')return ids(s.p,s.focus).map(w=>w[4]).join(' ');if(s.type==='tree')return ids(s.p,[].concat(s.root||[],...(s.nodes||[]).map(n=>n.ids||[]))).map(w=>w[4]).join(' ');
  if(s.ids&&s.p!=null)return ids(s.p,s.ids).map(w=>w[4]).join(' ')}catch(e){}return ''}
+// 장면 m이 훅의 답 자리(ANS)를 얼마나 짚었나 (fo: 들어 올린 것만)
+const ansFr=(m,fo)=>{if(!ANS||!m||!m.cv)return 0;const S=new Set();for(const [p,k] of (fo?m.fly:m.cv.concat(m.fly)))if(String(p)===ANS.p)S.add(k);return ANS.ks.filter(k=>S.has(k)).length/ANS.ks.length};
+// 숫자 모으기 (1,000 → 1000). 원문 쪽 단어의 숫자 집합은 한 번만
+const nlist=t=>(String(t).replace(/(\d),(?=\d{3})/g,'$1').match(/\d+(?:\.\d+)?/g)||[]).map(Number),nset=t=>new Set(nlist(t));
+let PNS=null,PNP=null;const PN=()=>{if(PNP!==P){PNP=P;PNS=new Set();for(const p in P)for(const w of P[p].words||[])if(w)for(const v of nlist(w[4]))PNS.add(v);
+ // 쪽 단어가 "1," "000"처럼 갈라진 값도 잇는다
+ for(const p in P){const W=P[p].words||[];for(let k=0;k+1<W.length;k++)if(W[k]&&W[k+1]&&/\d,?$/.test(W[k][4])&&/^\d/.test(W[k+1][4]))for(const v of nlist(String(W[k][4]).replace(/,$/,'')+String(W[k+1][4])))PNS.add(v)}}return PNS};
+const KN={'두':2,'세':3,'네':4,'다섯':5,'여섯':6,'일곱':7,'여덟':8,'아홉':9,'열':10};
+const cntOf=t=>{const m=String(t).match(/(?:^|[\s(])(\d{1,2}|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?(단계|지대|가지|칸|갈래|과정)/);const n=m?(KN[m[1]]||+m[1]):0;return n>=2&&n<=12?n:0};
 function check(meta,T){const W=m=>LOG.push('검사: '+m);
+ // 훅 회수: 퀴즈 아닌 장면이 영상 앞 60% 안에 intro.answer 자리를 들어 올려야 한다
+ if(ANS&&!meta.some(m=>m.s.type!=='quiz'&&m.s.type!=='intro'&&m.t0<.6*T&&ansFr(m,1)>=.5)){const h=meta.find(m=>m.s.type!=='quiz'&&m.s.type!=='intro'&&ansFr(m,0)>=.5);
+  W(!h?`훅의 답 자리(p${ANS.p})를 어느 장면도 짚지 않았어요`:ansFr(h,1)<.5?`훅의 답 자리(p${ANS.p})를 ${h.s.type} 장면이 칠하기만 하고 들어 올리지 않았어요`:`훅의 답 자리(p${ANS.p})를 ${h.t0.toFixed(1)}초에야 들어 올려요 (앞 60% 안 권장)`)}
  for(const p in P)if(!meta.some(m=>m.s.type!=='quiz'&&(m.s.p==p||m.s.from&&m.s.from.p==p)))W(`p${p}를 한 번도 안 썼어요 (본문 장면 0개)`);
- for(let i=2;i<meta.length;i++)if(meta[i].s.type===meta[i-1].s.type&&meta[i].s.type===meta[i-2].s.type)W(`${meta[i].s.type} 장면이 3번 연달아 나와요`);
+ // 같은 화면 꼴(rewrite·explain·derive는 '줄 들어 올리기 + 카드'로 같은 꼴)이 3장면 연달아면 단조롭다
+ for(let i=2;i<meta.length;i++){const L=meta[i].lay;if(L&&L===meta[i-1].lay&&L===meta[i-2].lay)W(`같은 화면 꼴(${L})이 3장면 연달아 나와요: ${meta.slice(i-2,i+1).map(m=>m.s.type).join('·')} (${meta[i-2].t0.toFixed(0)}~${(meta[i].t0+meta[i].d).toFixed(0)}초)`)}
  const nr=meta.filter(m=>m.s.type==='rewrite').length;if(nr>2)W(`rewrite가 ${nr}개예요 (2개 이하 권장)`);
  meta.forEach((m,i)=>{const s=m.s,mine=ownTxt(s),src=srcTxt(s);
+  // vars: 이름에 '계수'가 있는데 기호가 영문 변수면 (D = "고정하중 계수") 기호와 계수를 섞은 것. 계수는 coef로
+  if(s.type==='vars')for(const it of s.items||[])if(it&&/계수/.test(String(it.name||''))&&/^[A-Za-z]/.test(String(it.sym||'').trim())&&it.coef==null)W(`vars: "${it.sym} = ${it.name}": 기호는 변수인데 이름이 계수예요 (계수는 coef로 따로)`);
+  // 퀴즈 숫자: q·choices의 숫자는 교재 단어에 있어야 한다 (why 안에서 계산해 나온 보기 값은 봐준다)
+  // 문제(q)의 주어진 값만 본다: 보기는 오답(흔한 실수의 계산값)이나 why에서 계산해 나온 값이라 새 숫자일 수 있다
+  if(s.type==='quiz'){const bad=[...new Set(nlist(String(s.q||'')))].filter(v=>v!==0&&v!==1&&!PN().has(v));
+   if(bad.length)W(`quiz: 원문에 없는 숫자 ${bad.slice(0,4).join(', ')}를 썼어요 ("${String(s.q||'').slice(0,24)}…")`)}
+  // 말한 개수 ("4지대", "네 단계")와 보이는 단계 수가 다르면
+  if(/^(steps|table|tree)$/.test(s.type)){const A=s.steps||s.nodes;if(Array.isArray(A)&&A.length){const n=cntOf(String(s.say||'')),o=A.filter(x=>x&&ORD.test(String(x.label||x.say||''))).length,k=o>=2?o:A.length;if(n&&n!==k&&n!==A.length)W(`${s.type}: say는 ${n}개라는데 화면 단계는 ${k}개예요 ("${String(s.say).slice(0,24)}")`)}}
   if(s.type==='quiz')return;// 퀴즈는 quizGate에서 이미 걸렀다
   if(!src)return;
   if(/율/.test(src)&&/rewrite|explain/.test(s.type)&&!/율|%/.test(mine))W(`${s.type}: 원문의 '~율'이 쉬운 말에서 빠졌어요`);
-  for(const x of ['최악','항상','반드시','정확히','모두'])if(mine.includes(x)&&!src.includes(x))W(`${s.type}: 원문에 없는 "${x}"를 썼어요`);
+  // 같은 쪽 어딘가(표 아래 주석 등)에 있는 말이면 원문에 있는 것으로 본다
+  const pgT=s.p!=null&&P[s.p]?(P[s.p].words||[]).map(w=>w&&w[4]).join(''):'';
+  for(const x of ['최악','항상','반드시','정확히','모두'])if(mine.includes(x)&&!src.includes(x)&&!pgT.includes(x))W(`${s.type}: 원문에 없는 "${x}"를 썼어요`);
   if(s.type==='explain'&&s.expr){const seen=(src.replace(/(\d),(\d)/g,'$1$2').match(/\d+(?:\.\d+)?/g)||[]).map(Number).concat(Object.values(m.V||{}));
    const miss=[...new Set((String(s.expr).match(/\d+(?:\.\d+)?/g)||[]).map(Number))].filter(n=>n!==0&&n!==1&&n!==100&&!seen.some(v=>Math.abs(v-n)<1e-9));
    if(miss.length)W(`explain: 식의 숫자 ${miss.join(', ')}: 들어 올린 줄·앞의 vars에 안 보여요`)}});
  if(T<55||T>95)W(`영상 길이 ${T.toFixed(1)}초 (55~95초 권장)`)}
 
 // ── 세로 화면 아래 묶음 (3라운드): 이 장면이 아래(쪽 창 밑)에 놓은 글·조각의 실제 위아래 끝 (자막은 뺀다) ──
+// 화면 꼴 (검사기의 '같은 꼴 3번 연속'): 줄을 들어 올려 아래에 카드를 쌓는 장면은 한 꼴
+const LAYOF={rewrite:'lift',explain:'lift',derive:'lift',intro:'intro',table:'table',steps:'steps',tree:'tree',vars:'vars',quiz:'quiz',tradeoff:'chart'};
 const GROW=/^(intro|explain|rewrite|table|steps|vars|derive)$/;
 function grpOf(i0){const lo=PT+WH,L=[];let y0=1e9,y1=-1e9;
  for(const o of EL.slice(i0)){if(o.mode!=='txt'&&o.mode!=='fly'||o.e.classList.contains('cap'))continue;const q=o.K[o.mode==='fly'?2:1];if(!q||q[2]<=lo)continue;
@@ -593,39 +777,155 @@ function grpOf(i0){const lo=PT+WH,L=[];let y0=1e9,y1=-1e9;
  return L.length?{y0,y1,L}:null}
 function centre(i0){const r=grpOf(i0);if(!r)return;const dy=Math.round((LT()+1720)/2-(r.y0+r.y1)/2),lo=PT+WH;if(dy<=2||r.y0+dy<LT()-1)return;
  for(const o of r.L)for(const q of o.K)if(q[2]>lo)q[2]+=dy}
+// 선분이 상자(x0,y0,x1,y1)를 지나나 (양 끝 안이거나 네 변과 만남)
+function segBox(ax,ay,bx,by,w){const inb=(x,y)=>x>=w[0]&&x<=w[2]&&y>=w[1]&&y<=w[3];if(inb(ax,ay)||inb(bx,by))return true;
+ const X=(p1,p2,p3,p4)=>{const d=(a,b,c)=>(c[0]-a[0])*(b[1]-a[1])-(c[1]-a[1])*(b[0]-a[0]);const d1=d(p3,p4,p1),d2=d(p3,p4,p2),d3=d(p1,p2,p3),d4=d(p1,p2,p4);return d1*d2<0&&d3*d4<0};
+ const A=[ax,ay],B=[bx,by],c=[[w[0],w[1]],[w[2],w[1]],[w[2],w[3]],[w[0],w[3]]];return c.some((q,i)=>X(A,B,q,c[(i+1)%4]))}
 const LOG=[];
-function run(pages,script,list){P=pages;DIM.style.opacity=0;
- EL=[];CAM=[[0,0,0,1]];WK=[[0,WH0]];WH=WH0;PG={};cur=null;V={};GATES=[];META=[];DK=[[0,0,0,1,0]];CV=[];CVB=new Set();TXB=[];FAILS=[];LOG.length=0;LAY.innerHTML='';PIN.innerHTML='';
+// 대본이 선언한 번호(나누기 전 ids·lines·parts·steps·nodes…): 퀴즈 게이트가 같이 본다 (조각을 나눠 들어 올려도 장면이 맡은 자리는 짚은 것으로)
+function declOf(s){const o=[],add=(p,l)=>{if(p!=null&&P[p]&&l!=null)o.push([p,l])};if(s.from)add(s.from.p,s.from.ids);if(s.p==null)return o;
+ for(const k of ['ids','focus','root','head'])add(s.p,s[k]);for(const k of ['lines','parts','steps','nodes'])for(const x of s[k]||[])add(s.p,x&&x.ids);
+ for(const it of s.items||[]){add(s.p,it&&it.symIds);add(s.p,it&&it.valIds)}return o}
+// ── 끝 정리 카드 (엔진이 자동으로 붙임, 2.6초): 대본에 이미 있는 글만 쓴다 (훅 질문 + 가장 중요한 sum/then 한 줄). 새 AI 글·새 숫자 없음 ──
+// 가장 중요한 줄: 훅의 답 자리를 짚은 장면의 것 → 없으면 ★를 가장 많이 짚은 장면(같으면 뒤 장면)의 것
+function recapOf(){const it=META.find(m=>m.s.type==='intro'),hook=it?String(it.s.hook||'').trim():'';
+ const L=META.filter(m=>!/^(quiz|intro)$/.test(m.s.type)).map((m,i)=>({m,i,n:0,l:String(m.s.sum||m.s.then||'').trim()})).filter(x=>x.l);if(!L.length)return null;
+ let b=ANS?L.find(x=>ansFr(x.m,0)>=.5):null;
+ // intro.answer가 없으면: 훅과 숫자·명사를 가장 많이 나누는 줄 (숫자 하나 = 3, 명사 하나 = 1). 장면의 say·then·vars 값까지 본다
+ if(!b&&hook){const hn=nset(hook),hw=new Set(nouns(hook));
+  for(const x of L){const s=x.m.s,t=[x.l,s.say,s.then,s.sum].map(z=>String(z||'')).join(' '),N=new Set([...nlist(t),...Object.values(x.m.V||{}).filter(v=>typeof v==='number')]);
+   x.h=[...hn].filter(v=>v!==0&&v!==1&&[...N].some(u=>Math.abs(u-v)<1e-9)).length*3+nouns(t).filter((w,k,a)=>a.indexOf(w)===k&&hw.has(w)).length}
+  const c=[...L].sort((u,v)=>v.h-u.h||v.i-u.i)[0];if(c&&c.h>=2)b=c}
+ const ST=starsOf(),D=doneSet(ST,covOf(META));
+ if(!b){for(const x of L){const S=new Set(x.m.cv.concat(x.m.fly).map(([p,k])=>p+':'+k));x.n=ST.filter(y=>y.c.ids.some(k=>S.has(y.p+':'+k))).length}b=[...L].sort((u,v)=>v.n-u.n||v.i-u.i)[0]}
+ // 다룬 ★ 이름 2~3개 (짧은 것, 용어·식 먼저): 카드 아래 칩
+ const ks={term:0,equation:1,table:2,figure:3,example:4},chips=ST.filter(y=>D.has(y.p+':'+y.c.id)).map(y=>String(y.c.label||'').trim()).filter((l,k,a)=>l.length>=2&&l.length<=14&&a.indexOf(l)===k);
+ chips.sort((u,v)=>(ks[(ST.find(y=>y.c.label.trim()===u)||{c:{}}).c.kind]??5)-(ks[(ST.find(y=>y.c.label.trim()===v)||{c:{}}).c.kind]??5));
+ return {hook,line:b.l,chips:chips.slice(0,3)}}
+function recap({hook,line,chips},t){camHold(t);camHome(t+.6);const D=chips&&chips.length?3.2:2.6,E=t+D+.6,W=960,hH=hook?hook.split('\n').reduce((m,x)=>m+estH(x,44,W,0,1.45),0):0,lH=estH(line,44,W,0,1.4),cH=chips&&chips.length?120:0,H=90+(hook?hH+28:0)+lH+cH;
+ // 영상 끝(T)까지 카드를 둔다
+ let y=Math.max(LT()+10,(LT()+1720)/2-H/2);text('lbl','정리',540,y+30,t+.1,E);y+=90;
+ if(hook){text('hook',rich(hook),540,y+hH/2,t+.15,E,W,.25).e.style.fontSize='44px';y+=hH+28}
+ text('sum',rich(line),540,y+lH/2,t+.45,E,W);y+=lH;
+ if(cH){const o=text('schips wrap',chips.map(c=>`<span>${rich(c)}</span>`).join(''),540,y+70,t+1.1,E);o.e.style.fontSize='38px'}
+ return D}
+// 원문 쪽에 아래 첨자로 찍힌 기호 (글자 하나 + 바로 붙은 작고 낮은 숫자: L 0 → "L0", k 1 → "k1")
+function subsOf(){const o=new Set();for(const p in P){const W=P[p].words||[];for(let k=0;k+1<W.length;k++){const w=W[k],n=W[k+1];if(!w||!n)continue;const m=String(w[4]).match(/(?:^|[^A-Za-z])([A-Za-z])$/),h=w[3]-w[1];
+ if(m&&/^(\d{1,2}|[a-z])$/.test(n[4])&&n[0]>=w[2]-.3*h&&n[0]-w[2]<.4*h&&n[3]-n[1]<.85*h&&(n[1]+n[3])/2>(w[1]+w[3])/2+.08*h)o.add(m[1]+n[4])}}return o}
+function run(pages,script,list){P=pages;DIM.style.opacity=0;SUBS=subsOf();
+ EL=[];CAM=[[0,0,0,1]];WK=[[0,WH0]];WH=WH0;PG={};cur=null;V={};GATES=[];META=[];DK=[[0,0,0,1,0]];CV=[];CVB=new Set();TXB=[];FAILS=[];FLY=[];RC=null;LOG.length=0;LAY.innerHTML='';PIN.innerHTML='';
  for(const p in P){const d=mk('div','pg',PIN);d.style.height=ph(p)+'px';const im=mk('img','',d);im.src=P[p].img;im.alt='원문 p.'+p;im.style.height=ph(p)+'px';PG[p]={e:d,K:[[0,0,0,1,0]]}}
+ // 훅의 답 자리 (intro.answer, 선택)
+ ANS=null;{const it=list.find(s=>s&&s.type==='intro'),a=it&&it.answer;if(a&&a.p!=null&&P[a.p]){const ks=quiet(()=>ixs(a.p,a.ids));if(ks&&ks.length)ANS={p:String(a.p),ks};else LOG.push('intro answer 번호를 못 읽어서 안 썼어요')}else if(a)LOG.push('intro answer 쪽이 없어서 안 썼어요')}
  const head=mk('div','ttl');head.textContent=String(script&&script.title||'').slice(0,30);el(head,[[0,540,96,1,0],[.4,540,96,1,1]],'txt');
  let t=.2;const first=list.find(s=>s&&P[s.p]);page(first?first.p:+Object.keys(P)[0],0);
  list.forEach((s,si)=>{const f=s&&SC.hasOwnProperty(s.type)&&SC[s.type];if(!f){LOG.push(`"${s&&s.type}" 장면은 모르는 종류라 뺐어요`);FAILS.push({i:si,type:String(s&&s.type),reason:'모르는 종류'});return}
-  const snap=[EL.length,CAM.length,cur,JSON.stringify(V),LAY.childElementCount,{...Object.fromEntries(Object.entries(PG).map(([k,v])=>[k,v.K.length]))},LOG.length,GATES.length,DK.length],V0={...V},cv0=CV.length;
-  const undo=()=>{TRACK=0;CV.length=cv0;EL.length=snap[0];CAM.length=snap[1];cur=snap[2];V=JSON.parse(snap[3]);for(const k in PG)PG[k].K.length=snap[5][k];LOG.length=snap[6];GATES.length=snap[7];DK.length=snap[8];
+  const snap=[EL.length,CAM.length,cur,JSON.stringify(V),LAY.childElementCount,{...Object.fromEntries(Object.entries(PG).map(([k,v])=>[k,v.K.length]))},LOG.length,GATES.length,DK.length],V0={...V},cv0=CV.length,f0=FLY.length;
+  const undo=()=>{TRACK=0;CV.length=cv0;FLY.length=f0;EL.length=snap[0];CAM.length=snap[1];cur=snap[2];V=JSON.parse(snap[3]);for(const k in PG)PG[k].K.length=snap[5][k];LOG.length=snap[6];GATES.length=snap[7];DK.length=snap[8];
    while(LAY.childElementCount>snap[4])LAY.lastChild.remove()};
-  const go=()=>{TRACK=1;const d=f(s,t);TRACK=0;return d};
+  const go=()=>{TRACK=1;FOLD=null;LAYK='';const d=f(s,t);TRACK=0;return d};
   WH=WH0;try{let d=go();
    // 세로 화면: 아래 설명이 적으면 쪽 창을 키워(최대 900) 장면을 다시 짜고, 아래 묶음을 실제 높이로 재서 LT()~1720 세로 가운데에 둔다
-   if(!LAND&&GROW.test(s.type)){const r=grpOf(snap[0]),g=r?Math.min(WMAX-WH0,Math.floor(1720-LT()-(r.y1-r.y0)-70)):0;
+   // 표 카드 모드(FOLD)는 창을 스스로 접으므로 키우지 않고 가운데만 맞춘다
+   if(!LAND&&FOLD)centre(snap[0]);
+   else if(!LAND&&GROW.test(s.type)){const r=grpOf(snap[0]),g=r?Math.min(WMAX-WH0,Math.floor(1720-LT()-(r.y1-r.y0)-70)):0;
     if(g>=40){undo();WH=WH0+g;try{d=go()}catch(e){undo();WH=WH0;d=go()}}
     centre(snap[0])}
-   WK.push([t,kf(WK,t)[0]],[t+.5,WH]);
-   META.push({s,t0:t,d,V:V0});t+=d;
-   if(s.type!=='quiz'){for(let j=cv0;j<CV.length;j++)CVB.add(CV[j][0]+':'+CV[j][1]);TXB.push(ownTxt(s))}}catch(e){undo();WH=WH0;LOG.push(`${s.type} 장면을 뺐어요: ${e.message}`);FAILS.push({i:si,type:s.type,reason:e.message})}});
+   if(FOLD)WK.push([t,kf(WK,t)[0]],[t+.5,WH0],[FOLD.t,WH0],[FOLD.t+.5,FOLD.h]);else WK.push([t,kf(WK,t)[0]],[t+.5,WH]);
+   // 장면별 커버 증거: cv = 짚은 단어 전부, fly = 들어 올린 조각에 든 단어
+   // 잔상 검사: 이 장면의 첫 조각이 앞 장면 조각이 다 사라지기 전에 뜨면 적어 둔다
+   // 같은 장면 안 조각끼리: 보이는 시간이 겹치고 자리(내려앉은 사각형)도 겹치면 적어 둔다 (들어 올린 줄이 서로 덮인다)
+   {const F=EL.slice(snap[0]).filter(o=>o.mode==='fly'&&o.K.length>=4),R=o=>{const q=o.K[2],w=o.w*q[3],h=o.h*q[3];return [q[0]-o.K[2][0],q[1]-w/2,q[2]-h/2,q[1]+w/2,q[2]+h/2,o.K[1][0],o.K[o.K.length-1][0]]};let nO=0;
+    for(let a=0;a<F.length;a++)for(let b=a+1;b<F.length;b++){const A=R(F[a]),B=R(F[b]);if(A[5]<B[6]-.05&&B[5]<A[6]-.05&&A[1]<B[3]-2&&B[1]<A[3]-2&&A[2]<B[4]-2&&B[2]<A[4]-2)nO++}
+    if(nO)LOG.push(`검사: ${s.type} 장면 안 조각 ${nO}쌍이 같은 때 같은 자리에 겹쳐요`)}
+   {const fe=EL.slice(0,snap[0]).filter(o=>o.mode==='fly').reduce((m,o)=>Math.max(m,o.K[o.K.length-1][0]),0),fs=EL.slice(snap[0]).filter(o=>o.mode==='fly').reduce((m,o)=>Math.min(m,o.K[0][0]),1e9);if(fs<fe-.05)LOG.push(`검사: ${s.type} 장면 조각이 앞 장면 조각이 사라지기 전(${fs.toFixed(1)}s < ${fe.toFixed(1)}s)에 떠요`)}
+   META.push({s,t0:t,d,V:V0,cv:CV.slice(cv0),fly:FLY.slice(f0),lay:LAYK||LAYOF[s.type]||s.type});t+=d;
+   if(s.type!=='quiz'){for(let j=cv0;j<CV.length;j++)CVB.add(CV[j][0]+':'+CV[j][1]);for(const [p,l] of declOf(s))for(const k of quiet(()=>ixs(p,l))||[])CVB.add(p+':'+k);TXB.push(ownTxt(s))}}catch(e){undo();WH=WH0;LOG.push(`${s.type} 장면을 뺐어요: ${e.message}`);FAILS.push({i:si,type:s.type,reason:e.message})}});
  WH=WH0;
+ {const r=recapOf();if(r&&t>TGT)r.chips=[];// 이미 길면 칩 없이 짧은 카드(2.6초)
+ if(r){const n0=EL.length,c0=CAM.length;try{RC={t0:t,d:recap(r,t)};t+=RC.d}catch(e){EL.length=n0;CAM.length=c0;RC=null;LOG.push('정리 카드를 뺐어요: '+e.message)}}}
  for(const p in PG)el(PG[p].e,PG[p].K,'op');
  el(DIM,DK,'raw');return t+.6}
-// 95초를 넘으면 낮은 순위 장면(두 번째 퀴즈 → 가장 짧은 rewrite)부터 뺀다. 그 쪽의 유일한 본문 장면은 남긴다
-function build(pages,script){pages=Object.fromEntries(Object.entries(pages||{}).map(([p,d])=>[p,{...d,words:normWords(d.words||[])}]));const sc0=((script&&script.scenes)||[]).slice(0,14).map(normSc);let list=sc0,Tt=run(pages,script,list);const cut=[];
- for(let n=0;n<6&&Tt>95;n++){const qz=META.filter(m=>m.s.type==='quiz'),body=p=>META.filter(m=>m.s.type!=='quiz'&&m.s.p==p).length;
-  const rw=META.filter(m=>m.s.type==='rewrite'&&body(m.s.p)>1).sort((a,b)=>a.d-b.d),x=qz.length>1?qz[1]:rw[0];if(!x)break;
-  cut.push(`${Tt.toFixed(1)}초라 ${x.s.type} 장면(${x.d.toFixed(1)}초)을 뺐어요`);list=list.filter(s=>s!==x.s);Tt=run(pages,script,list)}
+// ── 길이 (4라운드): 목표 92초 (끝 정리 카드 2.6초는 따로). 넘치면
+// ① 압축: table·steps 단계를 3개로 (첫 단계·대비 단계·끝 단계, 훅의 답이 든 단계 우선), sum과 같은 say는 뺀다. 줄일 만큼만 장면을 고른다
+// ② 그래도 넘치면 값이 낮은 장면부터 뺀다. 값 = (고유★×10 + 훅답변×5 + 유일퀴즈×3) / 길이
+//    고유★ = 그 장면을 빼면 doneOf가 거짓이 되는 ★ 수 (퀴즈 힌트는 커버로 안 친다). 고유★ 장면·마지막 퀴즈 1개·intro·그 쪽의 유일한 본문 장면은 빼지 않는다
+//    빼면 전부 다시 짠다 (퀴즈 게이트도 다시 본다)
+const TGT=92;
+// ★ 개념: read.ts가 star를 붙인다. 쪽 자료에 star 표시가 하나도 없으면(예전 자료) 같은 규칙으로 여기서 고른다
+// (번호 붙은 식, 그림·표·예제·학습목표, 제목에 나오는 용어)
+function starsOf(){const o=[],has=Object.values(P).some(d=>(d.concepts||[]).some(c=>c&&'star' in c));
+ for(const p in P){const C=(P[p].concepts||[]).filter(c=>c&&c.ids&&c.ids.length),H=C.filter(c=>c.kind==='heading').map(c=>nrm(c.label)).join('|');
+  for(const c of C){const st=has?!!c.star:c.kind==='equation'?/\d/.test(c.label):/^(figure|table|example|goal)$/.test(c.kind)?true:c.kind==='term'&&nrm(c.label).length>=2&&H.includes(nrm(c.label));if(st)o.push({p,c})}}return o}
+// 커버: 끝 화면 체크리스트(types covOf·doneOf)와 같은 꼴 {all, fly}로 만든다 (식은 들어 올려야 다룬 것). 퀴즈 힌트는 치지 않는다
+const covOf=ms=>{const o={},g=p=>o[p]=o[p]||{all:new Set(),fly:new Set()};for(const m of ms)if(m.s.type!=='quiz'){for(const [p,k] of m.cv)g(p).all.add(k);for(const [p,k] of m.fly){g(p).all.add(k);g(p).fly.add(k)}}return o};
+const NOC={all:new Set(),fly:new Set()};
+const doneSet=(ST,cv)=>new Set(ST.filter(x=>doneOf(x.c,cv[x.p]||NOC)).map(x=>x.p+':'+x.c.id));
+const same=(a,b)=>{const x=nrm(a),y=nrm(b);if(!x||!y)return false;if(x===y)return true;const A=bigr(a),B=bigr(b);let n=0;A.forEach(z=>{if(B.has(z))n++});return n/Math.max(1,Math.min(A.size,B.size))>=.7};
+// 순서가 있는 단계(①②, (a), 1.)나 예제 풀이(숫자 계산이 든 단계 2개 이상)는 줄이거나 다듬지 않는다 (번호가 빠지거나 풀이가 끊긴다)
+const ORD=/^\s*([\u2460-\u2473\u2776-\u277f]|\(?[0-9a-zA-Z가-하]\)\s|\d{1,2}[.)]\s)/,CALC=/\d[\d.,]*\s*[=≈×÷+−]|[=≈]\s*[\d−-]|\d\S*\s*(을|를)?\s*(곱|나누|나눠|더하|더해|빼|합하)/;
+// 절차 장면이 say로 단계 수를 말하면("여섯 칸을 차례로", "네 단계") 그 순서도 보호한다
+const seqOf=s=>{const A=(s&&(s.steps||s.lines||s.parts))||[];return s&&s.type==='steps'&&cntOf(String(s.say||''))>=3||A.some(x=>x&&(ORD.test(String(x.label||''))||ORD.test(String(x.say||''))))||A.filter(x=>x&&CALC.test(String(x.say||'')+' '+String(x.label||''))).length>=2};
+// 압축한 장면 사본과 줄어들 초(어림)
+function squeeze(s,ST){let o=s,sv=0;const S=s.steps||[];
+ if(/^(table|steps)$/.test(s.type)&&S.length>3&&!seqOf(s)){const S0=S.slice(0,s.type==='table'?5:6),n=S0.length,A=new Set(ANS&&String(s.p)===ANS.p?ANS.ks:[]),SI=new Set(ST.filter(x=>x.p===String(s.p)).flatMap(x=>x.c.ids)),b0=bigr(S0[0]&&S0[0].say||'');
+  const v=S0.map((st,i)=>{if(!i||i===n-1)return 1e9;const ks=quiet(()=>ixs(s.p,st&&st.ids))||[],hb=bigr(st&&st.say||'');let sh=0;hb.forEach(x=>{if(b0.has(x))sh++});
+   return ks.filter(k=>A.has(k)).length*10+Math.min(5,ks.filter(k=>SI.has(k)).length*.2)+(1-sh/Math.max(1,hb.size))});
+  const keep=S0.map((_,i)=>i).sort((a,b)=>v[b]-v[a]).slice(0,3).sort((a,b)=>a-b),lo=s.type==='table'?[2.4,3.4]:[2.6,3.6];
+  S0.forEach((st,i)=>{if(!keep.includes(i))sv+=rd(st&&st.say,lo[0],lo[1])});o={...s,steps:keep.map(i=>S0[i])}}
+ if(o.say&&o.sum&&same(o.say,o.sum)){o={...o};delete o.say}
+ return {o,sv}}
+// 다듬기 (①의 둘째 단계): 장면 안 항목(단계·줄·조각·가지·재료) 하나를 뺀 사본. 첫·끝 항목과 훅의 답이 든 항목은 남기고, ★ 번호를 가장 적게 짚은 것부터.
+// 장면마다 최소 2개는 남긴다. 고를 것이 없으면 null
+const TRIM={rewrite:['lines',4],explain:['parts',3],table:['steps',5],steps:['steps',6],tree:['nodes',5],vars:['items',5]};
+// 순서·풀이 장면(seqOf)은 번호도 계산도 없는 앞쪽 항목(예: 풀이 앞의 '그림 곡선')만 뺄 수 있다 (끝 항목·번호 항목·계산 항목은 남긴다)
+const plainIt=x=>!ORD.test(String(x&&x.label||''))&&!ORD.test(String(x&&x.say||''))&&!CALC.test(String(x&&x.say||'')+' '+String(x&&x.label||''));
+function trimOf(s,ST,ban){const z=TRIM[s.type];if(!z||s.type==="steps"&&cntOf(String(s.say||""))>=3)return null;const sq_=seqOf(s);const A=(s[z[0]]||[]).slice(0,z[1]),n=A.length;if(n<=2)return null;
+ const AK=new Set(ANS&&String(s.p)===ANS.p?ANS.ks:[]),SI=new Set(ST.filter(x=>x.p===String(s.p)).flatMap(x=>x.c.ids));let bi=-1,bv=1e9;
+ A.forEach((it,i)=>{if(sq_?i===n-1||!plainIt(it)||ban.has(it):!i||i===n-1||ban.has(it))return;const ks=quiet(()=>ixs(s.p,it&&(it.ids||it.symIds)))||[];if(ks.some(k=>AK.has(k)))return;const v=ks.filter(k=>SI.has(k)).length;if(v<bv){bv=v;bi=i}});
+ if(bi<0)return null;return {o:{...s,[z[0]]:A.filter((_,i)=>i!==bi)},it:A[bi],n}}
+const nQ=()=>META.filter(m=>m.s.type==='quiz').length;
+function build(pages,script){pages=Object.fromEntries(Object.entries(pages||{}).map(([p,d])=>[p,{...d,words:normWords(d.words||[])}]));const sc0=((script&&script.scenes)||[]).slice(0,14).map(normSc);
+ const OI=new Map(sc0.map((s,i)=>[s,i])),note=[],CUT=[];let list=sc0,Tt=run(pages,script,list);const ST=starsOf(),TC=()=>Tt-(RC?RC.d:0);
+ // ① 압축
+ if(TC()>TGT){let need=TC()-TGT;const sq=list.map(s=>squeeze(s,ST)),use=new Set(sq.map((x,i)=>i).filter(i=>!sq[i].sv&&sq[i].o!==list[i]));
+  for(const i of sq.map((x,i)=>i).filter(i=>sq[i].sv>0).sort((a,b)=>sq[b].sv-sq[a].sv)){if(need<=0)break;use.add(i);need-=sq[i].sv}
+  if(use.size){const T0=TC(),q0=nQ(),D0=doneSet(ST,covOf(META)),L0=list,bad=()=>nQ()<q0||[...D0].some(k=>!doneSet(ST,covOf(META)).has(k)),put=U=>{list=L0.map((s,i)=>{if(!U.has(i))return s;OI.set(sq[i].o,OI.get(s));return sq[i].o});Tt=run(pages,script,list)};
+   put(use);
+   // 퀴즈나 ★를 잃으면 장면 하나씩 다시 해 보고 잃게 하는 것은 빼 둔다
+   if(bad()){const ok=new Set();for(const i of use){put(new Set([...ok,i]));if(bad())note.push(`압축: ${sq[i].o.type} 장면은 줄이면 퀴즈·★를 잃어서 그대로 뒀어요`);else ok.add(i)}use.clear();ok.forEach(i=>use.add(i));put(use)}
+   note.push(`압축: ${T0.toFixed(1)}초라 단계를 3개로 줄였어요 (${[...use].filter(i=>sq[i].sv).length}장면) · sum과 같은 say ${[...use].filter(i=>!sq[i].sv).length}개 뺌 → ${TC().toFixed(1)}초`)}}
+ // ② 값 기반 컷
+ const BAN=new Set(),KEEP=new Set();for(let n=0;n<16&&TC()>TGT;n++){const nq=META.filter(m=>m.s.type==='quiz').length,body=p=>META.filter(m=>m.s.type!=='quiz'&&m.s.p!=null&&String(m.s.p)===String(p)).length;
+  const D0=doneSet(ST,covOf(META)),ex=TC()-TGT;
+  const C=META.filter(m=>m.s.type!=='intro').map(m=>{const q=m.s.type==='quiz';let u=0;if(!q){const cv=covOf(META.filter(x=>x!==m));for(const x of ST)if(D0.has(x.p+':'+x.c.id)&&!doneOf(x.c,cv[x.p]||NOC))u++}
+   const h=!q&&ansFr(m,0)>=.5?1:0,oq=q&&nq<=1?1:0;return {m,u,h,oq,v:(u*10+h*5+oq*3)/Math.max(.1,m.d),lock:u>0||oq>0||KEEP.has(m.s)||!q&&m.s.p!=null&&body(m.s.p)<2}}).filter(x=>!x.lock);
+  // 값이 같으면: 넘친 만큼을 한 번에 덮는 가장 짧은 장면 → 없으면 가장 긴 장면
+  const fit=x=>x.m.d>=ex?x.m.d:1e3-x.m.d;C.sort((a,b)=>a.v-b.v||fit(a)-fit(b));
+  // 값 0인 장면(★·훅답변 없음, 남는 퀴즈)이 없으면 장면을 빼기 전에 항목부터 하나씩 다듬는다 (★를 잃으면 되돌리고 그 항목은 다시 안 본다)
+  if(!(C.length&&C[0].v===0)){let ok=false;
+   for(let g=0;g<6&&!ok;g++){const T0=TC(),tc=list.map((s,i)=>({i,r:trimOf(s,ST,BAN)})).filter(x=>x.r).sort((a,b)=>b.r.n-a.r.n||META.findIndex(m=>m.s===list[b.i])-META.findIndex(m=>m.s===list[a.i]));if(!tc.length)break;
+    const {i,r}=tc[0],old=list,q0=nQ();OI.set(r.o,OI.get(list[i]));list=list.map((s,j)=>j===i?r.o:s);Tt=run(pages,script,list);const D1=doneSet(ST,covOf(META));
+    if([...D0].some(k=>!D1.has(k))||nQ()<q0||TC()>=T0-.3){BAN.add(r.it);list=old;Tt=run(pages,script,list);continue}
+    ok=true;note.push(`다듬기: ${T0.toFixed(1)}초라 ${r.o.type} 장면의 항목 하나를 뺐어요 (${r.n}→${r.n-1}) → ${TC().toFixed(1)}초`)}
+   if(ok)continue}
+  if(!C.length){note.push(`길이를 더 줄일 수 없어요: ${TC().toFixed(1)}초 (남은 장면은 ★를 혼자 맡거나 마지막 퀴즈·쪽의 유일한 장면)`);break}
+  const x=C[0],msg=`${TC().toFixed(1)}초라 ${x.m.s.type} 장면(${x.m.d.toFixed(1)}초)을 뺐어요`;
+  {const q0=nQ()-(x.m.s.type==='quiz'?1:0),old=list;list=list.filter(s=>s!==x.m.s);Tt=run(pages,script,list);
+   // 이 장면이 다른 퀴즈의 힌트 자리를 맡고 있었으면(퀴즈 게이트에서 퀴즈가 빠짐) 되돌리고 다시 보지 않는다
+   if(nQ()<q0||nQ()<1&&q0>=1){KEEP.add(x.m.s);list=old;Tt=run(pages,script,list);note.push(`길이 컷 보류: ${x.m.s.type} 장면은 빼면 퀴즈가 빠져서 남겼어요`);continue}}
+  const D1=doneSet(ST,covOf(META)),lost=ST.filter(y=>D0.has(y.p+':'+y.c.id)&&!D1.has(y.p+':'+y.c.id)).map(y=>`p${y.p} ${y.c.label.slice(0,20)}`);
+  const c={type:x.m.s.type,reason:msg+` (값 ${x.v.toFixed(2)}${x.h?', 훅답변':''})`,stars:lost};CUT.push(c);note.push('길이: '+c.reason+(lost.length?` · ★ ${lost.join(', ')}가 빠졌어요`:''))}
  // 실패 번호(i)는 원래 대본의 장면 번호로 돌린다 (길이 때문에 뺀 장면은 실패가 아니다)
- const fails=FAILS.map(f=>({...f,i:sc0.indexOf(list[f.i])}));
- T=Tt;LOG.push(...cut.map(c=>'길이: '+c));check(META,T);
+ const fails=FAILS.map(f=>({...f,i:OI.has(list[f.i])?OI.get(list[f.i]):-1}));
+ T=Tt;LOG.push(...note);check(META,T);
  // 보는 화면용: 장면 눈금(진행 막대), 빠진 장면 수, 쪽마다 쓴 단어 번호(칠하기·들어 올리기·퀴즈 힌트 포함; 마무리 체크리스트)
  const coverage={};for(const [p,k] of CV)(coverage[p]=coverage[p]||new Set()).add(k);for(const p in coverage)coverage[p]=[...coverage[p]].sort((a,b)=>a-b);
- return {log:LOG.slice(),T,scenes:META.map(m=>({type:m.s.type,t0:+m.t0.toFixed(2),t1:+(m.t0+m.d).toFixed(2)})),dropped:Math.max(0,((script&&script.scenes)||[]).length-META.length),fails,coverage}}
+ // 커버 증거를 종류별로: fly = 들어 올린 조각에 든 단어 (퀴즈 힌트는 눌러야 보여서 hl), hl = 칠하기만 한 단어
+ const cb={},put=(p,k,f)=>{const o=cb[p]=cb[p]||{fly:new Set(),hl:new Set()};o[f].add(k)};
+ for(const m of META){if(m.s.type!=='quiz')for(const [p,k] of m.fly)put(p,k,'fly');for(const [p,k] of m.s.type==='quiz'?m.cv.concat(m.fly):m.cv)put(p,k,'hl')}
+ const coverageBy={};for(const p in cb){const F=cb[p].fly;coverageBy[p]={fly:[...F].sort((a,b)=>a-b),hl:[...cb[p].hl].filter(k=>!F.has(k)).sort((a,b)=>a-b)}}
+ return {log:LOG.slice(),T,scenes:META.map(m=>({type:m.s.type,t0:+m.t0.toFixed(2),t1:+(m.t0+m.d).toFixed(2)})),dropped:Math.max(0,((script&&script.scenes)||[]).length-META.length),fails,coverage,coverageBy,cut:CUT}}
 
 // 답 안 한 퀴즈가 보이는 동안 쪽을 블러 (퀴즈 칸 뒤 쪽에 정답이 그대로 읽히지 않게). draw마다 퀴즈 fn이 QZ를 올린다
 let QZ=0;
