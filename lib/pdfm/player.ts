@@ -117,15 +117,18 @@ const SC={
  quiz(s,t){let hint=null;
   if(s.hint&&s.hint.p!=null&&P[s.hint.p]){const hp=s.hint.p,hw=ids(hp,s.hint.ids),hb=box(hw,8);page(hp,t);
    el(DIM,[[t,0,0,1,0],[t+.5,0,0,1,1],[t+30,0,0,1,1]],'raw');
-   text('hint','힌트!',540,250,t+.3,t+30);
-   hint=lift(hp,hb,t+.2,[540,500,fitW(hp,hb,900,330)],t+30)}
-  const q=mk('div','quiz');const h=mk('h3','',q);h.textContent=s.q||'';const row=mk('div','ch',q);
+   // 힌트는 퀴즈 칸의 "힌트 보기"를 눌러야 보인다 (12/3 사용자: 바로 보이면 답을 알려 주는 셈)
+   const ht=text('hint','힌트!',540,250,t+.3,t+30);
+   hint=lift(hp,hb,t+.2,[540,500,fitW(hp,hb,900,330)],t+30);[ht.e,hint.e].forEach(e=>e.classList.add('hintgate'))}
+  const q=mk('div','quiz');
+  const hbtn=hint?mk('button','hbtn',q):null;if(hbtn){hbtn.type='button';hbtn.textContent='힌트 보기';hbtn.onclick=e=>{e.stopPropagation();LAY.querySelectorAll('.hintgate').forEach(x=>x.classList.add('on'));hbtn.style.display='none'}}
+  const h=mk('h3','',q);h.textContent=s.q||'';const row=mk('div','ch',q);
   const bs=(s.choices||[]).slice(0,4).map((c,i)=>{const bt=mk('button','',row);bt.type='button';bt.innerHTML=`<span class="n">${i+1}</span><span class="tx"></span><em></em>`;bt.querySelector('.tx').textContent=c;return bt});
   const wt=mk('p','wait',q);wt.textContent='보기를 누르면 이어서 재생돼요';const why=mk('div','why',q);why.textContent=s.why||'';const ans=+s.answer;if(!(ans>=0&&ans<bs.length))throw new Error('정답 번호');
   const t1=t+(hint?1.2:0);
   const G={t:t1+.6,picked:-1,ans,q:s.q||''};GATES.push(G);
   bs.forEach((bt,i)=>bt.onclick=e=>{e.stopPropagation();if(G.picked>=0)return;G.picked=i;onAnswer&&onAnswer(i===ans,G)});
-  EL.push({mode:'fn',reset(){G.picked=-1},draw(tt){if(tt<t1)G.picked=-1;const o=clamp((tt-t1)/.4);q.style.opacity=o;q.style.transform=`translateY(${(1-o)*30}px)`;q.style.pointerEvents=o>.5?'auto':'none';
+  EL.push({mode:'fn',reset(){G.picked=-1;if(hbtn){hbtn.style.display='';LAY.querySelectorAll('.hintgate').forEach(x=>x.classList.remove('on'))}},draw(tt){if(tt<t1)G.picked=-1;const o=clamp((tt-t1)/.4);q.style.opacity=o;q.style.transform=`translateY(${(1-o)*30}px)`;q.style.pointerEvents=o>.5?'auto':'none';
    const rv=G.picked>=0;bs.forEach((bt,i)=>{bt.className=rv?(i===ans?'ok':i===G.picked?'no':'rest'):'';const em=bt.querySelector('em');em.textContent=rv?(i===ans?(i===G.picked?'정답':'정답'):i===G.picked?'내 답':''):''});
    q.classList.toggle('done',rv);why.style.opacity=rv?1:0}});
   q.style.top='940px';return (hint?1.2:0)+9}
