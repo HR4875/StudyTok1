@@ -19,7 +19,14 @@ export interface Concept {
   kind: ConceptKind;
   label: string;
   ids: number[];
+  /** ★ 필수 (read.ts starOf: 번호 붙은 식·그림·표·예제·학습목표, 제목에 나오는 용어). 예전 영상에는 없음 */
+  star?: boolean;
 }
+/** 개념을 다뤘나: 용어는 단어 번호 전부, 나머지는 절반 이상이 영상에서 쓴 번호에 닿으면 (끝 화면 체크리스트·재요청 판단이 같이 쓴다) */
+export const doneOf = (c: Concept, cov: Set<number>): boolean => {
+  const n = c.ids.filter((i) => cov.has(i)).length;
+  return c.ids.length > 0 && (c.kind === "term" ? n === c.ids.length : n * 2 >= c.ids.length);
+};
 export type Pages = Record<string, PageData>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Scene = { type: string; [k: string]: any };

@@ -1,7 +1,7 @@
 "use client";
 // 디버그 창 (주소에 ?debug=1, 이 기기에 기억 · ?debug=0으로 끔). 사용자 화면에서 뺀 비용·시간은 여기에만 보인다.
 import { useEffect, useState } from "react";
-import { krw } from "@/lib/pdfm/make";
+import { krw, RAW_MARK } from "@/lib/pdfm/make";
 import { SYSTEM_PROMPT } from "@/lib/pdfm/prompt";
 import { debugOn, getDebug, usePdfm } from "@/lib/pdfm/store";
 import { resetDevice } from "@/lib/resetDevice";
@@ -32,13 +32,19 @@ export default function DebugPanel() {
 첫 화면 ${s1(st.firstScreenS)}초 · 대본 ${s1(st.scriptS)}초 · 조립 ${st.buildMs.toFixed(0)}ms
 비용 $${st.usd.toFixed(4)} (약 ${krw(st.usd).toLocaleString()}원) · 입력 ${st.inTok} 토큰 (캐시 읽기 ${st.cacheRead}) · 출력 ${st.outTok} 토큰
 모델 ${st.model} · 영상 ${st.videoS.toFixed(0)}초
-${st.log.filter((x) => x.startsWith("재요청")).map((x) => x + "\n").join("")}${st.log.filter((x) => !x.startsWith("재요청")).length ? "코드 검사에서 뺀 장면: " + st.log.filter((x) => !x.startsWith("재요청")).join(" / ") : "모든 장면 통과"}
+${st.log.filter((x) => /^(재요청|★)/.test(x)).map((x) => x + "\n").join("")}${st.log.filter((x) => !/^(재요청|★)/.test(x)).length ? "코드 검사에서 뺀 장면: " + st.log.filter((x) => !/^(재요청|★)/.test(x)).join(" / ") : "모든 장면 통과"}
 ${st.pickNote}`}
             </pre>
           ) : (
             <pre>아직 이 기기에서 만든 원본 PDF 숏폼이 없어요.</pre>
           )}
-          {d.note ? <pre className="warn">{d.note}</pre> : null}
+          {d.note ? <pre className="warn">{d.note.split(RAW_MARK)[0]}</pre> : null}
+          {d.note?.includes(RAW_MARK) ? (
+            <details>
+              <summary>깨진 대본 원문 (AI 답 그대로)</summary>
+              <pre>{d.note.split(RAW_MARK)[1]}</pre>
+            </details>
+          ) : null}
           {d.seriesCost ? <pre>{`여러 편 시리즈 예상 비용: ${d.seriesCost}`}</pre> : null}
           <a className="stdbg-a" href="#m-ex">
             예시 영상 (AI 없이)

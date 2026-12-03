@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPlayer } from "@/lib/pdfm/player";
 import { SAMPLE } from "@/lib/pdfm/prompt";
 import { getVideo, loadExamplePages, markResult, setDebug } from "@/lib/pdfm/store";
-import type { Concept, Pages, PdfmScript } from "@/lib/pdfm/types";
+import { doneOf, type Concept, type Pages, type PdfmScript } from "@/lib/pdfm/types";
 import "./pdfm.css";
 
 interface Loaded {
@@ -516,7 +516,7 @@ interface Item {
 const MAXZ = 4;
 const KIND: Record<string, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "학습목표", heading: "제목", box: "상자" };
 
-/** 개념 지도 → 체크리스트 항목. 제목은 구조라 빼고, 빌드가 쓴 단어 번호와 겹치면 "다룬 것" */
+/** 개념 지도 → 체크리스트 항목. 제목은 구조라 빼고, 빌드가 쓴 단어 번호에 용어는 전부·나머지는 절반 이상 닿으면 "다룬 것" (doneOf) */
 function itemsOf(pages: Pages, coverage: Record<string, number[]>, extra: Record<string, Concept[]>): Item[] {
   const out: Item[] = [];
   for (const p of Object.keys(pages)) {
@@ -532,7 +532,7 @@ function itemsOf(pages: Pages, coverage: Record<string, number[]>, extra: Record
         x1 = Math.max(...ws.map((w) => w[2])),
         y1 = Math.max(...ws.map((w) => w[3]));
       const pad = Math.max(1.5, (y1 - y0) * 0.04);
-      out.push({ key: p + ":" + c.id, p, c, b: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad }, done: c.ids.some((i) => cov.has(i)) });
+      out.push({ key: p + ":" + c.id, p, c, b: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad }, done: doneOf(c, cov) });
     }
   }
   return out;
@@ -833,13 +833,17 @@ function Original({ pages, coverage, onDone }: { pages: Pages; coverage: Record<
     };
   }, [apply, zoomAt]);
 
-  const todo = items.filter((x) => !x.done);
+  // 직접 확인할 것: ★ 필수 개념을 먼저 (같은 묶음 안에서는 쪽·읽는 차례 그대로)
+  const todo = items.filter((x) => !x.done).sort((a, b) => Number(!!b.c.star) - Number(!!a.c.star));
   const done = items.filter((x) => x.done);
   const row = (it: Item) => (
     <li key={it.key}>
       <button type="button" onClick={() => goItem(it)}>
         <span className={"ochk" + (it.done ? " on" : "")}>{it.done ? "✓" : "!"}</span>
-        <span className="olb">{it.c.label}</span>
+        <span className="olb">
+          {it.c.star ? "★ " : ""}
+          {it.c.label}
+        </span>
         <span className="okd">
           {KIND[it.c.kind] || ""} · p.{it.p}
         </span>

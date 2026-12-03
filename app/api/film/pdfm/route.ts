@@ -14,8 +14,11 @@ export async function POST(req: Request) {
   const blocked = preflight(req, 1);
   if (blocked) return blocked;
   let input = "";
+  let maxTokens = 2500;
   try {
-    const body = await readJson<{ input?: unknown }>(req, 200_000);
+    const body = await readJson<{ input?: unknown; maxTokens?: unknown }>(req, 200_000);
+    // 재요청은 남은 예산만큼만 출력 상한을 낮춰 보낸다 (make.ts retryBudget). 2500보다 올릴 수는 없다
+    if (typeof body.maxTokens === "number" && isFinite(body.maxTokens)) maxTokens = Math.max(800, Math.min(2500, Math.floor(body.maxTokens)));
     input = typeof body.input === "string" ? body.input.slice(0, 60_000) : "";
     if (!input.includes("## p")) throw new AiError("자료가 비어 있어요", "BAD_REQUEST", 400);
   } catch (e) {
@@ -35,12 +38,13 @@ export async function POST(req: Request) {
       system: SYSTEM_PROMPT,
       user: "# 자료\n" + input + "\n\nJSON만 출력. 코드 펜스 없이.",
       think: false,
-      maxTokens: 6000,
+      maxTokens, // 기본 2500. 실제 대본은 900~1,300토큰: 꼬리(잘림·장황) 비용만 막는다
       deadlineMs: 55_000,
       tag: "pdfm",
       signal: req.signal,
     });
-    return Response.json({ text: r.text, usage: r.usage, model: r.model, ms: Date.now() - t0, truncated: r.truncated }, { headers: { "cache-control": "no-store" } });
+    // stop_reason: 거절은 callText가 오류로 던지므로 여기서는 잘림(max_tokens)과 정상 끝만 남는다. 원문(text)은 늘 돌려줘 JSON이 깨져도 디버그 창에서 본다
+    return Response.json({ text: r.text, usage: r.usage, model: r.model, ms: Date.now() - t0, truncated: r.truncated, stop_reason: r.truncated ? "max_tokens" : "end_turn" }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const err = e instanceof AiError ? e : new AiError("대본을 만들지 못했어요", "AI_ERROR", 502);
     return jsonError(err.status, err.message, err.code);

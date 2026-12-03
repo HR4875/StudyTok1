@@ -83,6 +83,8 @@
 .pdfm .schips span b { font-size: .8em; color: var(--blue); }
 .pdfm .schips span.on { background: var(--blue); color: #fff; } .pdfm .schips span.on b { color: #fff; }
 .pdfm .schips i { font-style: normal; color: #B0B8C1; }
+/* 칩이 980px을 넘으면 두 줄로 (player.ts steps가 폭을 재서 붙인다) */
+.pdfm .schips.wrap { flex-wrap: wrap; justify-content: center; width: 980px; row-gap: .35em; }
 .pdfm .stcard { width: 980px; background: #F2F4F6; border-radius: 28px; padding: 34px 38px; }
 .pdfm .stcard .sh { display: flex; align-items: center; gap: 20px; margin-bottom: 18px; }
 .pdfm .stcard .pn { flex: none; width: 64px; height: 64px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 800 34px/1 var(--F); }
@@ -112,6 +114,14 @@
 .pdfm .quiz .why { margin-top: 28px; font: 500 40px/1.5 var(--F); color: #333D4B; transition: opacity .3s; }
 .pdfm .quiz .wait { margin: 18px 0 0; font: 600 42px/1.4 var(--F); color: var(--blue); }
 .pdfm .quiz.done .wait { display: none; }
+/* 긴 퀴즈(문제 3줄 이상·보기 4개·해설): 1880 안에 들게 줄인 꼴 (player.ts가 재서 붙인다) */
+.pdfm .lay > .quiz.cmp { padding: 30px 32px 28px; }
+.pdfm .quiz.cmp h3 { margin-bottom: 18px; font-size: 40px; }
+.pdfm .quiz.cmp .ch { gap: 12px; }
+.pdfm .quiz.cmp button:not(.hbtn) { min-height: 96px; font-size: 38px; }
+.pdfm .quiz.cmp button.hbtn { margin-bottom: 16px; padding: 14px 26px; font-size: 30px; }
+.pdfm .quiz.cmp .why { margin-top: 18px; font-size: 36px; }
+.pdfm .quiz.cmp .wait { margin-top: 12px; font-size: 36px; }
 @keyframes pdfm-shake { 0%,100% { transform: translateX(0) } 20% { transform: translateX(-12px) } 40% { transform: translateX(12px) } 60% { transform: translateX(-8px) } 80% { transform: translateX(8px) } }
 .pdfm .flash { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); font: 800 64px/1 var(--F); color: #fff; background: rgba(25,31,40,.72); padding: 28px 40px; border-radius: 32px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 9; white-space: nowrap; }
 .pdfm .ptoast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(25,31,40,.86); color: #fff; font: 600 14px/1.3 var(--F); padding: 10px 16px; border-radius: 999px; white-space: nowrap; pointer-events: none; transition: opacity .3s; }

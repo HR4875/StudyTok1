@@ -220,6 +220,15 @@ export function pickBest(info: OpenDoc["info"], n: number): number[] {
   return best;
 }
 
+/** AI 입력 상한 (UTF-8 바이트, 3쪽일 때만 본다). 쪽을 빼면 그 쪽 개념이 체크리스트에서도 사라지니, 한 번 호출이 $0.05에 가까워지는 크기에서만 줄인다 */
+export const MAX_INPUT_BYTES = 32_000;
+export const bytesOf = (t: string) => new TextEncoder().encode(t).length;
+/** 쪽 그림·개념 지도 전에 어림한 입력 크기 (개념 지도 줄 몫 6%를 더한다) */
+function estBytes(info: OpenDoc["info"], picked: number[]): number {
+  const t = picked.map((p) => `## p${p}\n` + pageInput({ img: "", w: 0, h: 0, words: info[p]?.words ?? [], side: info[p]?.side }, false)).join("\n");
+  return Math.round(bytesOf(t) * 1.06);
+}
+
 export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: number, n: number) => void, fixed?: number[]): Promise<OpenDoc> {
   const doc = await openPdf(buf);
   const info: OpenDoc["info"] = {};
@@ -234,14 +243,21 @@ export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: numbe
       info[i] = { words: [], score: 0 };
     }
   }
-  const picked = fixed && fixed.every((p) => p >= 1 && p <= n) ? fixed : pickBest(info, n);
+  const fx = !!fixed && fixed.every((p) => p >= 1 && p <= n);
+  let picked = fx ? fixed! : pickBest(info, n);
+  // 3쪽 입력이 너무 크면 그 안의 연속 2쪽(공식 점수 합이 큰 쪽)으로 줄인다: 대본 한 번 값을 낮춰 재요청 여유를 남긴다
+  const big = !fx && picked.length === 3 ? estBytes(info, picked) : 0;
+  if (big > MAX_INPUT_BYTES) {
+    const [a, b, c] = picked;
+    picked = info[a].score >= info[c].score ? [a, b] : [b, c];
+  }
   const top = Object.keys(info)
     .map(Number)
     .sort((x, y) => info[y].score - info[x].score)
     .slice(0, 8)
     .map((p) => `p.${p}=${info[p].score}`)
     .join(", ");
-  const pickNote = `${fixed ? "예시로 고정" : "자동 선택"}: p.${picked.join(", ")} (공식 기호 점수 ${picked.map((p) => info[p].score).join(" / ")})\n점수 상위: ${top}`;
+  const pickNote = `${fx ? "예시로 고정" : "자동 선택"}: p.${picked.join(", ")} (공식 기호 점수 ${picked.map((p) => info[p].score).join(" / ")})${big > MAX_INPUT_BYTES ? ` · 3쪽 입력 약 ${(big / 1000).toFixed(1)}KB라 2쪽으로 줄임` : ""}\n점수 상위: ${top}`;
   return { doc, name, info, picked, pickNote };
 }
 
@@ -817,7 +833,17 @@ export function conceptsOf(p: PageData, st?: Sty[]): Concept[] {
     .slice(0, 20)
     .map((x) => x.c);
   pick.sort((a, b) => Number(a.side) - Number(b.side) || a.y - b.y || a.ids[0] - b.ids[0]);
-  return pick.map((c, k) => ({ id: `c${k + 1}`, kind: c.kind, label: c.label, ids: c.ids }));
+  const star = starOf(pick, keep);
+  return pick.map((c, k) => ({ id: `c${k + 1}`, kind: c.kind, label: c.label, ids: c.ids, ...(star.has(c) ? { star: true } : {}) }));
+}
+
+/** ★ 필수 개념 (앱 규칙, AI 아님): 번호 붙은 식·그림·표·예제·학습목표, 그 쪽 제목에 나오는 용어. 곁글 속 항목은 장면이 닿지 못하니 뺀다 */
+function starOf<C extends { kind: ConceptKind; label: string; side?: boolean }>(cs: C[], all: C[]): Set<C> {
+  const sq = (t: string) => t.replace(/\s+/g, "");
+  const hd = all.filter((c) => c.kind === "heading").map((c) => sq(c.label));
+  const ok = (c: C) =>
+    c.kind === "equation" ? /^식 \(/.test(c.label) : c.kind === "figure" || c.kind === "table" || c.kind === "example" || c.kind === "goal" || (c.kind === "term" && sq(c.label).length >= 2 && hd.some((h) => h.includes(sq(c.label))));
+  return new Set(cs.filter((c) => !c.side && ok(c)));
 }
 
 /** AI 입력 끝에 쪽마다 "### 개념 지도"를 붙일지 (입력이 8% 넘게 늘면 끈다) */
@@ -835,7 +861,7 @@ export const rangesOf = (ids: number[]): string => {
   return out.join(",");
 };
 const KO: Record<ConceptKind, string> = { term: "용어", equation: "식", table: "표", figure: "그림", example: "예제", goal: "목표", heading: "제목", box: "상자" };
-/** 개념 지도 입력 줄: "[c3] 식 (4-2) @583-635", "[c4] 용어 중간점 방법 @344-345" (@ 뒤는 단어 번호).
+/** 개념 지도 입력 줄: "[c3] ★식 (4-2) @583-635", "[c4] 용어 중간점 방법 @344-345" (@ 뒤는 단어 번호, ★는 꼭 다룰 것).
  *  토큰을 아끼려고 제목은 빼고(입력에 이미 줄로 보임), 용어만 이름을 다 쓰고(캡션·상자 머리는 12자까지, 식은 번호만), 블록 번호는 처음-끝만 쓴다 */
 export const conceptLines = (cs: Concept[]): string[] =>
   cs
@@ -843,9 +869,10 @@ export const conceptLines = (cs: Concept[]): string[] =>
     .map((c) => {
       const label = c.kind === "term" ? `용어 ${c.label}` : c.kind === "equation" ? c.label.replace(/^(식 \([^)]*\)).*$/, "$1") : `${KO[c.kind]} ${cut(c.label, 12)}`;
       const ids = c.kind === "term" ? rangesOf(c.ids) : c.ids.length > 1 ? `${c.ids[0]}-${c.ids[c.ids.length - 1]}` : `${c.ids[0]}`;
-      return `[${c.id}] ${label} @${ids}`;
+      return `[${c.id}] ${c.star ? "★" : ""}${label} @${ids}`;
     });
 
+const PUNCT = /^[^\[\]\p{L}\p{N}\p{S}]+$/u;
 /** 한 쪽의 AI 입력: 화면 한 줄에 한 줄, [번호]단어. 칸 사이가 공백 2개보다 넓으면 " | " (표), 캡션 줄 앞에 "### 블록:", 곁글은 끝의 "### 곁글"로 */
 export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
   const ws = p.words;
@@ -873,7 +900,8 @@ export function pageInput(p: PageData, concepts = CONCEPTS_IN_INPUT): string {
             if (g > h * 0.12) plain += " ";
           }
         }
-        s += `[${i}]${w[4]}`;
+        // 구두점만 있는 낱말은 번호를 떼어 토큰을 아낀다 (번호는 그대로 i라 "12-16" 범위에는 들어간다. 대괄호는 번호와 헷갈려 그대로 둔다)
+        s += PUNCT.test(w[4]) ? w[4] : `[${i}]${w[4]}`;
         plain += w[4];
       });
       if (BLOCK.test(plain)) out.push(`### 블록: ${plain.trim().slice(0, 30)}`);
