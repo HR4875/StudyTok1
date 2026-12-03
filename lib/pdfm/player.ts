@@ -51,18 +51,10 @@ function cap(s,t,end){if(s)text('cap',rich(s),540,1800,t,end,980)}
 const fitW=(p,b,W,Hmax)=>Math.min(W/(b.w*px(p)),Hmax/(b.h*px(p)));
 const zoomFor=(p,b,maxS)=>Math.min(maxS,900/(b.w*px(p)),(WH-80)/(b.h*px(p)));
 
-// 압도 컷 (2.6초): 쪽 전체가 보이는 채로 살짝 밀고 들어가며, 빽빽한 자리 곳곳에 '?'가 찍힌다
-function huh(p,t,say){const W=P[p].words,k=px(p),c=W.filter(w=>String(w[4]).length>=2);const pool=c.length>=4?c:W;
- const pts=[];const n=Math.min(4,pool.length);for(let i=0;i<n;i++){const w=pool[Math.floor((i+.5)*pool.length/n)];pts.push(w)}
- CAM.push([t+.1,0,0,1],[t+2.3,-500*.06,-WH/2*.06,1.06]);
- pts.forEach((w,i)=>{const x=(w[0]+w[2])/2*k,y=w[1]*k-6,ti=t+.35+i*.32,q=mk('div','huhq',PG[p].e);q.textContent='?';
-  const o=el(q,[[ti-.01,x,y,.2,0],[ti+.18,x,y,1.25,1],[ti+.32,x,y,1,1],[t+2.3,x,y,1,1],[t+2.55,x,y,.6,0]],'fly');o.w=90;o.h=120;o.t0=1e9});
- text('hook',rich(say&&say!==true?say:'이게 다 뭐지…?'),540,1080,t+.5,t+2.4,960);
- return 2.6}
 const SC={
- // 시작: 원본 쪽 전체를 먼저 보여 주고 "이게 뭐지…?" (압도 컷) → 오늘 정복할 자리로 확대·칠하기·들어 올리기
+ // 시작: 오늘 정복할 자리로 확대·칠하기·들어 올리기
  intro(s,t){page(s.p,t);const ws=ids(s.p,s.focus),b=box(ws,8),z=zoomFor(s.p,b,2.4);
-  let o=0;if(s.huh!==false){o=huh(s.p,t,s.huh);camHold(t+o-.2)}
+  const o=0;
   camHold(t+o);camTo(t+o+1.4,s.p,b,z);camHold(t+o+3.6);camHome(t+o+4.3);
   hl(s.p,ws,t+o+1.6,t+o+4.2);
   text('hook',rich(s.hook||''),540,1040,t+o+1.8,t+o+4.3,960);
