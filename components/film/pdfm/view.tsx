@@ -37,6 +37,17 @@ export function PdfmPoster({ sid, k }: { sid: string; k: number }) {
   return <div className="pm-poster">{url ? <img src={url} alt="" draggable={false} onError={() => setUrl("none")} /> : null}</div>;
 }
 
+/** 힌트 글자에 정답 보기가 (공백·기호 빼고) 거의 그대로 들어 있으면 true */
+function givesAway(hintText: string, quiz: { choices?: unknown; answer?: unknown } | null | undefined): boolean {
+  if (!quiz || !Array.isArray(quiz.choices)) return false;
+  const ans = quiz.choices[Number(quiz.answer)];
+  const norm = (x: unknown) => String(x ?? "").replace(/[\s.,·:;()\[\]'"“”‘’\-–—]/g, "").toLowerCase();
+  const a = norm(ans);
+  const h = norm(hintText);
+  if (a.length < 2 || !h) return false;
+  return h.includes(a) || (a.includes(h) && h.length >= a.length * 0.6);
+}
+
 /** 퀴즈를 풀 때 위쪽에 띄우는 공식 (대본의 quiz.hint 자리를 쪽 그림에서 잘라 온다).
  *  처음에는 "힌트 보기" 단추만 보이고, 눌러야 공식이 열린다 (12/3 사용자: 힌트가 바로 보이면 답을 알려 주는 셈) */
 export function PdfmHint({ sid, k }: { sid: string; k: number }) {
@@ -57,7 +68,13 @@ export function PdfmHint({ sid, k }: { sid: string; k: number }) {
       if (!img || !live) return;
       try {
         const words = wordsOf(texts[p] || [], img.h / img.w);
-        const b = boxOf(pickWords(words, hint.ids), 8);
+        const hw = pickWords(words, hint.ids);
+        // 힌트가 정답 보기를 그대로 담고 있으면 답을 알려 주는 셈이라 힌트를 보이지 않는다 (12/3 사용자)
+        if (givesAway(hw.map((w) => w[4]).join(""), quiz)) {
+          setCrop(null);
+          return;
+        }
+        const b = boxOf(hw, 8);
         setCrop({ url: img.url, bw: b.w, bh: b.h, bx: b.x, by: b.y, pw: 1000, ph: (1000 * img.h) / img.w });
       } catch {
         setCrop(null);
