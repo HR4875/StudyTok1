@@ -170,15 +170,17 @@ export default function FilmApp({ ui }: { ui?: "toss" } = {}) {
         ) : under.name === "mine" ? (
           <MineView />
         ) : toss ? (
-          <TossHome />
+          <TossHome paused={!!watch} />
         ) : (
           <HomeView paused={!!watch} />
         )}
-        {toss && !watch && !route.pdfm && (under.name === "home" || under.name === "mine" || under.name === "ex") ? <TossTabs on={under.name === "ex" ? null : under.name} /> : null}
+        {toss && !watch && !route.pdfm && (under.name === "home" || under.name === "mine" || under.name === "ex" || under.name === "make") ? <TossTabs on={under.name === "ex" ? null : under.name} /> : null}
       </div>
       {route.pdfm ? <PdfmView key={route.pdfm} id={route.pdfm} /> : null}
       <DebugPanel />
       {watch ? <FeedView key={watch.drill ? route.hash + ":" + again : watch.sid} sid={watch.sid} k={watch.k} drill={watch.drill} /> : null}
+      {/* 아래 탭은 쇼츠(재생 피드)에서만 숨긴다. 오늘 복습(퀴즈만)에서는 위에 띄운다 (12/3 사용자 요청) */}
+      {toss && !route.pdfm && watch?.drill === "review" ? <TossTabs on="review" over /> : null}
     </div>
   );
   // /toss already wraps FilmApp in .toss; ?ui=toss on another route wraps it here

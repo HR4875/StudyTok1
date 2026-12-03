@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { krw } from "@/lib/pdfm/make";
 import { SYSTEM_PROMPT } from "@/lib/pdfm/prompt";
 import { debugOn, getDebug, usePdfm } from "@/lib/pdfm/store";
+import { resetDevice } from "@/lib/resetDevice";
 import "./pdfm.css";
 
 const s1 = (n: number | null | undefined) => (n == null ? "?" : n.toFixed(1));
@@ -12,6 +13,7 @@ export default function DebugPanel() {
   usePdfm();
   const [on, setOn] = useState(false);
   const [open, setOpen] = useState(true);
+  const [ask, setAsk] = useState<"" | "ask" | "busy">("");
   useEffect(() => setOn(debugOn()), []);
   if (!on) return null;
   const d = getDebug();
@@ -41,6 +43,33 @@ ${st.pickNote}`}
           <a className="stdbg-a" href="#m-ex">
             예시 영상 (AI 없이)
           </a>
+          <div className="stdbg-reset">
+            {ask === "" ? (
+              <button type="button" onClick={() => setAsk("ask")}>
+                처음 상태로 되돌리기
+              </button>
+            ) : (
+              <>
+                <p>
+                  정말 지울까요? 이 기기의 시청 기록, 이어보기, 내 시리즈, 오답과 복습, 퀴즈 점수, 쪽 그림이 지워지고 홈이 처음 화면으로 돌아가요. 화면 색 설정은 그대로예요.
+                </p>
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={ask === "busy"}
+                  onClick={() => {
+                    setAsk("busy");
+                    void resetDevice();
+                  }}
+                >
+                  {ask === "busy" ? "지우는 중…" : "지우기"}
+                </button>
+                <button type="button" disabled={ask === "busy"} onClick={() => setAsk("")}>
+                  취소
+                </button>
+              </>
+            )}
+          </div>
           <details>
             <summary>Sonnet에게 보내는 지시문</summary>
             <pre>{SYSTEM_PROMPT}</pre>

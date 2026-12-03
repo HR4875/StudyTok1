@@ -3,12 +3,17 @@
 // 바뀐 점: 화면 요소를 인자로 받는다 · 퀴즈는 답을 고를 때까지 멈춰 기다린다(gate) · 오답 표시는 디자인 A안
 //         (빨간 테두리, 빨간 원에 흰 번호, 줄 끝 '내 답'/'정답', 안 고른 보기는 진한 글자).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function createPlayer({ pin: PIN, lay: LAY, dim: DIM, onAnswer }: { pin: HTMLElement; lay: HTMLElement; dim: HTMLElement; onAnswer?: (ok: boolean, g: object) => void }): any {
+export function createPlayer({ pin: PIN, lay: LAY, dim: DIM, onAnswer, layout }: { pin: HTMLElement; lay: HTMLElement; dim: HTMLElement; onAnswer?: (ok: boolean, g: object) => void; layout?: "portrait" | "landscape" }): any {
 const PL=40,PT=150,WH=707;
+// 가로(4:3, 1080×810) 무대: 장면은 세로(1080×1920) 좌표 그대로 짜고, 그릴 때만 옮긴다.
+// 쪽 창(40,150,1000×707)은 화면 가득(×1.08), 아래쪽 설명(y 900~1850)은 0.83배로 줄여 쪽 위에 겹친다. 들어 올린 조각이 떠 있는 동안 쪽은 흐려진다.
+const LAND=layout==="landscape",PS=1.08,PY0=23,OS=0.83,OY=1360;
+const pm=(x,y)=>[(x-PL)*PS,(y-PT)*PS+PY0],om=(x,y)=>y<300?[x,-400]:[(x-540)*OS+540,((y>1750?y-40:y)-OY)*OS+405];
+const mapTxt=K=>LAND?K.map(k=>{const [x,y]=om(k[1],k[2]);return [k[0],x,y,k[3]*OS,k[4]]}):K;
 let P={};const px=p=>1000/P[p].w, ph=p=>P[p].h*px(p);
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),ease=x=>x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+const rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
 const num=s=>{const v=parseFloat(String(s).replace(/[^0-9.\-]/g,''));if(!isFinite(v))throw new Error('숫자 아님: '+s);return v};
 const fmt=v=>Math.abs(v)>=100?Math.round(v).toLocaleString('en-US'):String(+v.toFixed(Math.abs(v)<1?3:2));
 const NAME=/^[A-Za-z_][A-Za-z_0-9]{0,11}$/;
@@ -39,12 +44,13 @@ function camTo(t,p,b,s,y=WH/2){const k=px(p),tx=500-b.cx*k*s,ty=y-b.cy*k*s;CAM.p
 function camHome(t){CAM.push([t,0,0,1])}
 function page(p,t){if(!PG[p])throw new Error('고르지 않은 쪽: p'+p);if(cur==p)return;if(cur!==null)PG[cur].K.push([t,0,0,1,1],[t+.45,0,0,1,0]);PG[p].K.push([t,0,0,1,0],[t+.45,0,0,1,1]);cur=p}
 function mk(tag,cls,parent=LAY){const e=document.createElement(tag);if(cls)e.className=cls;parent.appendChild(e);return e}
-function el(e,K,mode){const o={e,K,mode};EL.push(o);return o}
+function el(e,K,mode){if(mode==='txt')K=mapTxt(K);const o={e,K,mode};EL.push(o);return o}
 function onPage(p,b,t){const c=camAt(t),k=px(p);return {x:PL+c.tx+b.cx*k*c.s,y:PT+c.ty+b.cy*k*c.s,s:c.s}}
 function hlRect(parent,x,y,w,h,t,t1,cls='hl'){const d=mk('div',cls,parent);d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;el(d,[[t,0,0,0,1],[t+.45,1,0,0,1],[t1,1,0,0,1],[t1+.4,1,0,0,0]],'hl');return d}
 function hl(p,ws,t,t1){const k=px(p);for(const w of ws)hlRect(PG[p].e,w[0]*k-3,w[1]*k,(w[2]-w[0])*k+6,(w[3]-w[1])*k,t,t1)}
 function crop(p,b){const k=px(p),d=mk('div','crop');d.style.cssText=`width:${b.w*k}px;height:${b.h*k}px;background-image:url(${P[p].img});background-size:1000px ${ph(p)}px;background-position:${-b.x*k}px ${-b.y*k}px`;return d}
-function lift(p,b,t,to,end){const d=crop(p,b),st=onPage(p,b,t);const K=[[t-.001,st.x,st.y,st.s,0],[t,st.x,st.y,st.s,1],[t+.9,to[0],to[1],to[2],1]];const L=K[K.length-1];K.push([end,L[1],L[2],L[3],1],[end+.4,L[1],L[2],L[3],0]);
+function lift(p,b,t,to,end){const d=crop(p,b),st=onPage(p,b,t);let K=[[t-.001,st.x,st.y,st.s,0],[t,st.x,st.y,st.s,1],[t+.9,to[0],to[1],to[2],1]];const L=K[K.length-1];K.push([end,L[1],L[2],L[3],1],[end+.4,L[1],L[2],L[3],0]);
+ if(LAND)K=K.map((k,i)=>{const [x,y]=i<2?pm(k[1],k[2]):om(k[1],k[2]);return [k[0],x,y,k[3]*(i<2?PS:OS),k[4]]});
  const o=el(d,K,'fly');o.w=b.w*px(p);o.h=b.h*px(p);o.t0=t;return o}
 function text(cls,html,x,y,t,end,w){const d=mk('div',cls);d.innerHTML=html;if(w)d.style.width=w+'px';return el(d,[[t-.01,x,y+24,1,0],[t+.45,x,y,1,1],[end,x,y,1,1],[end+.35,x,y,1,0]],'txt')}
 function cap(s,t,end){if(s)text('cap',rich(s),540,1800,t,end,980)}
@@ -78,6 +84,7 @@ const SC={
   const sx=q=>(q-a)/(b-a)*W,sy=v=>H-clamp(v/ymax,0,1.05)*H;
   const path=arr=>arr.map((v,i)=>(i?'L':'M')+sx(xs[i]).toFixed(1)+' '+sy(v).toFixed(1)).join(' ');
   const svg=mk('div','chart');svg.style.cssText=`left:${X0}px;top:${Y0}px;width:${W}px;height:${H+90}px`;
+  if(LAND){const [cx,cy]=om(X0,Y0);svg.style.left=cx+'px';svg.style.top=cy+'px';svg.style.transformOrigin='0 0';svg.style.transform=`scale(${OS})`}
   const cols=['#0A5FC4','#E5303E','#191F28'];
   svg.innerHTML=`<svg width="${W}" height="${H+90}" viewBox="0 -30 ${W} ${H+90}" overflow="visible"><line x1="0" y1="${H}" x2="${W}" y2="${H}" stroke="#B0B8C1" stroke-width="3"/><line x1="0" y1="0" x2="0" y2="${H}" stroke="#B0B8C1" stroke-width="3"/>`+
    [Y[0],Y[1],tot].map((arr,i)=>`<path class="ln" d="${path(arr)}" pathLength="1" fill="none" stroke="${cols[i]}" stroke-width="${i==2?9:7}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>`).join('')+
@@ -98,7 +105,7 @@ const SC={
  derive(s,t){const lines=(s.lines||[]).slice(0,4).map(String);const te=t+lines.length*1.5;
   lines.forEach((ln,i)=>{const d=mk('div','dline'+(i==lines.length-1?' last':''));d.textContent=ln;el(d,[[t+.4+i*1.5,540,950+i*125+24,1,0],[t+.85+i*1.5,540,950+i*125,1,1],[te+3.6,540,950+i*125,1,1],[te+4,540,950+i*125,1,0]],'txt')});
   const fp=s.from&&s.from.p;
-  if(fp){const ws=ids(fp,s.from.ids),b=box(ws,8);page(fp,t);hl(fp,ws,te,te+3.4);lift(fp,b,te+.4,[400,1530,fitW(fp,b,600,190)],te+3.6);text('ok','교재 공식과 같아요 ✓',860,1530,te+1.4,te+3.6)}
+  if(fp){const ws=ids(fp,s.from.ids),b=box(ws,8);page(fp,t);hl(fp,ws,te,te+3.4);lift(fp,b,te+.4,[400,1530,fitW(fp,b,600,190)],te+3.6);text('ok',esc(s.ok||'교재 공식과 같아요')+' ✓',860,1530,te+1.4,te+3.6)}
   cap(s.say,t+.4,te+3.6);return lines.length*1.5+4.2},
  // 교재 식 한 줄을 들어 올려 조각마다 뜻을 풀어 준다
  explain(s,t){page(s.p,t);const ws=ids(s.p,s.ids),b=box(ws,8),z=zoomFor(s.p,b,2.2),k=px(s.p);
@@ -128,10 +135,10 @@ const SC={
   const t1=t+(hint?1.2:0);
   const G={t:t1+.6,picked:-1,ans,q:s.q||''};GATES.push(G);
   bs.forEach((bt,i)=>bt.onclick=e=>{e.stopPropagation();if(G.picked>=0)return;G.picked=i;onAnswer&&onAnswer(i===ans,G)});
-  EL.push({mode:'fn',reset(){G.picked=-1;if(hbtn){hbtn.style.display='';LAY.querySelectorAll('.hintgate').forEach(x=>x.classList.remove('on'))}},draw(tt){if(tt<t1)G.picked=-1;const o=clamp((tt-t1)/.4);q.style.opacity=o;q.style.transform=`translateY(${(1-o)*30}px)`;q.style.pointerEvents=o>.5?'auto':'none';
+  EL.push({mode:'fn',reset(){G.picked=-1;if(hbtn){hbtn.style.display='';LAY.querySelectorAll('.hintgate').forEach(x=>x.classList.remove('on'))}},draw(tt){if(tt<t1)G.picked=-1;const o=clamp((tt-t1)/.4);q.style.opacity=o;q.style.transform=`translateY(${(1-o)*30}px)`+(LAND?` scale(${OS})`:'');q.style.pointerEvents=o>.5?'auto':'none';
    const rv=G.picked>=0;bs.forEach((bt,i)=>{bt.className=rv?(i===ans?'ok':i===G.picked?'no':'rest'):'';const em=bt.querySelector('em');em.textContent=rv?(i===ans?(i===G.picked?'정답':'정답'):i===G.picked?'내 답':''):''});
    q.classList.toggle('done',rv);why.style.opacity=rv?1:0}});
-  q.style.top='940px';return (hint?1.2:0)+9}
+  q.style.top='940px';if(LAND){const [qx,qy]=om(56,940);q.style.left=qx+'px';q.style.top=qy+'px';q.style.transformOrigin='0 0'}return (hint?1.2:0)+9}
 };
 
 const LOG=[];
@@ -151,9 +158,10 @@ function draw(t){const c=camAt(t);PIN.style.transform=`translate(${c.tx}px,${c.t
   const r=kf(o.K,t),[x,y,s,a]=r;
   if(o.mode==='op'||o.mode==='raw'){o.e.style.opacity=a;continue}
   if(o.mode==='hl'){o.e.style.transform=`scaleX(${x})`;o.e.style.opacity=a;continue}
-  if(o.mode==='txt'){o.e.style.opacity=a;o.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;continue}
+  if(o.mode==='txt'){o.e.style.opacity=a;o.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`+(s!==1?` scale(${s})`:'');continue}
   let yy=y;if(r.length>5){const e=r[4],A=r[5],B=r[6],dist=Math.hypot(B[1]-A[1],B[2]-A[2]);yy-=Math.min(90,dist*.14)*Math.sin(Math.PI*e)}
-  o.e.style.opacity=a;o.e.style.transform=`translate(${x-o.w/2}px,${yy-o.h/2}px) scale(${s})`;o.e.classList.toggle('up',t>o.t0+.05&&a>0)}}
+  o.e.style.opacity=a;o.e.style.transform=`translate(${x-o.w/2}px,${yy-o.h/2}px) scale(${s})`;o.e.classList.toggle('up',t>o.t0+.05&&a>0)}
+ if(LAND){let dm=0;for(const o of EL){if(o.e===DIM)dm=Math.max(dm,kf(o.K,t)[3]);else if(o.mode==='fly'){const a=kf(o.K,t)[3];dm=Math.max(dm,a*clamp((t-o.t0)/.6))}else if(o.mode==='raw'&&o.e!==DIM&&o.e.classList.contains('chart'))dm=Math.max(dm,+o.e.style.opacity||0)}DIM.style.opacity=String(dm)}}
 function clear(){EL=[];GATES=[];LAY.innerHTML='';PIN.innerHTML='';DIM.style.opacity=0;T=1}
 /** from에서 to로 갈 때 걸리는, 아직 답하지 않은 퀴즈 (그 자리에서 멈춘다) */
 function gate(from,to){for(const g of GATES)if(g.picked<0&&g.t>from-1e-6&&g.t<=to)return g;return null}
