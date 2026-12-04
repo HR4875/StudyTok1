@@ -97,7 +97,7 @@
     var box = document.createElement("section");
     box.className = "tgd";
     box.setAttribute("aria-live", "polite");
-    box.innerHTML = '<div class="tgd-h"><span class="tgd-ai" aria-hidden="true"><i></i><i></i><i></i></span><b></b></div><p class="tgd-s"></p><ol class="tgd-learn" hidden></ol><div class="tgd-warm" hidden></div><div class="tgd-eps" hidden></div><div class="tgd-fold"><div class="tgd-plan"></div></div><button type="button" class="tgd-more" aria-expanded="false" hidden>AI 설계 보기</button>';
+    box.innerHTML = '<div class="tgd-h"><span class="tgd-ai" aria-hidden="true"><i></i><i></i><i></i></span><b></b></div><p class="tgd-s"></p><p class="tgd-cov" role="note" hidden></p><ol class="tgd-learn" hidden></ol><div class="tgd-warm" hidden></div><div class="tgd-eps" hidden></div><div class="tgd-fold"><div class="tgd-plan"></div></div><button type="button" class="tgd-more" aria-expanded="false" hidden>AI 설계 보기</button>';
     el.appendChild(box);
     var more = box.querySelector(".tgd-more"), learn = box.querySelector(".tgd-learn"), warm = box.querySelector(".tgd-warm");
     more.addEventListener("click", function () { var o = !box.classList.contains("open"); box.classList.toggle("open", o); more.setAttribute("aria-expanded", String(o)); more.textContent = o ? "설계 접기" : "AI 설계 보기"; });
@@ -127,7 +127,10 @@
       box.querySelector(".tgd-h b").textContent = done ? "오늘 배울 " + cs.length + "가지" : cs.length ? "AI가 자료를 읽는 중 · " + cs.length + "가지 찾았어요" : "AI가 자료를 읽는 중";
       box.querySelector(".tgd-s").textContent = done
         ? (LIVE.eps || []).length + "편으로 나눴어요. 한 편은 1분 안팎이에요." + (cs.some(function (c) { return (+c.weight || 0) >= 3; }) ? " ★는 자료가 강조한 곳이에요." : "")
-        : "개념과 처음 3초 질문을 먼저 보여 드려요.";
+        : "개념과 처음 3초 질문을 먼저 보여 드려요." + (LIVE.figs && LIVE.figs.length ? " 그림 쪽 " + pList(LIVE.figs) + josa(LIVE.figs[Math.min(LIVE.figs.length, 6) - 1]) + " 사진으로 읽어요." : "");
+      /* honest coverage on the wait screen: pages no planned concept cites */
+      var cvl = box.querySelector(".tgd-cov"), pm = done ? planMiss() : null;
+      cvl.hidden = !pm; cvl.textContent = pm ? (LIVE.range.length + "쪽 중 " + (LIVE.range.length - pm.length) + "쪽을 다뤄요 · " + missNote(pm, LIVE.figsAll || [])) : "";
       var lk = cs.map(function (c) { return c.name + "|" + (c.hook || "") + "|" + (c.weight || ""); }).join("~");
       if (lk !== lastLearn) {
         lastLearn = lk;
@@ -149,6 +152,12 @@
           return '<span class="tgd-ep s-' + esc(x.st || "wait") + '"><em>' + (i + 1) + '편</em>' + esc(clip(x.title, 18)) + '<small>' + lab + "</small></span>";
         }).join("");
       }
+    }
+    function planMiss() {
+      if (!LIVE || !LIVE.plan || !LIVE.range || !LIVE.range.length) return null;
+      var got = {}; LIVE.plan.concepts.forEach(function (c) { (c.pages || []).forEach(function (p) { got[p] = 1; }); });
+      var m = LIVE.range.filter(function (p) { return !got[p] && (LIVE.blank || []).indexOf(p) < 0; });
+      return m.length ? m : null;
     }
     subs.push(draw);
     draw();
@@ -180,6 +189,138 @@
       concepts: plan.concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full, pages: c.pages, weight: c.weight, what: c.what, def: c.def, keep: c.keep, confuse: c.confuse, trap: c.trap, exam: c.exam, hook: c.hook, hookType: c.hookType, answer: c.answer, fun: c.fun, analogy: c.analogy, limit: c.limit, how: c.how, visual: c.visual, motion: c.motion, qs: c.qs, span: c.span, count: c.count }; })
     };
   }
+
+  /* ======================= 그림 쪽: figure pages go to the engine as page photos =======================
+     Ops 12/4 (제품책임.pdf): pages that are mostly a diagram / photo / table drawn as an image have little extractable text,
+     so they never reached the engine. Here each page of the chosen range is measured from its pdf.js operator list
+     (share of the page painted by images, number of vector paths) plus its text length; figure pages are rendered to a
+     JPEG (long side 1400px, quality 0.8, smaller if over the host's per-image cap) and handed to the engine as
+     {fig:true, imageBlob}. The engine's existing scan path then sends them as labelled photos ([p.7 그림]) to the plan
+     pass and to every batch whose concepts cite them (or reads them into text first when there are more than maxCount). */
+  var FIG = { scan: 40, chars: 150, area: 0.3, areaLow: 0.08, paths: 40, long: 1400, q: 0.8, max: 40 };
+  function mulM(m, t) { return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1], m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3], m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]]; }
+  /* {area: share of the page covered by painted images (0..1), paths, imgs} from one page's operator list */
+  function measureOps(ol, OPS, pageArea) {
+    var m = [1, 0, 0, 1, 0, 0], st = [], area = 0, paths = 0, imgs = 0;
+    var IMG = [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintJpegXObject, OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObjectRepeat, OPS.paintInlineImageXObjectGroup].filter(function (x) { return typeof x === "number"; });
+    var PATH = [OPS.constructPath, OPS.moveTo, OPS.lineTo, OPS.curveTo, OPS.rectangle].filter(function (x) { return typeof x === "number"; });
+    for (var i = 0; i < ol.fnArray.length; i++) {
+      var fn = ol.fnArray[i], a = ol.argsArray[i];
+      if (fn === OPS.save) st.push(m);
+      else if (fn === OPS.restore) m = st.pop() || m;
+      else if (fn === OPS.transform && a && a.length >= 6) m = mulM(m, a);
+      else if (fn === OPS.paintFormXObjectBegin) { st.push(m); if (a && Array.isArray(a[0]) && a[0].length === 6) m = mulM(m, a[0]); else if (a && a[0] && a[0].length === 6) m = mulM(m, Array.from(a[0])); }
+      else if (fn === OPS.paintFormXObjectEnd) m = st.pop() || m;
+      else if (IMG.indexOf(fn) >= 0) { imgs++; area += Math.min(pageArea, Math.abs(m[0] * m[3] - m[1] * m[2])); }
+      else if (PATH.indexOf(fn) >= 0) paths++;
+    }
+    return { area: Math.min(1, area / Math.max(1, pageArea)), paths: paths, imgs: imgs };
+  }
+  function classify(chars, mz) {
+    var blank = chars < 3 && mz.area < 0.02 && mz.paths <= 5;
+    /* a page that is one big image but already carries a full text layer (an OCR'd scan) reads fine as text */
+    var ocrScan = mz.area >= 0.85 && chars >= 400;
+    var fig = !blank && !ocrScan && (chars < FIG.scan || mz.area >= FIG.area || (chars < FIG.chars && (mz.area >= FIG.areaLow || mz.paths > FIG.paths)));
+    return { fig: fig, blank: blank };
+  }
+  async function imageLimits() {
+    try { var smp = W.claude && W.claude.use ? await W.claude.use("sample") : null; var lim = smp && smp.limits ? await smp.limits() : null; return lim && lim.images && typeof lim.images === "object" ? lim.images : null; } catch (e) { return null; }
+  }
+  async function renderFig(doc, n, maxBytes) {
+    if (!ST.renderPage) return null;
+    var tries = [[FIG.long, FIG.q], [1100, 0.65], [900, 0.5]];
+    for (var i = 0; i < tries.length; i++) {
+      var r = null;
+      try { r = await ST.renderPage(doc, n, tries[i][0], tries[i][1]); } catch (e) { r = null; }
+      if (!r || !r.blob) return null;
+      if (!maxBytes || r.blob.size <= maxBytes) return r.blob;
+    }
+    return null;
+  }
+  /* pages: [{n,text}] (mutated: fig pages get fig + imageBlob). Returns {figs, blank, sent} page numbers. */
+  async function prepFigures(doc, pages, say, signal) {
+    var out = { figs: [], blank: [], sent: [] };
+    var pdf = doc && ST.pdfDoc ? ST.pdfDoc(doc) : null;
+    if (!pdf || !ST.pdfOps) return out;
+    var OPS = null;
+    try { OPS = await ST.pdfOps(); } catch (e) { OPS = null; }
+    if (!OPS) return out;
+    var log = [];
+    for (var i = 0; i < pages.length; i++) {
+      if (signal && signal.aborted) return out;
+      var p = pages[i], chars = String(p.text || "").replace(/\s/g, "").length, mz = { area: 0, paths: 0, imgs: 0 };
+      try {
+        var pg = await pdf.getPage(p.n);
+        try { var v = pg.view || [0, 0, 1, 1]; mz = measureOps(await pg.getOperatorList(), OPS, Math.abs((v[2] - v[0]) * (v[3] - v[1]))); } finally { try { pg.cleanup(); } catch (e) {} }
+      } catch (e) { continue; }
+      var k = classify(chars, mz);
+      log.push(p.n + ":" + (k.fig ? "fig" : k.blank ? "blank" : "text") + " " + chars + "c img" + Math.round(mz.area * 100) + "% " + mz.paths + "path");
+      if (k.blank) out.blank.push(p.n);
+      if (k.fig) out.figs.push(p.n);
+    }
+    try { console.info("[figs] " + log.join(" | ")); } catch (e) {}
+    if (!out.figs.length) return out;
+    var lim = await imageLimits();
+    if (!lim) return out; /* this host takes no photos: figure pages stay text-only (and show up as not covered if nothing cites them) */
+    var cap = Math.max(200000, Math.min(+lim.maxBytes || 5000000, 5000000));
+    var todo = out.figs.slice(0, FIG.max);
+    for (var j = 0; j < todo.length; j++) {
+      if (signal && signal.aborted) return out;
+      say("그림 쪽을 사진으로 준비하는 중 " + (j + 1) + "/" + todo.length + " (p." + todo[j] + ")");
+      var blob = await renderFig(doc, todo[j], cap);
+      if (!blob) continue;
+      var pp = pages.filter(function (x) { return x.n === todo[j]; })[0];
+      if (pp) { pp.fig = true; pp.imageBlob = blob; out.sent.push(todo[j]); }
+    }
+    try { console.info("[figs] sent p." + out.sent.join(", p.") + " (" + out.sent.length + "장)"); } catch (e) {}
+    return out;
+  }
+  /* after a reload the engine ctx is gone: render the episode's figure pages again while the PDF is still open */
+  async function refigure(doc, pages, figs) {
+    if (!doc || !figs || !figs.length || !ST.pdfDoc || !ST.pdfDoc(doc)) return;
+    var lim = await imageLimits(); if (!lim) return;
+    var cap = Math.max(200000, Math.min(+lim.maxBytes || 5000000, 5000000));
+    for (var i = 0; i < pages.length; i++) if (figs.indexOf(pages[i].n) >= 0) { var b = await renderFig(doc, pages[i].n, cap); if (b) { pages[i].fig = true; pages[i].imageBlob = b; } }
+  }
+
+  /* ======================= honest page coverage =======================
+     A page counts as covered only when a made short cites it: its src.p, or the pages of a concept the short teaches.
+     Pages of episodes not made yet are 'pending' (not counted, not listed). Blank pages have nothing to teach. */
+  function josa(n) { var d = String(n).slice(-1); return "2459".indexOf(d) >= 0 ? "는" : "은"; }
+  function pList(ns) { var a = ns.slice(0, 6).map(function (p) { return "p." + p; }).join(", "); return a + (ns.length > 6 ? " 외 " + (ns.length - 6) + "쪽" : ""); }
+  function missNote(miss, figs) {
+    var f = miss.filter(function (p) { return figs.indexOf(p) >= 0; }), o = miss.filter(function (p) { return figs.indexOf(p) < 0; }), out = [];
+    if (f.length) out.push(pList(f) + josa(f[Math.min(f.length, 6) - 1]) + " 그림이라 다루지 못했어요");
+    if (o.length) out.push(pList(o) + josa(o[Math.min(o.length, 6) - 1]) + " 다루지 못했어요");
+    return out.join(" · ");
+  }
+  ST.missNote = missNote;
+  ST.coverOf = function (sid, from, to) {
+    try {
+      var doc = ST.docOf ? ST.docOf(sid) : "", saved = doc && ST.getText(doc), meta = saved && saved.plan;
+      if (!meta || !meta.eps || !meta.plan || !meta.plan.concepts) return null;
+      var byId = {}; meta.plan.concepts.forEach(function (c) { byId[c.id] = c; });
+      var cov = {}, pend = {};
+      meta.eps.forEach(function (ep, i) {
+        var d = ST.deckOf ? ST.deckOf(sid, i + 1) : null;
+        if (!d || !d.cards) { (ep.pages || []).forEach(function (p) { pend[p] = 1; }); return; }
+        d.cards.forEach(function (c) {
+          var t = c && c.tge; if (!t || (c.k !== "concept" && c.k !== "quiz")) return;
+          if (t.src && +t.src.p) cov[+t.src.p] = 1;
+          (t.c || []).forEach(function (id) { ((byId[id] && byId[id].pages) || []).forEach(function (p) { cov[+p] = 1; }); });
+        });
+      });
+      var blank = meta.blank || [], figs = meta.figs || [];
+      from = +from || 1; to = +to || from;
+      var covered = [], missing = [], pending = [];
+      for (var p = from; p <= to; p++) {
+        if (cov[p] || blank.indexOf(p) >= 0) covered.push(p);
+        else if (pend[p]) pending.push(p);
+        else missing.push(p);
+      }
+      return { total: to - from + 1, covered: covered, missing: missing, pending: pending, figs: figs.filter(function (x) { return x >= from && x <= to; }), note: missing.length ? missNote(missing, figs) : "" };
+    } catch (e) { return null; }
+  };
   var CTX = {}; // pid → engine ctx (sample, normalized pages) for this session
 
   var TG = W.TG = W.TG || {};
@@ -195,8 +336,14 @@
       if (textLen < 40) pages = imgs.map(function (b, i) { return { n: i + 1, text: "", imageBlob: b }; });
     }
     try { W.StudyTokGame && W.StudyTokGame.reset(); } catch (e) {}
-    liveSet({ title: title, text: "", plan: null, eps: [], t0: Date.now() });
-    say("AI가 자료 전체를 읽고, 이 자료만을 위한 그림을 설계하는 중");
+    liveSet({ title: title, text: "", plan: null, eps: [], t0: Date.now(), figs: [], range: pages.map(function (p) { return p.n; }) });
+    var fx = { figs: [], blank: [], sent: [] };
+    if (ctx.doc && !imgs.length) {
+      say("쪽마다 그림이 많은지 살펴보는 중");
+      try { fx = await prepFigures(ctx.doc, pages, say, ctx.signal); } catch (e) { console.warn("[StudyTok] 그림 쪽을 살피지 못했어요", e); }
+      liveSet({ figs: fx.sent, figsAll: fx.figs, blank: fx.blank });
+    }
+    say("AI가 자료 전체를 읽고, 이 자료만을 위한 그림을 설계하는 중" + (fx.sent.length ? " · 그림 쪽 " + fx.sent.length + "개는 사진으로 읽어요" : ""));
     var r;
     try {
       r = await E.planPass({
@@ -223,7 +370,7 @@
       part.forEach(function (x) { all = all.concat(x.pages); });
       sets.push({ from: Math.min.apply(null, all), to: Math.max.apply(null, all), w: part.map(function (x) { return x.pages; }) });
     }
-    var meta = { tge: E.version, pid: pid, plan: compactPlan(plan), eps: eps.map(function (x) { return { ids: x.ids, pages: x.pages, title: x.title }; }) };
+    var meta = { tge: E.version, pid: pid, plan: compactPlan(plan), eps: eps.map(function (x) { return { ids: x.ids, pages: x.pages, title: x.title }; }), figs: fx.figs, blank: fx.blank };
     MEM.last = meta;
     say("개념 " + plan.concepts.length + "개 · " + eps.length + "편으로 나눴어요");
     TG._planFailed = false;
@@ -265,13 +412,16 @@
       if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "run");
       say("설계대로 그리는 중 · " + clip(concepts.map(function (c) { return c.name; }).join(" · "), 30));
       var ctx = CTX[meta.pid] || null;
-      var pdfPages = (o.pdfPages || []).filter(function (p) { return String(p.text || "").trim(); });
+      var figs = meta.figs || [];
+      var pdfPages = (o.pdfPages || []).filter(function (p) { return String(p.text || "").trim() || figs.indexOf(p.n) >= 0; }).map(function (p) { return { n: p.n, text: p.text }; });
       if (!ctx && !pdfPages.length) pdfPages = o.pdfPages || [];
+      if (!ctx && figs.length) { try { await refigure(o.doc, pdfPages, figs); } catch (e) {} }
       var fk = meta.pid + ":" + k;
       var res = await E.batchPass({ ctx: ctx, plan: meta.plan, concepts: concepts, pages: pdfPages, signal: o.signal, prevTitles: [], fresh: !!FAILED[fk] });
       delete FAILED[fk];
       say("카드 순서와 글자 크기를 맞추는 중");
       var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid });
+      deck.model = "claude-opus-5-5"; /* owner 12/4: the engine asks for Opus on every call */
       if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
       gameWords(concepts);
       return deck;
@@ -535,10 +685,11 @@
     if (!deck || deck.ex) return null;
     var saved = ST.getText(doc || "");
     if (!saved || !saved.pages) return null;
-    var fails = [], checked = 0;
+    var fails = [], checked = 0, figs = (saved.plan && saved.plan.figs) || [];
     (deck.cards || []).forEach(function (c) {
       var src = c.tge && c.tge.src;
       if (!src || !src.q || !(src.p > 0)) return;
+      if (figs.indexOf(+src.p) >= 0) return; /* 그림 쪽: the quote is the picture's own label / caption, not in the text layer */
       var near = [src.p, src.p - 1, src.p + 1].map(function (p) { return saved.pages[p]; }).filter(function (t) { return t != null; });
       if (!near.length) return; /* page text not kept on this device: cannot check */
       var q = norm(flat(src.q).replace(/…$/, ""));
@@ -787,6 +938,10 @@
       var pages = [];
       for (var i = 1; i < parts.length; i += 2) pages.push({ n: +parts[i], text: String(parts[i + 1] || "").split(/\n\n\[p\./)[0] });
       var concepts = [];
+      /* 그림 쪽: a page with no text is only taught when its photo came along ([p.N 그림]); &uncite=5,7 drops pages on purpose */
+      var uncite = (qs.get("uncite") || "").split(",").map(Number).filter(Boolean);
+      pages = pages.filter(function (p) { return uncite.indexOf(p.n) < 0 && (p.text.trim() || prompt.indexOf("[p." + p.n + " 그림]") >= 0); });
+      pages.forEach(function (p) { if (!p.text.trim()) p.text = "p." + p.n + " 그림 내용\n첨부한 사진 [p." + p.n + " 그림]에서 읽은 도식의 이름표와 사례를 정리해요."; });
       pages.slice(0, 12).forEach(function (p, j) {
         var lines = p.text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
         var head = (lines[0] || "").replace(/^[\d.\s]+/, "");
@@ -850,8 +1005,18 @@
       else out.push({ kind: "quiz", c: [c0.id], quiz: { type: "blank", t: "흐름의 마지막은 [[" + ((c0._w || [])[2] || "결과") + "]]이에요.", why: "흐름: " + ((c0._w || [])[0] || "처음") + " → " + ((c0._w || [])[1] || "핵심") + " → " + ((c0._w || [])[2] || "결과"), src: "자료" } });
       return { shorts: out };
     };
+    /* test hook: what each call received (images + their [p.N 그림] labels), read by test/fig.js */
+    var mockLog = function (kind, prompt, o) {
+      var imgs = (o && o.images) || [], labels = String(prompt).match(/\[p\.\d+ 그림\]/g) || [];
+      var ids = (String(prompt).match(/BATCH ids=([^\]]+)\]/) || [])[1] || "";
+      var rec = { kind: kind, ids: ids, model: (o && o.model) || "", tier: (o && o.modelTier) || "", images: imgs.length, types: imgs.map(function (b) { return (b && b.type) || "?"; }), bytes: imgs.map(function (b) { return (b && b.size) || 0; }), labels: labels.filter(function (x, i) { return labels.indexOf(x) === i; }), figRule: /그림 쪽\(|그림 쪽인데/.test(prompt) };
+      (W.__mockCalls = W.__mockCalls || []).push(rec);
+      try { console.info("[mock] " + JSON.stringify(rec)); } catch (e) {}
+    };
     var mockSample = async function (input, o) {
       var prompt = typeof input === "string" ? input : (input || []).map(function (m) { return m.content; }).join("\n");
+      if (/\[\[TGE1203:(PLAN|BATCH|OCR)/.test(prompt)) mockLog((prompt.match(/\[\[TGE1203:(PLAN|BATCH|OCR)/) || [])[1], prompt, o);
+      if (/\[\[TGE1203:OCR\]\]/.test(prompt)) { var ps = ((prompt.match(/학습 자료의 ([^쪽]+)쪽/) || [])[1] || "").match(/\d+/g) || []; return { text: JSON.stringify({ pages: ps.map(function (n) { return { p: +n, text: "[그림: p." + n + " 도식]\n설계상 결함 → 대체설계\n유형 | 판단 기준" }; }) }), truncated: false }; }
       if (/\[\[TGE1203:PLAN\]\]/.test(prompt)) { lastPlan = mockPlan(prompt); return { text: await stream(JSON.stringify(lastPlan), o, 700), truncated: false }; }
       if (/\[\[TGE1203:BATCH/.test(prompt)) {
         mockSample.calls = (mockSample.calls || 0) + 1;
@@ -863,7 +1028,7 @@
       return { text: "{}", truncated: false };
     };
     mockSample.json = async function (input, o) { return JSON.parse((await mockSample(input, o)).text); };
-    mockSample.limits = async function () { return { maxPromptBytes: 262144, images: { maxCount: 5, maxBytes: 20000000, mediaTypes: ["image/png", "image/jpeg"] }, modelTiers: ["quick", "default", "complex"] }; };
+    mockSample.limits = async function () { return { maxPromptBytes: 262144, images: { maxCount: +qs.get("imgmax") || 5, maxBytes: 20000000, mediaTypes: ["image/png", "image/jpeg"] }, modelTiers: ["quick", "default", "complex"] }; };
     mockSample.mock = true;
     W.claude = { use: async function (n) { return n === "sample" ? mockSample : prevClaude && prevClaude.use ? prevClaude.use(n) : null; } };
   }

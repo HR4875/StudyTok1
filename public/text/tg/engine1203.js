@@ -2158,7 +2158,10 @@
     const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} }
     throw { code: 'invalid_json', text: t };
   }
+  /* owner 12/4: every engine call asks for Opus; modelTier stays in the options as the fallback for hosts that only take a tier */
+  const MODEL = 'claude-opus-5-5';
   async function askJSON(sample, prompt, o) {
+    o = Object.assign({ model: MODEL }, o || {});
     if (typeof sample.json === 'function') return sample.json(prompt, o);
     const r = await sample(prompt, o);
     return parseJSONLoose(r && r.text);
@@ -2188,7 +2191,8 @@
     const cut = [];
     const parts = pages.map((p) => {
       const t = T[p.n];
-      const head = `[p.${p.n}]` + (p.ocr ? ' (사진을 옮겨 적은 글)' : '') + (!t && sent.includes(p.n) ? ' (글자 없음: 첨부한 사진 참고)' : !t ? ' (글자 없음)' : '');
+      const fig = sent.includes(p.n);
+      const head = `[p.${p.n}]` + (p.ocr ? (p.fig ? ' (그림 쪽: 사진에서 읽은 내용 포함)' : ' (사진을 옮겨 적은 글)') : '') + (!t && fig ? ` (글자 없음: 첨부한 사진 [p.${p.n} 그림] 참고)` : t && fig ? ` (그림이 많은 쪽: 첨부한 사진 [p.${p.n} 그림]에 글보다 많은 내용이 있다)` : !t ? ' (글자 없음)' : '');
       if (!t) return head;
       const r = prio.includes(p.n) ? rP : rO;
       if (r < 1) { cut.push(p.n); const keep = Math.floor(t.length * r); return head + '\n' + t.slice(0, keep) + ' …(생략)'; }
@@ -2325,7 +2329,7 @@
           const grp = scans.slice(i, i + maxImg);
           progress('ocr', `손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`);
           let res;
-          try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n) }), { signal: ctl.signal, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
+          try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n) }), { signal: ctl.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
           catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
           arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { pg.text = String(it.text).slice(0, 9000); pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
         }
@@ -2345,7 +2349,7 @@
       if (mat.cut.length) S.notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
       if (skipped.length) S.notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
       S.planPrompt = P.plan(args);
-      const planOpts = { signal: ctl.signal, modelTier: o.planTier || 'complex', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+      const planOpts = { signal: ctl.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
       if (o.fresh) planOpts.cache = false;
       if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
       let raw;
@@ -2396,7 +2400,7 @@
         bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
         const prompt = P.batch(bargs);
         S.batchPrompt = S.batchPrompt || prompt;
-        const bo = { signal: ctl.signal, modelTier: o.batchTier || 'default' };
+        const bo = { signal: ctl.signal, model: MODEL, modelTier: o.batchTier || 'default' };
         if (fresh || o.fresh) bo.cache = false;
         if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
         let res;
@@ -2471,7 +2475,7 @@
     return s;
   }
   function normPages(list) {
-    return arr(list).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
+    return arr(list).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, fig: !!(p.fig && p.imageBlob), chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
   }
   async function planPass(o) {
     o = o || {};
@@ -2485,30 +2489,34 @@
     const maxImg = lim && lim.images ? Math.max(1, lim.images.maxCount || 5) : 0;
     const maxBytes = (lim && lim.maxPromptBytes) || 262144;
     const notes = [];
-    let scans = pages.filter((p) => p.chars < 40 && p.imageBlob);
+    /* pages that go as photos: scans (no text layer) and figure pages (diagram / photo / table drawn as an image, little text).
+       Same path as scans: up to maxImg photos ride with the plan; more than that → each page is read into text first
+       (figure pages keep their own text and get the photo's labels, tables and captions added). */
+    let scans = pages.filter((p) => p.imageBlob && (p.chars < 40 || p.fig));
     if (maxImg && scans.length > maxImg) {
       for (let i = 0; i < scans.length; i += maxImg) {
         if (o.signal && o.signal.aborted) throw { code: 'cancelled' };
         const grp = scans.slice(i, i + maxImg);
         if (o.onStatus) try { o.onStatus(`손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`); } catch (e) {}
         let res;
-        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n) }), { signal: o.signal, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
+        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
         catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
-        arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { pg.text = String(it.text).slice(0, 9000); pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
+        arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { const got = String(it.text).slice(0, 9000); pg.text = pg.fig && pg.text.trim() ? (pg.text.trim() + '\n[사진에서 읽은 내용]\n' + got).slice(0, 12000) : got; pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
       }
       scans = scans.filter((p) => !p.ocr);
     }
     const imgPages = maxImg ? scans.slice(0, maxImg) : [];
-    const skipped = scans.filter((p) => !imgPages.includes(p)).map((p) => p.n);
+    /* a figure page that could not go as a photo still has its text: only text-less pages are 'skipped' */
+    const skipped = scans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
     if (!pages.some((p) => p.chars >= 1) && !imgPages.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
     const rep = repeatedLines(pages);
-    const args = { title: o.title || '', pageFrom: pages[0].n, pageTo: pages[pages.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), skipped, trimmed: false };
+    const args = { title: o.title || '', pageFrom: pages[0].n, pageTo: pages[pages.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: pages.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false };
     const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
     const mat = material(pages, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
     args.material = mat.text; args.trimmed = mat.cut.length > 0;
     if (mat.cut.length) notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
     if (skipped.length) notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-    const planOpts = { signal: o.signal, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+    const planOpts = { signal: o.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
     if (o.fresh) planOpts.cache = false;
     if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
     let raw;
@@ -2547,12 +2555,16 @@
     const lastC = concepts[concepts.length - 1];
     const pnums = [...new Set(concepts.flatMap((c) => arr(c.pages)))].sort((a, b) => a - b);
     const usePages = pnums.length ? pages.filter((p) => pnums.includes(p.n)) : pages;
-    const bImgs = maxImg ? usePages.filter((p) => p.chars < 40 && p.imageBlob && !p.ocr).slice(0, maxImg) : [];
-    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr).map((p) => p.n), imagePages: bImgs.map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) };
+    /* photos for this batch: figure pages its concepts cite (even when the plan read them as text: the batch draws from the
+       picture itself), then scans; concepts' first pages first, capped by the host's image count */
+    const firstP = concepts.map((c) => arr(c.pages)[0]);
+    const bImgs = maxImg ? usePages.filter((p) => p.imageBlob && (p.fig || (p.chars < 40 && !p.ocr)))
+      .sort((a, b) => (firstP.includes(b.n) - firstP.includes(a.n)) || (b.fig - a.fig) || (a.n - b.n)).slice(0, maxImg).sort((a, b) => a.n - b.n) : [];
+    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr && !p.fig).map((p) => p.n), imagePages: bImgs.map((p) => p.n), figPages: bImgs.filter((p) => p.fig).map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) };
     const fixedB = utf8(P.batch(bargs));
     const m2 = material(usePages.length ? usePages : pages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => arr(c.pages)[0]).filter(Boolean), bargs.imagePages);
     bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
-    const bo = { signal: o.signal, modelTier: o.batchTier || 'default' };
+    const bo = { signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default' };
     if (o.fresh) bo.cache = false;
     if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
     let res;

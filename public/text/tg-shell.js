@@ -73,7 +73,7 @@
       var text = "";
       if (prompt.indexOf("[StudyTok TEXT 기본 카드]") >= 0) text = JSON.stringify(mockDeck(prompt));
       if (opts && opts.onText) try { opts.onText({ text: text }); } catch (e) {}
-      return { text: text, modelApplied: "claude-sonnet-5-5", truncated: false };
+      return { text: text, modelApplied: "claude-opus-5-5", truncated: false };
     };
     mockFn.limits = async function () { return { images: true }; };
     W.claude = { use: async function (n) { return n === "sample" ? mockFn : null; } };

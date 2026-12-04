@@ -80,11 +80,15 @@
 - 오답 보기는 자료 속 실제 용어·값으로 만든다. 비유나 다른 개념의 이름을 아무렇게나 섞지 않는다. 비유로만 맞힐 수 있는 문제는 내지 않는다. extra(자료 밖) 내용은 묻지 않는다.
 - 한 묶음 안에서 퀴즈 종류를 2가지 이상 섞고, 같은 종류를 연달아 내지 않는다.`;
 
+  /* figure pages (diagram / photo / table drawn as an image, little text): the plan must turn the picture into concepts */
+  const FIGS = (figPages, figRead) => (figPages && figPages.length ? `그림 쪽(${figPages.map((p) => 'p.' + p).join(', ')})은 글보다 그림·도식·표·사진에 내용이 많다. 사진을 직접 보고 그림 속 내용(도식의 이름표와 화살표가 잇는 관계, 분류·유형, 그림 속 표의 행과 열, 사진과 캡션·사례)을 빠짐없이 개념으로 만들고 그 개념의 pages에 그 쪽 번호를 넣는다. 글자가 적다고 건너뛰거나 이름만 적고 넘어가지 않는다. 그림 속 글자는 그대로 옮긴다.\n` : '')
+    + (figRead && figRead.length ? `${figRead.map((p) => 'p.' + p).join(', ')}는 그림 쪽인데 사진 대신 "[사진에서 읽은 내용]"을 글로 붙였다. 그 내용(이름표·관계·표·사례)도 빠짐없이 개념으로 만들고 pages에 그 쪽을 넣는다.\n` : '');
+
   const PROMPTS = {
     TONE, SVG, FALLBACKS, LISTS, SHORT,
 
     /* PASS 1 — 읽고 생각하기 + 이 자료만을 위한 시각 설계 */
-    plan({ title, pageFrom, pageTo, material, imagePages, skipped, trimmed }) {
+    plan({ title, pageFrom, pageTo, material, imagePages, figPages, figRead, skipped, trimmed }) {
       return `[[TGE1203:PLAN]]
 너는 StudyTok의 학습 설계자이자 시각 디자이너다. StudyTok은 학습자가 올린 자료로 세로 숏폼(넘겨 보는 한 장짜리 설명 카드) 피드를 만든다. 카드마다 큰 제목, 네가 직접 설계한 그림 하나, 짧은 설명이 있다.
 정해진 디자인 메뉴는 없다. 이 자료를 처음 보는 사람처럼 읽고, 이 자료에 딱 맞는 시각 언어를 처음부터 설계한다.
@@ -132,22 +136,23 @@ ${LISTS}
 {"title":"자료 제목 ≤24자","material":{"what":"이 자료는 무엇인가 1~2문장","who":"누가 무엇을 위해 1문장","form":"자료 형태","goal":"다 보면 할 수 있게 되는 것 1문장","order":"이 순서인 이유 1문장","key":"정답·해설 있음|없음(기출일 때만)"},"hard":["≤4개"],"fun":["≤3개"],"design":{"world":"","style":"","terms":"","formulas":"","examples":"","quotes":"","dialogue":"","quizStyle":"","motion":"","tone":"이 자료에 맞는 말투 한 줄"},"concepts":[{"id":"c1","name":"","full":"","pages":[1],"weight":2,"hook":"","hookType":"착각|숫자|장면|예측|결과","answer":"","what":"","def":"","keep":"","confuse":"","trap":"","exam":"","fun":"","analogy":"","limit":"","how":"","visual":"","motion":"크게|등장만","qs":[문항번호],"span":"첫~끝","count":0}]}
 
 자료: ${title || '제목 없음'} (${pageFrom}~${pageTo}쪽)
-${imagePages && imagePages.length ? `글자가 없는 쪽(${imagePages.map((p) => 'p.' + p).join(', ')})은 사진으로 첨부했다. 첨부 순서가 쪽 순서다. 손글씨·스캔이면 직접 읽어서 내용에 넣는다.\n` : ''}${skipped && skipped.length ? `${skipped.map((p) => 'p.' + p).join(', ')}는 글자도 사진도 없다. 지어내지 말고 다루지 않는다.\n` : ''}${trimmed ? '자료가 길어서 일부 쪽은 끝이 "…(생략)"으로 잘렸다. hard에 한 줄로 적는다.\n' : ''}
+${imagePages && imagePages.length ? `첨부한 사진 ${imagePages.length}장은 이 자료의 쪽 사진이다. 첨부 순서대로 ${imagePages.map((p) => '[p.' + p + ' 그림]').join(', ')}. 손글씨·스캔이면 직접 읽어서 내용에 넣는다.\n` : ''}${FIGS(figPages, figRead)}${skipped && skipped.length ? `${skipped.map((p) => 'p.' + p).join(', ')}는 글자도 사진도 없다. 지어내지 말고 다루지 않는다.\n` : ''}${trimmed ? '자료가 길어서 일부 쪽은 끝이 "…(생략)"으로 잘렸다. hard에 한 줄로 적는다.\n' : ''}
 <자료>
 ${material}
 </자료>`;
     },
 
     /* PASS 0 — scanned pages → text, only when they exceed one call's image cap */
-    transcribe({ pages }) {
+    transcribe({ pages, figs }) {
       return `[[TGE1203:OCR]]
-첨부한 사진은 학습 자료의 ${pages.map((p) => 'p.' + p).join(', ')}쪽이다(첨부 순서 = 쪽 순서). 손글씨·스캔일 수 있다.
+첨부한 사진은 학습 자료의 ${pages.map((p) => 'p.' + p).join(', ')}쪽이다(첨부 순서대로 ${pages.map((p) => '[p.' + p + ' 그림]').join(', ')}). 손글씨·스캔일 수 있다.
 각 쪽의 글·수식·표를 보이는 그대로 옮겨 적는다. 수식은 $...$, 표는 한 행씩 " | "로 구분, 그림은 [그림: 무엇을 그렸고 이름표가 무엇인지] 한 줄. 읽을 수 없는 부분은 [판독 불가]. 내용을 보태거나 고치지 않는다.
+${figs && figs.length ? `${figs.map((p) => 'p.' + p).join(', ')}는 그림·도식·사진이 내용의 대부분인 쪽이다. 그림을 한 줄로 줄이지 말고 [그림: 제목] 다음 줄부터 이름표를 하나씩, 화살표·선이 잇는 관계는 "가 → 나", 그림 속 표는 행마다 " | ", 사진은 [사진: 무엇이 보이는지]와 캡션·사례 설명을 글자 그대로 적는다.\n` : ''}
 출력: JSON 하나만. {"pages":[{"p":쪽번호,"text":"옮겨 적은 글"}]}`;
     },
 
     /* PASS 2 — 숏폼 묶음: 4-6 concepts per call, drawn against the design brief */
-    batch({ plan, concepts, source, imagePages, isFirst, isLast, prevTitles, ocrPages }) {
+    batch({ plan, concepts, source, imagePages, figPages, isFirst, isLast, prevTitles, ocrPages }) {
       const brief = { title: plan.title, material: plan.material, hard: plan.hard, fun: plan.fun, design: plan.design, all: plan.concepts.map((c) => c.id + ' ' + c.name).join(' / ') };
       const hasQs = concepts.some((c) => c.qs && c.qs.length);
       const isList = concepts.some((c) => c.span);
@@ -167,7 +172,7 @@ ${material}
 - 그림 속 글은 자료 내용 그대로 정확하게. 숫자·기호·고유명사를 틀리지 않는다. 한 장면의 글자 덩어리는 6개, 숫자는 3개까지, 노랑 강조는 한 곳만. 넘치면 숏폼을 둘로 나눈다.
 - 확인 숏폼: 개념 숏폼 2~3개마다 1개, 이번 묶음에 ${quizN}개 안팎. 방금 본 개념의 헷갈리는 점을 묻는다. 설계의 quizStyle을 따른다. weight 3이고 trap이 있는 개념은 그 함정을 꼭 묻는다(정확한 틀린 문장으로 만든 OX가 좋다).
 ${hasQs ? `- 기출 문항: 개념에 qs가 있으면 그 문항을 하나도 빠짐없이 확인 숏폼으로 살린다. 원래 문제를 줄이지 말고 옮기고(quiz에 "n":문항번호), 지문·코드·사례는 quiz.ctx {"lines":[…],"cap":"출처"}에 빠짐없이 둔다. ${key === '있음' ? '자료에 정답·해설이 있으니 정답과 why는 자료에서 가져오고 "src":"자료".' : '자료에 정답·해설이 없으면 네가 풀고 "src":"AI"로 밝힌다. 확실하지 않은 문항은 why에 "확인 필요"라고 쓴다.'} 연달아 2문항까지만 두고 사이에 그 유형을 푸는 전략 개념 숏폼을 둔다.\n` : ''}${isList ? '- span이 있는 개념은 그 범위의 항목을 빠짐없이 담되, 한 카드에 4개까지로 나누고 아래 목록형 규칙대로 보여 주는 방식을 돌려 쓴다.\n' : ''}- 근거: 개념 숏폼에는 "source":{"page":쪽,"quote":"원문을 글자 그대로 15~120자"}를 붙인다. 조건·예외가 이어지면 끝까지 옮긴다.
-${ocrPages && ocrPages.length ? `- p.${ocrPages.join(', p.')}은 손글씨·스캔을 옮겨 적은 글이다. [판독 불가] 자리는 채우지 않고, 그 바로 옆 내용은 퀴즈로 묻지 않는다.\n` : ''}${imagePages && imagePages.length ? `- p.${imagePages.join(', p.')}은 사진으로 첨부했다. 그 쪽의 그림·표 내용도 그림으로 다시 그려 설명할 수 있다.\n` : ''}${isFirst ? '- 첫 숏폼은 이 자료 전체를 한 장면으로 보여주는 도입이어도 좋다(그래도 첫 개념을 다룬다).\n' : ''}${prevTitles && prevTitles.length ? `- 바로 앞 카드 제목: ${prevTitles.join(' / ')}. 이어지는 흐름으로 쓴다.\n` : ''}${isLast ? '- 마지막 정리 카드와 빠짐 확인표는 앱이 만든다. 만들지 않는다.\n' : ''}
+${ocrPages && ocrPages.length ? `- p.${ocrPages.join(', p.')}은 손글씨·스캔을 옮겨 적은 글이다. [판독 불가] 자리는 채우지 않고, 그 바로 옆 내용은 퀴즈로 묻지 않는다.\n` : ''}${imagePages && imagePages.length ? `- 첨부한 사진은 첨부 순서대로 ${imagePages.map((p) => '[p.' + p + ' 그림]').join(', ')}이다. 그 쪽의 그림·표 내용도 그림으로 다시 그려 설명할 수 있다.\n` : ''}${figPages && figPages.length ? `- 그림 쪽(${figPages.map((p) => 'p.' + p).join(', ')})을 근거로 한 개념은 사진을 직접 보고 그림 속 내용(도식의 이름표와 관계, 그림 속 표의 칸, 사진과 캡션·사례)을 빠짐없이 카드에 옮긴다. 이름만 말하고 넘어가지 않는다. source.page는 그 쪽 번호, quote는 그림 속 글자(제목·이름표·캡션)를 그대로 옮긴다. 사진을 베끼지 말고 SVG로 다시 그린다.\n` : ''}${isFirst ? '- 첫 숏폼은 이 자료 전체를 한 장면으로 보여주는 도입이어도 좋다(그래도 첫 개념을 다룬다).\n' : ''}${prevTitles && prevTitles.length ? `- 바로 앞 카드 제목: ${prevTitles.join(' / ')}. 이어지는 흐름으로 쓴다.\n` : ''}${isLast ? '- 마지막 정리 카드와 빠짐 확인표는 앱이 만든다. 만들지 않는다.\n' : ''}
 ${TONE}
 
 ${SVG}
