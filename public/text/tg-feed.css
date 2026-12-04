@@ -1,0 +1,187 @@
+/* StudyTok TEXT 최신 — 12/4 피드 개편: vertical pager, card pages, memo notes, action rail, page dots, coach marks,
+   wait-screen game slot. Palette: ground #F2F4F6, ink #191F28, gray #6B7684, one blue #0A5FC4 (#64A8FF on dark),
+   yellow only on key words / the source marker, red only for wrong. No shadows, no text-shadow. */
+
+/* ---------- pager: no native scroll / snap; the finger drives scrollTop (tg-feed.js) ---------- */
+.film .fscroll[data-tgpager] { overflow: hidden !important; scroll-snap-type: none; touch-action: none; overscroll-behavior: contain; }
+.film .fscroll[data-tgpager] .fitem { scroll-snap-align: none; }
+.film .fscroll[data-tgpager] .flayer { will-change: auto; }
+
+/* ---------- one card page ---------- */
+.film .tgpage { position: absolute; inset: 0; }
+.film .tgcbox { position: absolute; border-radius: 24px; overflow: hidden; background: #F5F9FF; }
+.film .tgcbox > .tgstage { position: absolute; inset: 0; }
+.film .tgpage .tgew .think-btn { display: none; } /* '생각 보기' moved into the 왜? 노트 (이렇게 그린 이유) */
+.tgflash { position: absolute; left: 50%; top: 50%; z-index: 9; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(25, 31, 40, .82); color: #fff; display: grid; place-items: center; font: 800 28px/1 "Wanted Sans Variable", "Wanted Sans", sans-serif; pointer-events: none; animation: tgflash .7s ease-out both; }
+@keyframes tgflash { 0% { opacity: 0; transform: scale(.8); } 20% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+
+/* quiz page next to the rail: room on the right */
+.film .watch.feed[data-tgrail="1"] .fitem[data-kind="quiz"] .tquiz { padding-right: 56px; }
+/* the quiz sheet is open: the rail steps aside (horizontal swipes still open the notes) */
+.film .wcol:has(.fitem.is-active .tsheet-wrap) .tgrail { visibility: hidden; }
+
+/* ---------- action rail (shorts style, right column) ---------- */
+.tgrail { position: absolute; z-index: 6; width: 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 12px; }
+.tgrail[hidden] { display: none; }
+.tgr-b { width: 44px; min-height: 44px; padding: 0; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; color: #191F28; -webkit-tap-highlight-color: transparent; }
+.tgr-c { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 1px solid #E5E8EB; display: grid; place-items: center; box-sizing: border-box; transition: transform .12s; }
+.tgr-c svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tgr-l { font: 700 13px/1.2 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; white-space: nowrap; }
+.tgr-b:active .tgr-c { transform: scale(.96); }
+.tgr-b[aria-pressed="true"] { color: #0A5FC4; }
+.tgr-b[aria-pressed="true"] .tgr-c svg { fill: currentColor; }
+.tgr-b[aria-pressed="true"] .tgr-l { color: #0A5FC4; }
+.tgr-b:focus-visible { outline: none; }
+.tgr-b:focus-visible .tgr-c { outline: 2px solid #0A5FC4; outline-offset: 2px; }
+
+/* ---------- page dots (this episode) ---------- */
+.tgind { position: absolute; z-index: 6; width: 6px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.tgind[hidden] { display: none; }
+.tgind i { display: block; width: 6px; height: 6px; border-radius: 3px; background: #D1D6DB; box-sizing: border-box; transition: height .2s, background-color .2s; }
+.tgind i.on { height: 18px; background: #0A5FC4; }
+.tgind i.q { background: transparent; border: 1.5px solid #B0B8C1; }
+.tgind i.q.on { border-color: #0A5FC4; }
+.tgind.track { gap: 0; }
+.tgind .tgi-track { position: relative; width: 3px; height: 120px; margin-left: 1.5px; border-radius: 2px; background: #D1D6DB; }
+.tgind .tgi-track b { position: absolute; left: 0; width: 3px; border-radius: 2px; background: #0A5FC4; transition: top .2s; }
+.tgsr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- memo notes (왜? / 원문): solid paper, tilted pull-out ---------- */
+.tgmemo-bg { position: absolute; inset: 0; z-index: 19; background: rgba(25, 31, 40, .36); opacity: 0; touch-action: none; }
+.tgmemo { position: absolute; z-index: 20; top: 68px; bottom: 12px; width: min(88%, 420px); display: flex; flex-direction: column; box-sizing: border-box; background: #fff; border: 1px solid #E5E8EB; border-radius: 20px; color: #191F28; touch-action: pan-y; overflow: hidden; will-change: transform; }
+.tgmemo.from-l { left: 12px; transform-origin: 0% 100%; }
+.tgmemo.from-r { right: 12px; transform-origin: 100% 100%; }
+.tgm-tab { position: absolute; top: 14px; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; }
+.tgmemo.from-l .tgm-tab { right: 18px; }
+.tgmemo.from-r .tgm-tab { left: 18px; }
+.tgm-head { display: flex; align-items: flex-start; gap: 4px; padding: 4px 18px 8px 4px; }
+.tgmemo.from-r .tgm-head { flex-direction: row-reverse; padding: 4px 4px 8px 18px; }
+.tgm-x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; color: #6B7684; display: grid; place-items: center; cursor: pointer; }
+.tgm-x svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.tgm-ht { flex: 1; min-width: 0; padding-top: 30px; }
+.tgm-ht b { display: block; font: 700 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #0A5FC4; }
+.tgm-ht h3 { margin: 4px 0 0; font: 800 20px/1.35 "Wanted Sans Variable", "Wanted Sans", sans-serif; letter-spacing: -0.02em; color: #191F28; word-break: keep-all; }
+.tgm-file { display: block; margin-top: 4px; font: 600 13px/1.4 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tgm-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 20px 28px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #F2F4F6 27px, #F2F4F6 28px); background-attachment: local; }
+.tgm-in { font: 500 17px/1.6 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; word-break: keep-all; }
+.tgm-sec { margin: 0 0 18px; }
+.tgm-sec h4 { margin: 0 0 4px; font: 700 13px/1.4 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; }
+.tgm-sec p { margin: 0 0 6px; }
+.tgm-sec ul { margin: 0; padding: 0 0 0 18px; }
+.tgm-sec li { margin: 0 0 6px; }
+.tgm-sec small { font-size: 13px; color: #6B7684; }
+.tgm-in mark.tghl { background: none; padding: 0; font-weight: 700; }
+.tgm-keep { font-weight: 800; color: #0A5FC4; }
+.tgm-big { font-weight: 700; }
+.tgm-sub, .tgm-src { font-size: 15px; color: #4E5968; }
+.tgm-src { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #6B7684; }
+.tgm-chip { display: inline-block; margin-top: 4px; padding: 3px 8px; border-radius: 6px; background: #F2F4F6; color: #6B7684; font: 700 13px/1.4 "Pretendard Variable", Pretendard, sans-serif; }
+.tgm-star { color: #0A5FC4; }
+.tgm-ans { font-weight: 800; color: #0A5FC4; }
+.tgm-trap { display: block; color: #E5342B; font-size: 15px; font-weight: 600; }
+.tgm-rows { list-style: none; padding: 0 !important; }
+.tgm-rows li { display: flex; flex-direction: column; gap: 2px; padding: 0 0 10px; }
+.tgm-rows b { color: #0A5FC4; }
+.tgm-def { font-size: 15px; color: #333D4B; }
+.tgm-lock { margin: 8px 0 12px; font-weight: 600; color: #333D4B; }
+.tgm-hintbtn { height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #FFD43B; color: #191F28; font: 700 15px/36px "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgm-hint { margin: 10px 0 0; padding: 12px 14px; border-radius: 12px; background: #F2F4F6; font-size: 15px; }
+.tgm-swap { min-height: 44px; margin-top: 4px; padding: 0 14px; border: 1px solid #C9E2FF; border-radius: 12px; background: #fff; color: #0A5FC4; font: 700 15px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgm-dev { margin-top: 16px; padding: 10px 12px; border-radius: 12px; background: #F2F4F6; font-size: 13px; line-height: 1.5; }
+.tgm-dev summary { font-weight: 700; color: #6B7684; cursor: pointer; }
+.tgm-dev dl { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+.tgm-dev dt { color: #6B7684; font-weight: 700; }
+.tgm-dev dd { margin: 0; word-break: break-all; }
+/* 원문 노트 */
+.tgm-page { margin: 0 0 16px; }
+.tgm-page.loading { min-height: 120px; display: grid; place-items: center; }
+.tgm-pimg { position: relative; border: 1px solid #E5E8EB; border-radius: 8px; overflow: hidden; background: #fff; }
+.tgm-pimg img { display: block; width: 100%; height: auto; }
+.tgm-marker { position: absolute; border-radius: 2px; background: rgba(255, 212, 59, .45); mix-blend-mode: multiply; transform: scaleX(0); transform-origin: 0 50%; transition: transform .35s ease-out; }
+.tgm-marker.on { transform: none; }
+.tgm-note { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #6B7684; }
+.tgm-cite { margin: 0 0 16px; }
+.tgm-pagetext { padding: 14px 16px; border-radius: 12px; border: 1px solid #E5E8EB; background: #fff; font-size: 15px; line-height: 1.7; white-space: pre-wrap; color: #333D4B; }
+.tgm-mark-t { background: linear-gradient(transparent 55%, #FFD43B 55%); color: inherit; padding: 0 1px; }
+.tgm-quote { margin: 0; padding: 10px 14px; border-left: 3px solid #0A5FC4; background: #fff; font-size: 16px; line-height: 1.6; }
+.tgm-ground { margin: 0; font-size: 13px; font-weight: 700; color: #6B7684; }
+.tgm-ground.ok { color: #0A5FC4; }
+.tgm-ground i { font-style: normal; margin-right: 4px; }
+
+/* ---------- coach marks (first visit only) ---------- */
+.tgcoach { position: absolute; inset: 0; z-index: 7; pointer-events: none; transition: opacity .3s; }
+.tgcoach.out { opacity: 0; }
+.tgc-tab { position: absolute; padding: 10px 8px; background: #fff; border: 1px solid #E5E8EB; color: #191F28; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; }
+.tgc-tab.l { border-radius: 0 10px 10px 0; transform: translate(0, -50%); border-left: 0; animation: tgc-wig-l .6s ease-in-out .4s 1 both; }
+.tgc-tab.r { border-radius: 10px 0 0 10px; transform: translate(-100%, -50%); border-right: 0; animation: tgc-wig-r .6s ease-in-out .4s 1 both; }
+@keyframes tgc-wig-l { 0%, 100% { transform: translate(0, -50%); } 50% { transform: translate(8px, -50%); } }
+@keyframes tgc-wig-r { 0%, 100% { transform: translate(-100%, -50%); } 50% { transform: translate(calc(-100% - 8px), -50%); } }
+.tgc-pill, .tgc-up { position: absolute; transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; background: rgba(25, 31, 40, .88); color: #fff; font: 700 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; white-space: nowrap; }
+.tgc-up b { display: inline-block; animation: film-bob 1.2s ease-in-out infinite; }
+.tgc-rail { position: absolute; transform: translateX(-100%); font: 700 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tgc-tab.l, .tgc-tab.r, .tgc-up b { animation: none; } .tgflash { animation: none; opacity: 0; } }
+
+/* finish: 건너뛴 문제 */
+.tgskiprow { margin: 12px 0 0; text-align: center; }
+.tgskip { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--b50, #E8F3FF); color: var(--t-blue-ink, #0A5FC4); font: 700 15px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+
+/* debug panel: 피드 실험 */
+.tgdbg-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.tgdbg-chip { min-height: 32px; padding: 0 10px; border: 1px solid #D1D6DB; border-radius: 999px; background: #fff; color: #191F28; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgdbg-chip[aria-pressed="true"] { background: #0A5FC4; border-color: #0A5FC4; color: #fff; }
+.tgdbg-n { margin: 6px 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13px; }
+.tgdbg-n dt { font-weight: 700; }
+.tgdbg-n dd { margin: 0; }
+
+/* ---------- dark: the card and the notes stay light; the rail sits on #101215 ---------- */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .film .tgcbox { outline: 1px solid #2C3036; }
+  html:not([data-theme="light"]) .tgr-b { color: #F2F4F6; }
+  html:not([data-theme="light"]) .tgr-c { background: #202027; border-color: #2C3036; }
+  html:not([data-theme="light"]) .tgr-l { color: #9E9EA4; }
+  html:not([data-theme="light"]) .tgr-b[aria-pressed="true"], html:not([data-theme="light"]) .tgr-b[aria-pressed="true"] .tgr-l { color: #64A8FF; }
+  html:not([data-theme="light"]) .tgind i { background: #3A3F45; }
+  html:not([data-theme="light"]) .tgind i.on { background: #64A8FF; }
+  html:not([data-theme="light"]) .tgind i.q { background: transparent; border-color: #4E5968; }
+  html:not([data-theme="light"]) .tgind i.q.on { border-color: #64A8FF; }
+  html:not([data-theme="light"]) .tgind .tgi-track { background: #3A3F45; }
+  html:not([data-theme="light"]) .tgind .tgi-track b { background: #64A8FF; }
+  html:not([data-theme="light"]) .tgmemo-bg { background: rgba(0, 0, 0, .5); }
+  html:not([data-theme="light"]) .tgmemo { background: #F5F9FF; border-color: #2C3036; }
+  html:not([data-theme="light"]) .tgm-body { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #E8EEF6 27px, #E8EEF6 28px); }
+  html:not([data-theme="light"]) .tgc-rail { color: #9E9EA4; }
+  html:not([data-theme="light"]) .tgdbg-chip { background: #202027; border-color: #2C3036; color: #F2F4F6; }
+  html:not([data-theme="light"]) .tgdbg-chip[aria-pressed="true"] { background: #64A8FF; border-color: #64A8FF; color: #101215; }
+}
+html[data-theme="dark"] .film .tgcbox { outline: 1px solid #2C3036; }
+html[data-theme="dark"] .tgr-b { color: #F2F4F6; }
+html[data-theme="dark"] .tgr-c { background: #202027; border-color: #2C3036; }
+html[data-theme="dark"] .tgr-l { color: #9E9EA4; }
+html[data-theme="dark"] .tgr-b[aria-pressed="true"], html[data-theme="dark"] .tgr-b[aria-pressed="true"] .tgr-l { color: #64A8FF; }
+html[data-theme="dark"] .tgind i { background: #3A3F45; }
+html[data-theme="dark"] .tgind i.on { background: #64A8FF; }
+html[data-theme="dark"] .tgind i.q { background: transparent; border-color: #4E5968; }
+html[data-theme="dark"] .tgind i.q.on { border-color: #64A8FF; }
+html[data-theme="dark"] .tgind .tgi-track { background: #3A3F45; }
+html[data-theme="dark"] .tgind .tgi-track b { background: #64A8FF; }
+html[data-theme="dark"] .tgmemo-bg { background: rgba(0, 0, 0, .5); }
+html[data-theme="dark"] .tgmemo { background: #F5F9FF; border-color: #2C3036; }
+html[data-theme="dark"] .tgm-body { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #E8EEF6 27px, #E8EEF6 28px); }
+html[data-theme="dark"] .tgc-rail { color: #9E9EA4; }
+html[data-theme="dark"] .tgdbg-chip { background: #202027; border-color: #2C3036; color: #F2F4F6; }
+html[data-theme="dark"] .tgdbg-chip[aria-pressed="true"] { background: #64A8FF; border-color: #64A8FF; color: #101215; }
+
+/* ---------- wait screen (owner 12/4 #4): status block of fixed height, then the game slot that never moves ---------- */
+.toss .film .twait .twstat { height: 104px; overflow: hidden; }
+.toss .film .twait .twstat .thead { margin: 8px 0 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toss .film .twait .twstat .teta { margin: 10px 0 0; min-height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toss .film .twait .trun { position: sticky; top: 0; z-index: 3; margin: 0 0 16px; }
+.toss .film .twait .trun .runner-hud { min-height: 32px; }
+.toss .film .twait .trun > .t6 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* memo paper is flat (no shadows), hidden hints stay hidden, engine small labels keep the 12px floor after card scaling */
+.tgmemo, .tgmemo-bg { box-shadow: none !important; }
+.tgm-hint[hidden] { display: none !important; }
+.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--u, 1))) !important; }
+/* diagram text: the SVG draws at ~0.75x inside a 338px card, so 17px units keep it ≥12px on screen */
+.tgpage .tge .v-scene svg.scene, .tgpage .tge .scene .t-body, .tgpage .tge .scene .t-cap { font-size: 17px; }
+.tgm-x:focus-visible { outline-offset: -3px; }

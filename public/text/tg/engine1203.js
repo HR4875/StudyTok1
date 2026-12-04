@@ -1,0 +1,2584 @@
+/* =====================================================================
+   텍스트 그래픽 엔진1203 (TGE1203) — StudyTok TEXT
+   Pure, subject-neutral engine: the model reads a PDF, designs a visual
+   language for THAT material, and draws each concept as a constrained SVG
+   scene. This file validates, sanitizes, lays out and animates it.
+   API: window.TGE1203 (see SCHEMA.md). Fallback primitives come from engine A1.
+   ===================================================================== */
+(function () {
+  'use strict';
+  'use strict';
+
+  /* ---------------- small utils ---------------- */
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const str = (s) => (s == null ? '' : typeof s === 'string' ? s : typeof s === 'number' ? String(s) : typeof s === 'object' && (s.l || s.t || s.text) ? String(s.l || s.t || s.text) : String(s));
+  function clampS(s, n) {
+    s = str(s).replace(/\s+/g, ' ').trim();
+    if (s.length > n) s = s.slice(0, n - 1).trimEnd() + '…';
+    // never leave a dangling marker
+    if ((s.match(/==/g) || []).length % 2) s = s.replace(/==(?!.*==)/, '');
+    if ((s.match(/\$/g) || []).length % 2) s = s.replace(/\$(?!.*\$)/, '');
+    return s;
+  }
+  /* code lines: keep leading spaces (tabs -> 2 spaces), never add '…'; too long -> null (caller falls back) */
+  function clampCode(s, n) {
+    s = str(s).replace(/\t/g, '  ').replace(/\r/g, '').replace(/\s+$/, '');
+    return s.length > n ? null : s;
+  }
+  const plain = (s) => str(s).replace(/==|\*\*|\$/g, '');
+  const arr = (a) => (Array.isArray(a) ? a : a == null ? [] : [a]);
+  const num = (v, d) => { const n = typeof v === 'number' ? v : parseFloat(v); return isFinite(n) ? n : d; };
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  let UID = 0;
+  const uid = () => 'tg' + (++UID);
+
+  /* approximate text width for SVG layout (Wanted Sans) */
+  function tw(s, fs) {
+    let w = 0;
+    for (const ch of String(s)) {
+      const c = ch.codePointAt(0);
+      if (c > 0x2e80) w += fs * 0.95;
+      else if (ch === ' ') w += fs * 0.27;
+      else if (/[il.,:;'|!()\[\]]/.test(ch)) w += fs * 0.3;
+      else if (/[A-Z0-9#%&@MWmw]/.test(ch)) w += fs * 0.64;
+      else w += fs * 0.53;
+    }
+    return w;
+  }
+  function wrap(s, maxW, fs, maxLines) {
+    s = plain(s);
+    const words = s.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    const push = (l) => lines.push(l);
+    for (const w of words) {
+      const cand = cur ? cur + ' ' + w : w;
+      if (tw(cand, fs) <= maxW) { cur = cand; continue; }
+      if (cur) push(cur);
+      if (tw(w, fs) <= maxW) { cur = w; continue; }
+      // break long word by characters
+      let piece = '';
+      for (const ch of w) {
+        if (tw(piece + ch, fs) > maxW && piece) { push(piece); piece = ch; } else piece += ch;
+      }
+      cur = piece;
+    }
+    if (cur) push(cur);
+    if (maxLines && lines.length > maxLines) {
+      const keep = lines.slice(0, maxLines);
+      keep[maxLines - 1] = keep[maxLines - 1].replace(/.$/, '…');
+      return keep;
+    }
+    return lines.length ? lines : [''];
+  }
+  // arrowhead drawn as its own element so it can appear when its line finishes drawing
+  function arrowHead(x, y, ang, cls, delayAttr) {
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${((ang * 180) / Math.PI).toFixed(1)})"><path d="M-7 -5.5L0.5 0L-7 5.5" class="${cls}" data-a="pop" ${delayAttr}/></g>`;
+  }
+  function hash(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+  /* ---------------- mini math (TeX-lite -> HTML) ---------------- */
+  const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', omega: 'ω', rho: 'ρ', eta: 'η', kappa: 'κ', nu: 'ν', xi: 'ξ', chi: 'χ', psi: 'ψ', zeta: 'ζ', iota: 'ι', Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Sigma: 'Σ', Phi: 'Φ', Omega: 'Ω', Pi: 'Π', Psi: 'Ψ', Xi: 'Ξ' };
+  const SYM = { cdot: '·', times: '×', div: '÷', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', sim: '∼', to: '→', rightarrow: '→', leftarrow: '←', Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔', leftrightarrow: '↔', iff: '⇔', implies: '⇒', infty: '∞', sum: '∑', prod: '∏', int: '∫', oint: '∮', partial: '∂', nabla: '∇', in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃', cup: '∪', cap: '∩', emptyset: '∅', varnothing: '∅', forall: '∀', exists: '∃', neg: '¬', lnot: '¬', land: '∧', lor: '∨', wedge: '∧', vee: '∨', angle: '∠', degree: '°', circ: '°', perp: '⊥', parallel: '∥', therefore: '∴', because: '∵', propto: '∝', cdots: '⋯', ldots: '…', dots: '…', quad: '\u2003', qquad: '\u2003\u2003', ',': '\u2009', ';': '\u2005', '!': '', '%': '%', '{': '{', '}': '}', '_': '_', '#': '#', '&': '&amp;', triangle: '△', square: '□', prime: '′', hbar: 'ħ', ell: 'ℓ', Re: 'ℜ', Im: 'ℑ', aleph: 'ℵ', langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', mid: '|', vert: '|', star: '⋆', oplus: '⊕', otimes: '⊗', uparrow: '↑', downarrow: '↓', mapsto: '↦', rightleftharpoons: '⇌', leftrightharpoons: '⇋', longrightarrow: '⟶', longleftarrow: '⟵', Longrightarrow: '⟹', rightharpoonup: '⇀', bullet: '•', checkmark: '✓', deg: '°', gets: '←', ll: '≪', gg: '≫', cong: '≅', simeq: '≃' };
+  const FN = new Set(['sin', 'cos', 'tan', 'log', 'ln', 'exp', 'lim', 'max', 'min', 'det', 'sec', 'csc', 'cot', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh', 'mod', 'gcd', 'lcm', 'dim', 'ker', 'deg', 'arg', 'Pr', 'Var', 'Cov', 'E']);
+  function mathHTML(src) {
+    const s = String(src);
+    let i = 0;
+    const isL = (c) => c && /[a-zA-Z]/.test(c);
+    function rawGroup() {
+      while (s[i] === ' ') i++;
+      if (s[i] !== '{') return s[i++] || '';
+      let depth = 0, out = '';
+      i++;
+      while (i < s.length) { const c = s[i++]; if (c === '{') depth++; else if (c === '}') { if (!depth) break; depth--; } out += c; }
+      return out;
+    }
+    function group() {
+      while (s[i] === ' ') i++;
+      if (s[i] === '{') { i++; const o = seq('}'); i++; return o; }
+      return atom();
+    }
+    function seq(end) { let o = ''; let guard = 0; while (i < s.length && s[i] !== end && guard++ < 5000) o += item(); return o; }
+    function item() {
+      let base = atom();
+      for (let g = 0; g < 4; g++) {
+        if (s[i] === '^') { i++; base += '<sup>' + group() + '</sup>'; }
+        else if (s[i] === '_') { i++; base += '<sub>' + group() + '</sub>'; }
+        else if (s[i] === "'") { i++; base += '′'; }
+        else break;
+      }
+      return base;
+    }
+    function atom() {
+      const c = s[i];
+      if (c === undefined) return '';
+      if (c === '\\') {
+        i++;
+        let name = '';
+        if (isL(s[i])) { while (isL(s[i])) name += s[i++]; } else name = s[i++] || '';
+        if (name === 'frac' || name === 'dfrac' || name === 'tfrac') { const a = group(), b = group(); return '<span class="mf"><span class="mn">' + a + '</span><span class="md">' + b + '</span></span>'; }
+        if (name === 'sqrt') { let idx = ''; if (s[i] === '[') { i++; idx = seq(']'); i++; } const a = group(); return '<span class="msq">' + (idx ? '<sup class="mrx">' + idx + '</sup>' : '') + '<span class="mrs">√</span><span class="mri">' + a + '</span></span>'; }
+        if (name === 'text' || name === 'mathrm' || name === 'textbf' || name === 'operatorname' || name === 'mbox') return '<span class="mt">' + esc(rawGroup()) + '</span>';
+        if (name === 'vec' || name === 'overline' || name === 'bar' || name === 'hat' || name === 'overrightarrow') { const a = group(); return '<span class="mov' + (name === 'vec' || name === 'overrightarrow' ? ' mvec' : '') + '">' + a + '</span>'; }
+        if (name === 'left' || name === 'right' || name === 'big' || name === 'Big' || name === 'displaystyle') return atom();
+        if (GREEK[name]) return '<span class="mg">' + GREEK[name] + '</span>';
+        if (SYM[name] !== undefined) { const v = SYM[name]; return /[=≤≥≠≈≡→←⇒⇔↔∈∉⊂⊆∪∩∝×÷±·]/.test(v) ? '<span class="mo">' + v + '</span>' : v; }
+        if (FN.has(name)) return '<span class="mfn">' + name + '</span>';
+        if (name === 'xrightarrow' || name === 'xleftarrow') { let under = ''; if (s[i] === '[') { i++; under = seq(']'); i++; } const a = group(); return '<span class="mxa"><span class="mxa-t">' + a + '</span><span class="mxa-a">' + (name === 'xrightarrow' ? '⟶' : '⟵') + '</span>' + (under ? '<span class="mxa-b">' + under + '</span>' : '') + '</span>'; }
+        if (name === 'ce') return chemHTML(rawGroup());
+        // unknown command: show its argument (if any), never the command name
+        while (s[i] === ' ') i++;
+        return s[i] === '{' ? group() : '';
+      }
+      if (c === '{') { i++; const o = seq('}'); i++; return o; }
+      if (c === '}') { i++; return ''; }
+      if (isL(c)) {
+        let w = '';
+        while (isL(s[i])) w += s[i++];
+        if (FN.has(w) && w.length > 1) return '<span class="mfn">' + w + '</span>';
+        return w.split('').map((ch) => '<i>' + ch + '</i>').join('');
+      }
+      if (/[0-9]/.test(c)) { let w = ''; while (i < s.length && (/[0-9.]/.test(s[i]) || (s[i] === ',' && /[0-9]/.test(s[i + 1] || '') && /[0-9]/.test(s[i - 1] || '')))) w += s[i++]; return w; }
+      i++;
+      if (c === ' ') { const p = s[i - 2], n = s[i]; return (p && p.charCodeAt(0) > 0x2e80) || (n && n.charCodeAt(0) > 0x2e80) ? ' ' : ''; }
+      if (c === '*') return '<span class="mo">·</span>';
+      if (c === '-') return '<span class="mo">−</span>';
+      if ('+=<>'.indexOf(c) >= 0) return '<span class="mo">' + esc(c) + '</span>';
+      if (c === '~') return '\u2009';
+      if (c === ',') return ',\u2009';
+      return esc(c);
+    }
+    let out = '';
+    let guard = 0;
+    while (i < s.length && guard++ < 5000) out += item();
+    return out;
+  }
+
+  /* \ce{...}: upright element symbols, digits after a symbol/bracket -> subscript, ^charges -> superscript */
+  function chemHTML(src) {
+    const s = String(src);
+    let out = '', i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (s.startsWith('<=>', i)) { out += '<span class="mo">⇌</span>'; i += 3; continue; }
+      if (s.startsWith('->', i)) { out += '<span class="mo">⟶</span>'; i += 2; continue; }
+      if (c === '^') {
+        i++;
+        let sup = '';
+        if (s[i] === '{') { i++; while (i < s.length && s[i] !== '}') sup += s[i++]; i++; } else { while (i < s.length && /[0-9+\-]/.test(s[i])) sup += s[i++]; }
+        out += '<sup>' + esc(sup.replace(/-/g, '−')) + '</sup>'; continue;
+      }
+      if (c === '_') { i++; let sub = ''; if (s[i] === '{') { i++; while (i < s.length && s[i] !== '}') sub += s[i++]; i++; } else sub = s[i++] || ''; out += '<sub>' + esc(sub) + '</sub>'; continue; }
+      if (/[0-9]/.test(c)) {
+        let w = ''; while (i < s.length && /[0-9]/.test(s[i])) w += s[i++];
+        const prev = out.replace(/<[^>]*>/g, '').slice(-1);
+        out += /[A-Za-z)\]]/.test(prev) ? '<sub>' + w + '</sub>' : w; continue;
+      }
+      if (c === '+') { out += /\s/.test(s[i - 1] || ' ') ? '<span class="mo">+</span>' : '<sup>+</sup>'; i++; continue; }
+      if (c === '-' && !/\s/.test(s[i - 1] || ' ') && /[\s)]|$/.test(s[i + 1] || '')) { out += '<sup>−</sup>'; i++; continue; }
+      if (c === '=') { out += '<span class="mo">=</span>'; i++; continue; }
+      out += c === ' ' ? ' ' : esc(c); i++;
+    }
+    return '<span class="mce">' + out + '</span>';
+  }
+
+  /* rich text: $math$, ==highlight==, **bold** */
+  function inline(t) {
+    let h = esc(t);
+    h = h.replace(/==(.+?)==/g, (_, x) => '<mark class="hl' + (x.length > 18 ? ' hl-long' : '') + '">' + x + '</mark>');
+    h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    return h;
+  }
+  function rich(s) {
+    s = str(s);
+    let out = '', last = 0, m;
+    const re = /\$([^$]+)\$/g;
+    while ((m = re.exec(s))) { out += inline(s.slice(last, m.index)); out += '<span class="m">' + mathHTML(m[1]) + '</span>'; last = re.lastIndex; }
+    return out + inline(s.slice(last));
+  }
+
+  /* ---------------- safe expression evaluator (no eval) ---------------- */
+  const FNS = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, log: Math.log10, ln: Math.log, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, floor: Math.floor, ceil: Math.ceil, round: Math.round };
+  const NAMES = Object.keys(FNS).concat(['pi', 'e', 'x']).sort((a, b) => b.length - a.length);
+  function compileExpr(src) {
+    let s = String(src).toLowerCase().trim()
+      .replace(/^\s*(y|f\s*\(\s*x\s*\)|g\s*\(\s*x\s*\)|h\s*\(\s*x\s*\))\s*=/, '')
+      .replace(/\*\*/g, '^').replace(/[·×]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/π/g, 'pi').replace(/√/g, 'sqrt').replace(/\s+/g, '');
+    if (!s || s.length > 120) throw new Error('empty');
+    const toks = [];
+    let i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (/[0-9.]/.test(c)) { let w = ''; while (i < s.length && /[0-9.]/.test(s[i])) w += s[i++]; const n = parseFloat(w); if (!isFinite(n)) throw new Error('num'); toks.push({ t: 'n', v: n }); continue; }
+      if (/[a-z]/.test(c)) {
+        let w = ''; while (i < s.length && /[a-z]/.test(s[i])) w += s[i++];
+        while (w) { const nm = NAMES.find((n) => w.startsWith(n)); if (!nm) throw new Error('name ' + w); toks.push(FNS[nm] ? { t: 'f', v: nm } : { t: 'id', v: nm }); w = w.slice(nm.length); }
+        continue;
+      }
+      if ('+-*/^()|,'.indexOf(c) >= 0) { toks.push({ t: c }); i++; continue; }
+      throw new Error('char ' + c);
+    }
+    let p = 0;
+    const peek = () => toks[p];
+    const startsOperand = (t) => t && (t.t === 'n' || t.t === 'id' || t.t === 'f' || t.t === '(');
+    function expr() { let a = term(); while (peek() && (peek().t === '+' || peek().t === '-')) { const op = toks[p++].t; const b = term(); const A = a; a = op === '+' ? (x) => A(x) + b(x) : (x) => A(x) - b(x); } return a; }
+    function term() {
+      let a = unary();
+      for (;;) {
+        const t = peek();
+        if (t && (t.t === '*' || t.t === '/')) { p++; const b = unary(); const A = a; a = t.t === '*' ? (x) => A(x) * b(x) : (x) => A(x) / b(x); }
+        else if (startsOperand(t)) { const b = power(); const A = a; a = (x) => A(x) * b(x); }
+        else break;
+      }
+      return a;
+    }
+    function unary() { const t = peek(); if (t && t.t === '-') { p++; const a = unary(); return (x) => -a(x); } if (t && t.t === '+') { p++; return unary(); } return power(); }
+    function power() { const a = primary(); if (peek() && peek().t === '^') { p++; const b = unary(); return (x) => Math.pow(a(x), b(x)); } return a; }
+    function primary() {
+      const t = toks[p++];
+      if (!t) throw new Error('end');
+      if (t.t === 'n') { const v = t.v; return () => v; }
+      if (t.t === 'id') { if (t.v === 'x') return (x) => x; const v = t.v === 'pi' ? Math.PI : Math.E; return () => v; }
+      if (t.t === 'f') {
+        const f = FNS[t.v];
+        if (peek() && peek().t === '(') { p++; const a = expr(); if (!peek() || peek().t !== ')') throw new Error(')'); p++; return (x) => f(a(x)); }
+        let a = power();
+        while (startsOperand(peek()) && peek().t !== 'f') { const A = a, b2 = power(); a = (x) => A(x) * b2(x); }
+        const arg = a; return (x) => f(arg(x));
+      }
+      if (t.t === '(') { const a = expr(); if (!peek() || peek().t !== ')') throw new Error(')'); p++; return a; }
+      if (t.t === '|') { const a = expr(); if (!peek() || peek().t !== '|') throw new Error('|'); p++; return (x) => Math.abs(a(x)); }
+      throw new Error('tok ' + t.t);
+    }
+    const f = expr();
+    if (p !== toks.length) throw new Error('trailing');
+    const test = f(0.5);
+    if (typeof test !== 'number') throw new Error('nan');
+    return f;
+  }
+
+  /* ---------------- validator + light auto-repair ---------------- */
+  const LIM = { title: 30, line: 70, lines: 3, think: 90 };
+  const S = (n) => (v) => clampS(v, n);
+  const list = (a, max, f) => arr(a).map(f).filter((x) => x !== null && x !== undefined && x !== '').slice(0, max);
+
+  const FIX = {
+    def: (v) => { const term = clampS(plain(v.term || v.w || v.t), 22); const mean = clampS(v.mean || v.m || v.d, 100); if (!term || !mean) return null; return { term, sub: clampS(v.sub, 30), mean, ex: clampS(v.ex, 80), not: clampS(v.not, 80) }; },
+    key: (v) => { const t = clampS(v.t || v.text, 120); return t ? { t, note: clampS(v.note, 80) } : null; },
+    big: (v) => { const w = clampS(plain(v.w || v.t), 16); return w ? { w, sub: clampS(v.sub, 60) } : null; },
+    annot: (v) => {
+      const code = !!v.code;
+      const lines = code ? codeLines(v.lines, 12) : list(v.lines, 7, S(44));
+      if (!lines || !lines.length) return null;
+      const marks = list(v.marks, 5, (m) => { const q = code ? str(m && (m.q || m.t)).trim().slice(0, 60) : clampS(plain(m && (m.q || m.t)), 40); if (!q || !lines.some((l) => (code ? l : plain(l)).includes(q))) return null; return { q, k: /^[ucbh]$/.test(m.k) ? m.k : 'u', n: clampS(m.n, 46) }; });
+      return { lines, marks, cap: clampS(v.cap, 40), code };
+    },
+    parse: (v) => { const segs = list(v.segs, 7, (g) => { const t = clampS(g && (g.t || g), 18); return t ? { t, r: clampS(g.r, 10) } : null; }); return segs.length >= 2 ? { segs, note: clampS(v.note, 80) } : null; },
+    vocab: (v) => { const items = list(v.items, 8, (it) => { const w = clampS(it && it.w, 20); const m = clampS(it && it.m, 36); return w && m ? { w, m, h: clampS(it.h, 30) } : null; }); return items.length >= 2 ? { items } : null; },
+    mnemo: (v) => { const parts = list(v.parts, 6, (x) => { const l = clampS(x && (x.l || x), 4); return l ? { l, w: clampS(x.w, 14) } : null; }); return parts.length >= 2 ? { key: clampS(v.key, 24), parts, hint: clampS(v.hint, 70) } : null; },
+    map: (v) => {
+      const nodes = list(v.nodes, 7, (n, i) => { const l = clampS(plain(n && (n.l || n)), 16); return l ? { id: str(n.id || 'n' + i), l } : null; });
+      if (nodes.length < 2) return null;
+      const ids = new Set(nodes.map((n) => n.id));
+      const edges = list(v.edges, 9, (e) => (e && ids.has(str(e.a)) && ids.has(str(e.b)) && str(e.a) !== str(e.b) ? { a: str(e.a), b: str(e.b), l: clampS(plain(e.l), 10) } : null));
+      return { nodes, edges };
+    },
+    tree: (v) => { const ch = list(v.ch, 5, (c) => { const l = clampS(c && (c.l || c), 18); return l ? { l, d: clampS(c.d, 40), ch: list(c.ch, 4, S(14)) } : null; }); return ch.length ? { root: clampS(v.root || v.l, 18) || '분류', ch } : null; },
+    venn: (v) => { const a = clampS(v.a, 12), b = clampS(v.b, 12); if (!a || !b) return null; return { a, b, ao: list(v.ao, 3, S(16)), bo: list(v.bo, 3, S(16)), both: list(v.both, 3, S(14)) }; },
+    chain: (v) => { const steps = list(v.steps, 5, (x) => { const l = clampS(x && (x.l || x), 34); return l ? { l, d: clampS(x.d, 50), via: clampS(x.via, 10), r: clampS(x.r, 6) } : null; }); return steps.length >= 2 ? { steps } : null; },
+    flow: (v) => { const steps = list(v.steps, 6, (x) => { const l = clampS(x && (x.l || x), 30); return l ? { l, d: clampS(x.d, 54) } : null; }); return steps.length >= 2 ? { steps } : null; },
+    cycle: (v) => { const steps = list(v.steps, 6, (x) => clampS(plain(x && (x.l || x)), 12)); return steps.length >= 3 ? { steps, c: clampS(plain(v.c), 10) } : null; },
+    timeline: (v) => { const ev = list(v.ev || v.events, 6, (e) => { const l = clampS(e && e.l, 36); return l ? { t: clampS(e.t, 12), l, d: clampS(e.d, 46), hi: !!e.hi } : null; }); return ev.length >= 2 ? { ev } : null; },
+    ba: (v) => { const b = list(v.b, 4, S(26)), a = list(v.a, 4, S(26)); return b.length && a.length ? { bl: clampS(v.bl, 10) || '전', al: clampS(v.al, 10) || '후', b, a, via: clampS(v.via, 14) } : null; },
+    table: (v) => {
+      // compact symbol grid (truth tables, element blocks, ledgers): up to 8 columns when every cell is <= 6 chars
+      const rawCols = arr(v.cols).map((c) => plain(c).trim()).filter(Boolean);
+      const rawRows = arr(v.rows).filter((r) => Array.isArray(r));
+      const short = rawCols.length >= 5 && rawCols.every((c) => c.length <= 6) && rawRows.every((r) => r.every((c) => plain(c).trim().length <= 6));
+      const cols = list(v.cols, short ? 8 : 4, S(short ? 6 : 14));
+      if (cols.length < 2) return null;
+      const rows = list(v.rows, short ? 9 : 6, (r) => { const rr = arr(r).slice(0, cols.length).map(S(short ? 6 : cols.length >= 4 ? 18 : 26)); while (rr.length < cols.length) rr.push(''); return rr.some(Boolean) ? rr : null; });
+      const hiCells = short ? list(v.hiCells, 12, (rc) => (Array.isArray(rc) && rc.length === 2 ? [rc[0] | 0, rc[1] | 0] : null)) : [];
+      return rows.length ? { cols, rows, hi: Number.isInteger(v.hi) ? v.hi : -1, compact: short, hiCells } : null;
+    },
+    proscons: (v) => { const pros = list(v.pros, 4, S(32)), cons = list(v.cons, 4, S(32)); return pros.length || cons.length ? { pl: clampS(v.pl, 8) || '장점', cl: clampS(v.cl, 8) || '단점', pros, cons } : null; },
+    matrix: (v) => {
+      const x = list(v.x, 3, S(10)), y = list(v.y, 3, S(10));
+      if (x.length < 2 || y.length < 2) return null;
+      const cells = y.map((_, r) => x.map((__, c) => clampS(arr(arr(v.cells)[r])[c], 32)));
+      const hi = Array.isArray(v.hi) && v.hi.length === 2 ? [v.hi[0] | 0, v.hi[1] | 0] : null;
+      return { x, y, cells, xl: clampS(v.xl, 14), yl: clampS(v.yl, 14), hi };
+    },
+    steps: (v) => { const code = !!v.code; const steps = list(v.steps, 6, (x) => { const t = code ? clampCode(x && (x.t || x), 120) : clampS(x && (x.t || x), 70); return t ? { t, n: clampS(x.n, 40) } : null; }); return steps.length ? { steps, ans: clampS(v.ans, 60), code } : null; },
+    calc: (v) => { const rows = list(v.rows, 5, (x) => { const t = clampS(x && (x.t || x), 50); return t ? { t, n: clampS(x.n, 22) } : null; }); return rows.length ? { rows, ans: clampS(v.ans, 40) } : null; },
+    plot: (v) => {
+      const fns = list(v.fns, 3, (f) => { const src = str(f && (f.f || f)); try { compileExpr(src); return { f: src.slice(0, 120), l: clampS(f.l, 18) }; } catch (e) { return null; } });
+      const x = Array.isArray(v.x) && v.x.length === 2 && num(v.x[0]) < num(v.x[1]) ? [num(v.x[0]), num(v.x[1])] : [-5, 5];
+      const y = Array.isArray(v.y) && v.y.length === 2 && num(v.y[0]) < num(v.y[1]) ? [num(v.y[0]), num(v.y[1])] : null;
+      const pts = list(v.pts, 5, (p) => (p && isFinite(num(p.x)) && isFinite(num(p.y)) ? { x: num(p.x), y: num(p.y), l: clampS(p.l, 14) } : null));
+      if (!fns.length && pts.length < 2) return null;
+      let mark = null;
+      const m = v.mark;
+      if (m && typeof m === 'object') {
+        const k = m.k;
+        if (k === 'cross' && fns.length >= 2) mark = { k, f: [cl(num(arr(m.f)[0], 0) | 0, 0, fns.length - 1), cl(num(arr(m.f)[1], 1) | 0, 0, fns.length - 1)] };
+        else if ((k === 'tan' || k === 'move') && fns.length) mark = { k, f: cl(num(m.f, 0) | 0, 0, fns.length - 1), a: num(m.a, x[0]), b: num(m.b, x[1]), l: clampS(m.l, 16) };
+        else if (k === 'shade' && fns.length) mark = { k, f: cl(num(m.f, 0) | 0, 0, fns.length - 1), a: num(m.a, x[0]), b: num(m.b, x[1]), l: clampS(m.l, 16) };
+        else if (k === 'line' && Array.isArray(m.p) && m.p.length === 2) mark = { k, p: m.p.map((q) => [num(arr(q)[0], 0), num(arr(q)[1], 0)]), l: clampS(m.l, 16) };
+        if (mark && mark.f && fns[0] && mark.f[0] === mark.f[1]) mark = null;
+      }
+      return { fns, x, y, pts, mark, xl: clampS(v.xl, 8), yl: clampS(v.yl, 8) };
+    },
+    chart: (v) => { const items = list(v.items, 8, (it) => (it && isFinite(num(it.v)) ? { l: clampS(it.l, 10), v: num(it.v) } : null)); if (items.length < 2) return null; const k = ['bar', 'line', 'pie'].includes(v.k) ? v.k : 'bar'; if (k === 'pie' && items.some((i) => i.v < 0)) return null; return { k, items, unit: clampS(v.unit, 8), hi: Number.isInteger(v.hi) ? v.hi : -1 }; },
+    numline: (v) => {
+      let min = num(v.min, NaN), max = num(v.max, NaN);
+      const marks = list(v.marks, 6, (m) => (m && isFinite(num(m.v)) ? { v: num(m.v), l: clampS(m.l, 12) } : null));
+      const range = v.range && isFinite(num(v.range.a)) && isFinite(num(v.range.b)) ? { a: num(v.range.a), b: num(v.range.b), ao: !!v.range.ao, bo: !!v.range.bo, l: clampS(v.range.l, 14) } : null;
+      if (!isFinite(min) || !isFinite(max) || min >= max) { const all = marks.map((m) => m.v).concat(range ? [range.a, range.b] : []); if (!all.length) return null; min = Math.min(...all) - 1; max = Math.max(...all) + 1; }
+      return { min, max, marks, range };
+    },
+    formula: (v) => {
+      let terms = list(v.terms, 9, (t) => { const tt = str(t && (t.t !== undefined ? t.t : t)); return tt ? { t: tt.slice(0, 40), l: clampS(t.l, 12) } : null; });
+      if (!terms.length && v.f) terms = [{ t: str(v.f).slice(0, 80), l: '' }];
+      let n = 0; terms.forEach((t) => { if (t.l && ++n > 5) t.l = ''; });
+      return terms.length ? { terms, note: clampS(v.note, 70) } : null;
+    },
+    struct: (v) => { const ch = list(v.ch, 6, (c) => { const l = clampS(c && (c.l || c), 16); return l ? { l, d: clampS(c.d, 36), ch: list(c.ch, 3, S(10)), hi: !!c.hi } : null; }); return ch.length ? { l: clampS(v.l, 20) || '전체', ch } : null; },
+    stack: (v) => { const layers = list(v.layers, 6, (x) => { const l = clampS(x && (x.l || x), 18); return l ? { l, d: clampS(x.d, 36) } : null; }); return layers.length >= 2 ? { layers, ax: Array.isArray(v.ax) && v.ax.length === 2 ? v.ax.map(S(8)) : null } : null; },
+    regions: (v) => { const cells = list(v.cells, 8, (c) => { const l = clampS(c && (c.l || c), 14); return l ? { l, d: clampS(c.d, 34), w: c.w === 2 ? 2 : 1, hi: !!c.hi } : null; }); return cells.length >= 2 ? { cells, cols: v.cols === 3 ? 3 : 2 } : null; },
+    src: (v) => { const p = num(v.p, NaN) | 0; const q = clampS(v.q, 120); return p > 0 && q ? { p, q, note: clampS(v.note, 70) } : null; },
+    fig: (v) => { const p = num(v.p, NaN) | 0; const labels = list(v.labels, 8, (x) => clampS(plain(x), 18)); return p > 0 && labels.length ? { p, labels, hide: v.hide !== false, note: clampS(v.note, 70) } : null; },
+    mcq: (v) => { const opts = list(v.opts, 5, S(72)); const a = num(v.a, -1) | 0; if (opts.length < 2 || a < 0 || a >= opts.length) return null; return { q: clampS(v.q, 110), opts, a, why: clampS(v.why, 120), ctx: fixCtx(v.ctx), n: qNo(v.n) }; },
+    ox: (v) => { const q = clampS(v.q, 110); const a = v.a === 'o' || v.a === 'O' ? true : v.a === 'x' || v.a === 'X' ? false : v.a; if (!q || typeof a !== 'boolean') return null; return { q, a, why: clampS(v.why, 120), ctx: fixCtx(v.ctx), n: qNo(v.n) }; },
+    blank: (v) => { const t = clampS(v.t, 130); const blanks = (t.match(/\[\[(.+?)\]\]/g) || []).length; return t && blanks >= 1 && blanks <= 4 ? { t, why: clampS(v.why, 90), wrong: list(v.wrong, 3, S(30)), hint: clampS(v.hint, 90), ctx: fixCtx(v.ctx), n: qNo(v.n) } : null; },
+    order: (v) => { const items = list(v.items, 6, S(30)); return items.length >= 3 && new Set(items).size === items.length ? { q: clampS(v.q, 80), items, why: clampS(v.why, 90) } : null; },
+    match: (v) => { const pairs = list(v.pairs, 5, (pr) => (Array.isArray(pr) && pr.length >= 2 && str(pr[0]) && str(pr[1]) ? [clampS(pr[0], 16), clampS(pr[1], 22)] : null)); return pairs.length >= 3 ? { q: clampS(v.q, 80), pairs } : null; },
+    recap: (v) => {
+      const rows = list(v.rows, 8, (r) => (r && typeof r === 'object' && str(r.n) ? { n: clampS(plain(r.n), 22), k: clampS(r.k, 40), d: clampS(r.d, 130), p: num(r.p, 0) | 0, w: num(r.w, 2) | 0, trap: clampS(r.trap, 60) } : null));
+      if (!rows.length) return null;
+      const q = v.q && str(v.q.t) ? { t: clampS(v.q.t, 60), a: clampS(v.q.a, 80) } : null;
+      return { rows, q, title: clampS(v.title, 20) };
+    },
+    cheat: (v) => { const sec = list(v.sec, 6, (s) => { const items = list(s && s.items, 8, S(120)); return items.length ? { h: clampS(s.h, 20), items } : null; }); return sec.length ? { sec } : null; },
+  };
+  function codeLines(a, max) {
+    const out = [];
+    for (const l of arr(a).slice(0, max)) { const c = clampCode(l, 64); if (c === null) return null; out.push(c); }
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+    return out;
+  }
+  // quiz context: the passage / code / case the question is about
+  function fixCtx(c) {
+    if (!c) return null;
+    if (typeof c === 'string' || Array.isArray(c)) c = { lines: arr(c) };
+    const code = !!c.code;
+    const lines = code ? codeLines(c.lines, 14) : list(c.lines, 12, S(140));
+    return lines && lines.length ? { lines, code, cap: clampS(c.cap, 30) } : null;
+  }
+  const qNo = (n) => { const k = parseInt(n, 10); return k > 0 && k < 1000 ? k : 0; };
+  const CHECK_TYPES = new Set(['mcq', 'ox', 'blank', 'order', 'match']);
+  const ALIASES = { definition: 'def', keysentence: 'key', quote: 'key', passage: 'annot', annotate: 'annot', sentence: 'parse', breakdown: 'parse', glossary: 'vocab', words: 'vocab', mnemonic: 'mnemo', conceptmap: 'map', graph: 'plot', function: 'plot', hierarchy: 'tree', classify: 'tree', compare: 'table', grid: 'matrix', process: 'flow', procedure: 'flow', cause: 'chain', causeeffect: 'chain', time: 'timeline', beforeafter: 'ba', solution: 'steps', proof: 'steps', bar: 'chart', pie: 'chart', number: 'numline', equation: 'formula', diagram: 'struct', layers: 'stack', blocks: 'regions', source: 'src', figure: 'fig', labelfigure: 'fig', quiz: 'mcq', fill: 'blank', pairs: 'match', keyword: 'big' };
+
+  function fixVisual(v) {
+    if (!v || typeof v !== 'object') return null;
+    let t = String(v.type || v.t || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!FIX[t] && ALIASES[t]) t = ALIASES[t];
+    if (!FIX[t]) return null;
+    try { const out = FIX[t](v); if (out) out.type = t; return out; } catch (e) { return null; }
+  }
+
+  /** validate a list of shorts; returns {shorts, report:{dropped, repaired, fallback}} */
+  function validateShorts(input, opts) {
+    opts = opts || {};
+    const report = { kept: 0, fallback: 0, dropped: 0, notes: [] };
+    const out = [];
+    for (const raw of arr(input)) {
+      if (!raw || typeof raw !== 'object') { report.dropped++; continue; }
+      const sh = {};
+      sh.k = raw.k === 'q' || raw.k === 'r' ? raw.k : 'c';
+      sh.c = arr(raw.c).map(str).filter(Boolean).slice(0, 4);
+      sh.title = clampS(plain(raw.title), LIM.title);
+      sh.lines = list(raw.lines, LIM.lines, S(LIM.line));
+      sh.think = list(raw.think, 2, S(LIM.think));
+      sh.tag = clampS(raw.tag, 10);
+      if (raw.src && num(raw.src.p, 0) > 0) sh.src = { p: num(raw.src.p, 1) | 0, q: clampS(raw.src.q, 120) };
+      const v = fixVisual(raw.v);
+      if (v) sh.v = v;
+      else if (raw.v) { report.fallback++; report.notes.push('visual "' + str(raw.v.type) + '" repaired to text layout'); }
+      if (sh.v && CHECK_TYPES.has(sh.v.type)) sh.k = 'q';
+      if (sh.k === 'q' && !sh.v) { report.dropped++; continue; } // a quiz without a working check is useless
+      if (!sh.title) sh.title = sh.k === 'q' ? '확인 문제' : sh.v && sh.v.term ? sh.v.term : sh.lines.length ? plain(sh.lines[0]).slice(0, 20) : '';
+      if (!sh.title && !sh.v && !sh.lines.length) { report.dropped++; continue; }
+      if (!sh.v && sh.k === 'c') {
+        // text-only fallback: a big keyword visual from the title
+        sh.v = { type: 'big', w: clampS(plain(sh.title).split(/[\s,·:—-]/).filter(Boolean).sort((a, b) => b.length - a.length)[0] || sh.title, 14), sub: '' };
+      }
+      out.push(sh);
+      report.kept++;
+    }
+    return { shorts: out, report };
+  }
+
+  /* ---------------- renderers ---------------- */
+  // Each renderer: (v, D, ctx) -> html string, may push hooks into ctx.after / ctx.play
+  // D(ms) -> style attr carrying the entrance delay (relative to the visual's start).
+  const R = {};
+
+  R.big = (v, D) => `<div class="v-big"><div class="big-w" data-a="pop" ${D(0)}><span class="pulse">${esc(v.w)}</span></div>${v.sub ? `<p class="big-sub" data-a="rise" ${D(220)}>${rich(v.sub)}</p>` : ''}</div>`;
+
+  R.def = (v, D) => `<div class="v-def">
+    <div class="def-term" data-a="rise" ${D(0)}><mark class="hl">${esc(v.term)}</mark>${v.sub ? `<span class="def-sub">${rich(v.sub)}</span>` : ''}</div>
+    <p class="def-mean" data-a="rise" ${D(160)}>${rich(v.mean)}</p>
+    ${v.ex ? `<p class="def-ex" data-a="rise" ${D(300)}><span class="tag-s">예</span><span>${rich(v.ex)}</span></p>` : ''}
+    ${v.not ? `<div class="def-not" data-a="rise" ${D(440)}><span class="tag-s tag-n">혼동 주의</span><span>${rich(v.not)}</span></div>` : ''}
+  </div>`;
+
+  R.key = (v, D) => `<div class="v-key"><div class="key-bar" data-a="wipeY" ${D(0)}></div><p class="key-t" data-a="rise" ${D(80)}>${rich(v.t)}</p>${v.note ? `<p class="key-note" data-a="rise" ${D(320)}>${rich(v.note)}</p>` : ''}</div>`;
+
+  R.annot = (v, D) => {
+    let n = 0;
+    const used = new Set();
+    const notes = [];
+    const eol = [];
+    const lines = v.lines.map((ln, li) => {
+      let h = esc(v.code ? ln : plain(ln));
+      for (const m of v.marks) {
+        if (used.has(m)) continue;
+        const qe = esc(m.q);
+        const at = h.indexOf(qe);
+        if (at < 0 || /<[^>]*$/.test(h.slice(0, at))) continue;
+        used.add(m);
+        const k = ++n;
+        if (m.n) notes.push({ k, n: m.n, kind: m.k });
+        // code keeps its columns: the number goes to the end of the line instead of inside it
+        h = h.slice(0, at) + `<span class="mk mk-${m.k}" data-k="${k}" style="--d2:${520 + k * 150}ms">${qe}${m.n && !v.code ? `<sup class="mk-n">${k}</sup>` : ''}</span>` + h.slice(at + qe.length);
+        if (m.n && v.code) eol.push(k);
+      }
+      if (eol.length) { h += eol.map((k) => `<span class="mk-n eol">${k}</span>`).join(''); eol.length = 0; }
+      return `<div class="an-line" data-a="rise" ${D(li * (v.code ? 50 : 80))}>${h || ' '}</div>`;
+    }).join('');
+    return `<div class="v-annot${v.code ? ' code' : ''}"><div class="an-box">${lines}${v.cap ? `<div class="an-cap" data-a="fade" ${D(300)}>${esc(v.cap)}</div>` : ''}</div>
+      ${notes.length ? `<ol class="an-notes">${notes.map((x, i) => `<li data-a="rise" ${D(620 + i * 130)}><span class="an-k">${x.k}</span><span>${rich(x.n)}</span></li>`).join('')}</ol>` : ''}</div>`;
+  };
+
+  R.parse = (v, D) => `<div class="v-parse"><div class="ps-row">${v.segs.map((g, i) => `<div class="ps-seg c${i % 3}" data-a="rise" ${D(i * 110)}><span class="ps-t">${rich(g.t)}</span><span class="ps-u" data-a="growX" ${D(i * 110 + 200)}></span><span class="ps-r">${esc(g.r)}</span></div>`).join('')}</div>${v.note ? `<p class="ps-note" data-a="rise" ${D(v.segs.length * 110 + 200)}>${rich(v.note)}</p>` : ''}</div>`;
+
+  R.vocab = (v, D, ctx) => {
+    const id = uid();
+    ctx.after.push((root) => {
+      const box = root.querySelector('#' + id);
+      if (!box) return;
+      box.addEventListener('click', (e) => {
+        const row = e.target.closest('.vc-row');
+        const all = e.target.closest('.vc-all');
+        if (all) { const open = !box.classList.contains('vc-open'); box.classList.toggle('vc-open', open); box.querySelectorAll('.vc-row').forEach((r) => r.classList.toggle('on', open)); all.textContent = open ? '다시 가리기' : '전부 보기'; return; }
+        if (row) row.classList.toggle('on');
+      });
+    });
+    return `<div class="v-vocab" id="${id}"><div class="vc-head" data-a="fade" ${D(0)}><span>뜻을 떠올리고 탭해서 확인</span><button class="vc-all" type="button">전부 보기</button></div>${v.items.map((it, i) => `<button type="button" class="vc-row" data-a="rise" ${D(60 + i * 70)}><span class="vc-w">${rich(it.w)}</span><span class="vc-m"><span class="vc-cover"></span><span class="vc-mt">${rich(it.m)}${it.h ? `<span class="vc-h">${rich(it.h)}</span>` : ''}</span></span></button>`).join('')}</div>`;
+  };
+
+  R.mnemo = (v, D) => `<div class="v-mnemo">${v.key ? `<div class="mn-key" data-a="pop" ${D(0)}>${esc(v.key)}</div>` : ''}<div class="mn-row">${v.parts.map((p, i) => `<div class="mn-tile" data-a="pop" ${D(120 + i * 110)}><span class="mn-l">${esc(p.l)}</span><span class="mn-w">${esc(p.w)}</span></div>`).join('')}</div>${v.hint ? `<p class="mn-hint" data-a="rise" ${D(160 + v.parts.length * 110)}>${rich(v.hint)}</p>` : ''}</div>`;
+
+  /* ---- relations ---- */
+  R.map = (v, D) => {
+    const W = 342, n = v.nodes.length;
+    const deg = {};
+    v.nodes.forEach((x) => (deg[x.id] = 0));
+    v.edges.forEach((e) => { deg[e.a]++; deg[e.b]++; });
+    const hub = v.nodes.slice().sort((a, b) => deg[b.id] - deg[a.id])[0];
+    const radial = deg[hub.id] >= Math.max(2, n - 2);
+    const H = n <= 4 ? 250 : n <= 6 ? 300 : 330;
+    const pos = {};
+    const fs = 14;
+    const box = (l, maxW) => { const ls = wrap(l, maxW, fs, 2); const w = Math.max(...ls.map((x) => tw(x, fs))) + 24; return { ls, w: Math.max(56, w), h: ls.length * 18 + 16 }; };
+    if (radial) {
+      pos[hub.id] = { x: W / 2, y: H / 2 };
+      const others = v.nodes.filter((x) => x !== hub);
+      const rx = 118, ry = H / 2 - 34;
+      others.forEach((o, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / others.length + (others.length === 2 ? Math.PI / 2 : 0); pos[o.id] = { x: W / 2 + rx * Math.cos(a), y: H / 2 + ry * Math.sin(a) }; });
+    } else {
+      // layered by BFS from nodes with no incoming edge
+      const inc = {}; v.nodes.forEach((x) => (inc[x.id] = 0)); v.edges.forEach((e) => inc[e.b]++);
+      const lvl = {}; const q = v.nodes.filter((x) => !inc[x.id]).map((x) => x.id);
+      if (!q.length) q.push(v.nodes[0].id);
+      q.forEach((id) => (lvl[id] = 0));
+      for (let k = 0; k < q.length; k++) { const id = q[k]; v.edges.filter((e) => e.a === id).forEach((e) => { if (lvl[e.b] === undefined) { lvl[e.b] = lvl[id] + 1; q.push(e.b); } }); }
+      v.nodes.forEach((x) => { if (lvl[x.id] === undefined) lvl[x.id] = 0; });
+      let maxL = Math.max(...Object.values(lvl));
+      // too many in a row -> spill
+      const rows = [];
+      v.nodes.forEach((x) => { (rows[lvl[x.id]] = rows[lvl[x.id]] || []).push(x); });
+      const flat = []; rows.forEach((r) => { for (let k = 0; k < r.length; k += 3) flat.push(r.slice(k, k + 3)); });
+      maxL = flat.length - 1;
+      flat.forEach((r, ri) => r.forEach((x, ci) => { pos[x.id] = { x: (W * (ci + 1)) / (r.length + 1), y: maxL ? 32 + ((H - 64) * ri) / maxL : H / 2 }; }));
+    }
+    const B = {};
+    v.nodes.forEach((x) => { B[x.id] = box(x.l, radial && x !== hub ? 96 : 110); });
+    // keep boxes inside
+    v.nodes.forEach((x) => { const p = pos[x.id], b = B[x.id]; p.x = cl(p.x, b.w / 2 + 2, W - b.w / 2 - 2); p.y = cl(p.y, b.h / 2 + 2, H - b.h / 2 - 2); });
+    const clip = (p, q, b) => { const dx = q.x - p.x, dy = q.y - p.y; const sx = dx ? (b.w / 2 + 4) / Math.abs(dx) : Infinity, sy = dy ? (b.h / 2 + 4) / Math.abs(dy) : Infinity; const s = Math.min(sx, sy, 1); return { x: p.x + dx * s, y: p.y + dy * s }; };
+    const mid = uid();
+    let edges = '', labels = '';
+    v.edges.forEach((e, i) => {
+      const p = pos[e.a], q = pos[e.b];
+      const s = clip(p, q, B[e.a]), t = clip(q, p, B[e.b]);
+      edges += `<line x1="${s.x.toFixed(1)}" y1="${s.y.toFixed(1)}" x2="${t.x.toFixed(1)}" y2="${t.y.toFixed(1)}" class="mp-e" pathLength="1" data-a="draw" ${D(420 + i * 90)}/>` + arrowHead(t.x, t.y, Math.atan2(t.y - s.y, t.x - s.x), 'mp-ah', D(900 + i * 90));
+      if (e.l) { const mx = (s.x + t.x) / 2, my = (s.y + t.y) / 2, w = tw(e.l, 13) + 12; labels += `<g data-a="fade" ${D(700 + i * 90)}><rect x="${(mx - w / 2).toFixed(1)}" y="${(my - 10).toFixed(1)}" width="${w.toFixed(1)}" height="20" rx="10" class="mp-lb"/><text x="${mx.toFixed(1)}" y="${(my + 4.5).toFixed(1)}" class="mp-lt">${esc(e.l)}</text></g>`; }
+    });
+    let nodes = '';
+    v.nodes.forEach((x, i) => {
+      const p = pos[x.id], b = B[x.id], isHub = radial && x === hub;
+      nodes += `<g class="mp-n${isHub ? ' hub' : ''}" data-a="pop" ${D(isHub ? 0 : 120 + i * 80)}><rect x="${(p.x - b.w / 2).toFixed(1)}" y="${(p.y - b.h / 2).toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h}" rx="12"/>${b.ls.map((l, k) => `<text x="${p.x.toFixed(1)}" y="${(p.y - (b.ls.length - 1) * 9 + k * 18 + 5).toFixed(1)}">${esc(l)}</text>`).join('')}</g>`;
+    });
+    return `<svg class="v-svg v-map" viewBox="0 0 ${W} ${H}" role="img"><defs><marker id="${mid}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#6B7684" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>${edges}${labels}${nodes}</svg>`;
+  };
+
+  R.tree = (v, D) => `<div class="v-tree"><div class="tr-root" data-a="pop" ${D(0)}>${esc(v.root)}</div><div class="tr-kids">${v.ch.map((c, i) => `<div class="tr-kid" data-a="rise" ${D(160 + i * 120)}><div class="tr-l">${esc(c.l)}</div>${c.d ? `<div class="tr-d">${rich(c.d)}</div>` : ''}${c.ch.length ? `<div class="tr-chips">${c.ch.map((g) => `<span>${esc(g)}</span>`).join('')}</div>` : ''}</div>`).join('')}</div></div>`;
+
+  R.venn = (v, D) => {
+    const reg = (items, cls) => `<div class="vn-items ${cls}">${items.map((t) => `<span>${esc(t)}</span>`).join('')}</div>`;
+    return `<div class="v-venn"><div class="vn-heads" data-a="fade" ${D(0)}><span class="a">${esc(v.a)}</span><span class="m">공통</span><span class="b">${esc(v.b)}</span></div>
+    <div class="vn-stage"><svg viewBox="0 0 342 220" class="vn-svg"><circle cx="118" cy="110" r="104" class="vn-a" data-a="draw" pathLength="1" ${D(60)}/><circle cx="224" cy="110" r="104" class="vn-b" data-a="draw" pathLength="1" ${D(200)}/></svg>
+    <div class="vn-lay" data-a="fade" ${D(520)}>${reg(v.ao, 'l')}${reg(v.both, 'c')}${reg(v.bo, 'r')}</div></div></div>`;
+  };
+
+  const vchain = (steps, D, kind) => `<div class="v-chain ${kind}">${steps.map((s, i) => {
+    const first = i === 0, last = i === steps.length - 1;
+    const tag = kind === 'chain' ? (s.r || (first ? '원인' : last ? '결과' : '')) : String(i + 1);
+    const arrow = i ? `<div class="ch-arrow" data-a="wipeY" ${D(i * 170 - 70)}><span class="ch-line"></span>${s.via ? `<span class="ch-via">${esc(s.via)}</span>` : ''}</div>` : '';
+    return `${arrow}<div class="ch-card${last && kind === 'chain' ? ' end' : ''}" data-a="rise" ${D(i * 170)}>${tag ? `<span class="ch-tag">${esc(tag)}</span>` : ''}<div class="ch-body"><div class="ch-l">${rich(s.l)}</div>${s.d ? `<div class="ch-d">${rich(s.d)}</div>` : ''}</div></div>`;
+  }).join('')}</div>`;
+  R.chain = (v, D) => vchain(v.steps, D, 'chain');
+  R.flow = (v, D) => vchain(v.steps, D, 'flow');
+
+  R.table = (v, D) => v.compact ? `<div class="v-table compact" style="--n:${v.cols.length}"><div class="tb-row tb-h" data-a="fade" ${D(0)}>${v.cols.map((c) => `<div>${rich(c)}</div>`).join('')}</div>${v.rows.map((r, i) => `<div class="tb-row${i === v.hi ? ' hi' : ''}" data-a="rise" ${D(100 + i * 70)}>${r.map((c, k) => `<div${v.hiCells.some((h) => h[0] === i && h[1] === k) ? ' class="hc"' : ''}>${rich(c)}</div>`).join('')}</div>`).join('')}</div>` : `<div class="v-table c${v.cols.length}"><div class="tb-row tb-h" data-a="fade" ${D(0)}>${v.cols.map((c) => `<div>${rich(c)}</div>`).join('')}</div>${v.rows.map((r, i) => `<div class="tb-row${i === v.hi ? ' hi' : ''}" data-a="rise" ${D(120 + i * 110)}>${r.map((c) => `<div>${rich(c)}</div>`).join('')}</div>`).join('')}</div>`;
+
+  R.proscons = (v, D) => `<div class="v-pc"><div class="pc-col pro" data-a="rise" ${D(0)}><div class="pc-h"><span class="pc-i">+</span>${esc(v.pl)}</div>${v.pros.map((t, i) => `<p data-a="rise" ${D(120 + i * 90)}>${rich(t)}</p>`).join('')}</div><div class="pc-col con" data-a="rise" ${D(160)}><div class="pc-h"><span class="pc-i">−</span>${esc(v.cl)}</div>${v.cons.map((t, i) => `<p data-a="rise" ${D(280 + i * 90)}>${rich(t)}</p>`).join('')}</div></div>`;
+
+  R.matrix = (v, D) => {
+    const cols = v.x.length;
+    return `<div class="v-matrix">${v.yl || v.xl ? `<div class="mx-axes" data-a="fade" ${D(0)}>${v.yl ? `<span>↓ ${esc(v.yl)}</span>` : '<span></span>'}${v.xl ? `<span>${esc(v.xl)} →</span>` : ''}</div>` : ''}
+    <div class="mx-grid" style="grid-template-columns: 64px repeat(${cols}, 1fr)"><div></div>${v.x.map((x) => `<div class="mx-xh" data-a="fade" ${D(60)}>${esc(x)}</div>`).join('')}
+    ${v.y.map((y, r) => `<div class="mx-yh" data-a="fade" ${D(60)}>${esc(y)}</div>${v.cells[r].map((c, k) => `<div class="mx-c${v.hi && v.hi[0] === r && v.hi[1] === k ? ' hi' : ''}" data-a="pop" ${D(160 + (r * cols + k) * 90)}>${rich(c)}</div>`).join('')}`).join('')}</div></div>`;
+  };
+
+  /* ---- order & time ---- */
+  R.cycle = (v, D) => {
+    const W = 342, H = 300, cx = 171, cy = 150, r = 106, n = v.steps.length;
+    const mid = uid();
+    const ang = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    let arcs = '', nodes = '';
+    for (let i = 0; i < n; i++) {
+      const a1 = ang(i) + 0.36, a2 = ang(i + 1) - 0.36;
+      const p1 = [cx + r * Math.cos(a1), cy + r * Math.sin(a1)], p2 = [cx + r * Math.cos(a2), cy + r * Math.sin(a2)];
+      arcs += `<path d="M${p1[0].toFixed(1)} ${p1[1].toFixed(1)} A${r} ${r} 0 0 1 ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}" class="cy-arc" pathLength="1" data-a="draw" ${D(150 + i * 140)}/>` + arrowHead(p2[0], p2[1], a2 + Math.PI / 2, 'cy-ah', D(150 + i * 140 + 560));
+      const x = cx + r * Math.cos(ang(i)), y = cy + r * Math.sin(ang(i));
+      const ls = wrap(v.steps[i], 84, 14, 2);
+      const w = Math.max(62, Math.max(...ls.map((l) => tw(l, 14))) + 22), h = ls.length * 18 + 16;
+      const bx = cl(x - w / 2, 2, W - w - 2), by = cl(y - h / 2, 2, H - h - 2);
+      nodes += `<g class="cy-n" data-a="pop" ${D(i * 140)}><rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="12"/><text class="cy-i" x="${(bx + 12).toFixed(1)}" y="${(by - 5).toFixed(1)}">${i + 1}</text>${ls.map((l, k) => `<text x="${(bx + w / 2).toFixed(1)}" y="${(by + 22 + k * 18).toFixed(1)}">${esc(l)}</text>`).join('')}</g>`;
+    }
+    const center = v.c ? `<g data-a="pop" ${D(n * 140 + 100)}><circle cx="${cx}" cy="${cy}" r="44" class="cy-c"/>${wrap(v.c, 70, 15, 2).map((l, k, all) => `<text x="${cx}" y="${cy + 5 - (all.length - 1) * 9 + k * 18}" class="cy-ct">${esc(l)}</text>`).join('')}</g>` : '';
+    return `<svg class="v-svg v-cycle" viewBox="0 0 ${W} ${H}"><defs><marker id="${mid}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L8 5L1 9" fill="none" stroke="#0A5FC4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>${arcs}${center}${nodes}</svg>`;
+  };
+
+  R.timeline = (v, D) => `<div class="v-tl"><div class="tl-rail" data-a="wipeY" ${D(0)}></div>${v.ev.map((e, i) => `<div class="tl-ev${e.hi ? ' hi' : ''}" data-a="rise" ${D(120 + i * 140)}><div class="tl-t">${esc(e.t)}</div><div class="tl-dot"><span class="${e.hi ? 'pulse' : ''}"></span></div><div class="tl-b"><div class="tl-l">${rich(e.l)}</div>${e.d ? `<div class="tl-d">${rich(e.d)}</div>` : ''}</div></div>`).join('')}</div>`;
+
+  R.ba = (v, D) => `<div class="v-ba"><div class="ba-col b" data-a="rise" ${D(0)}><div class="ba-h">${esc(v.bl)}</div>${v.b.map((t) => `<p>${rich(t)}</p>`).join('')}</div><div class="ba-mid" data-a="pop" ${D(260)}><span class="ba-ar">→</span>${v.via ? `<span class="ba-via">${esc(v.via)}</span>` : ''}</div><div class="ba-col a" data-a="rise" ${D(420)}><div class="ba-h">${esc(v.al)}</div>${v.a.map((t) => `<p>${rich(t)}</p>`).join('')}</div></div>`;
+
+  R.steps = (v, D, ctx) => {
+    const id = uid();
+    const n = v.steps.length;
+    const show = n >= 3 ? 1 : n; // with 3+ steps the learner reveals one at a time
+    ctx.after.push((root) => {
+      const box = root.querySelector('#' + id);
+      if (!box) return;
+      const btn = box.querySelector('.st-next');
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        const hidden = box.querySelectorAll('.st-row.hide, .st-ans.hide');
+        if (hidden[0]) reveal(hidden[0]);
+        const left = box.querySelectorAll('.st-row.hide, .st-ans.hide').length;
+        if (!left) ctl(); else btn.querySelector('b').textContent = String(n - box.querySelectorAll('.st-row.hide').length) + '/' + n;
+        root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true }));
+      });
+      // a revealed row leaves the entrance system so it shows at once (no replay of its entrance delay)
+      const reveal = (x) => { x.removeAttribute('data-a'); x.style.removeProperty('--d'); x.classList.remove('hide'); x.classList.add('reveal'); };
+      const ctl = () => { const c = box.querySelector('.st-ctl'); if (c) c.remove(); };
+      box.querySelector('.st-all') && box.querySelector('.st-all').addEventListener('click', () => { box.querySelectorAll('.hide').forEach(reveal); ctl(); root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true })); });
+    });
+    return `<div class="v-steps${v.code ? ' code' : ''}" id="${id}">${v.steps.map((s, i) => `<div class="st-row${i >= show ? ' hide' : ''}" data-a="rise" ${D(i * 150)}><span class="st-n">${i + 1}</span><div class="st-b"><div class="st-t">${v.code ? `<code>${esc(s.t)}</code>` : rich(s.t)}</div>${s.n ? `<div class="st-note">${rich(s.n)}</div>` : ''}</div></div>`).join('')}
+      ${v.ans ? `<div class="st-ans${show < n ? ' hide' : ''}" data-a="pop" ${D(n * 150)}><span class="st-al">답</span><span class="pulse">${rich(v.ans)}</span></div>` : ''}
+      ${show < n ? `<div class="st-ctl" data-a="fade" ${D(300)}><button type="button" class="st-next">다음 단계 <b>${show}/${n}</b></button><button type="button" class="st-all">전부 보기</button></div>` : ''}</div>`;
+  };
+
+  R.calc = (v, D) => `<div class="v-calc">${v.rows.map((r, i) => `<div class="cc-row" data-a="rise" ${D(i * 160)}><span class="cc-eq">${i ? '=' : ''}</span><span class="cc-t"><span class="m">${mathHTML(r.t)}</span></span>${r.n ? `<span class="cc-n">${rich(r.n)}</span>` : ''}</div>`).join('')}${v.ans ? `<div class="cc-ans" data-a="pop" ${D(v.rows.length * 160 + 60)}><span class="pulse"><span class="m">${mathHTML(v.ans)}</span></span></div>` : ''}</div>`;
+
+  /* ---- quantity & math ---- */
+  function niceStep(span, target) { const raw = span / Math.max(1, target); const p = Math.pow(10, Math.floor(Math.log10(raw))); const m = raw / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+  const fmt = (n) => { if (Math.abs(n) < 1e-9) return '0'; const r = Math.round(n * 1000) / 1000; return String(r).replace('-', '−'); };
+
+  R.plot = (v, D0, ctx) => {
+    // the whole build (curves -> moving point -> reveal) must finish ~1.8s after the short enters
+    const K = Math.min(1, Math.max(0.5, (1450 - (ctx.v0 || 0)) / 1150));
+    const D = (ms) => D0(ms * K);
+    D.t = (ms, dur) => D0.t(ms * K, dur * K);
+    const W = 342, H = 300, L = 30, Rr = 12, T = 12, Bm = 26;
+    const fs = v.fns.map((f) => compileExpr(f.f));
+    const [x0, x1] = v.x;
+    let y0, y1;
+    if (v.y) [y0, y1] = v.y;
+    else {
+      const ys = [];
+      fs.forEach((f) => { for (let k = 0; k <= 120; k++) { const y = f(x0 + ((x1 - x0) * k) / 120); if (isFinite(y)) ys.push(y); } });
+      v.pts.forEach((p) => ys.push(p.y));
+      ys.sort((a, b) => a - b);
+      if (!ys.length) { y0 = -5; y1 = 5; } else {
+        y0 = ys[Math.floor(ys.length * 0.03)]; y1 = ys[Math.ceil(ys.length * 0.97) - 1];
+        if (y1 - y0 < 1e-6) { y0 -= 1; y1 += 1; }
+        const pad = (y1 - y0) * 0.12; y0 -= pad; y1 += pad;
+        if (y0 > 0 && y0 < (y1 - y0) * 0.6) y0 = -(y1 - y0) * 0.06;
+        if (y1 < 0 && -y1 < (y1 - y0) * 0.6) y1 = (y1 - y0) * 0.06;
+      }
+    }
+    const X = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - Rr);
+    const Y = (y) => T + ((y1 - y) / (y1 - y0)) * (H - T - Bm);
+    const inY = (y) => y >= y0 - (y1 - y0) * 0.02 && y <= y1 + (y1 - y0) * 0.02;
+    // grid + ticks
+    let g = '';
+    const sx = niceStep(x1 - x0, 6), sy = niceStep(y1 - y0, 5);
+    for (let x = Math.ceil(x0 / sx) * sx; x <= x1 + 1e-9; x += sx) { g += `<line x1="${X(x).toFixed(1)}" x2="${X(x).toFixed(1)}" y1="${T}" y2="${H - Bm}" class="pl-g"/>`; if (Math.abs(x) > 1e-9) g += `<text x="${X(x).toFixed(1)}" y="${H - Bm + 17}" class="pl-tk">${fmt(x)}</text>`; }
+    for (let y = Math.ceil(y0 / sy) * sy; y <= y1 + 1e-9; y += sy) { g += `<line x1="${L}" x2="${W - Rr}" y1="${Y(y).toFixed(1)}" y2="${Y(y).toFixed(1)}" class="pl-g"/>`; if (Math.abs(y) > 1e-9) g += `<text x="${L - 6}" y="${(Y(y) + 4.5).toFixed(1)}" class="pl-tk r">${fmt(y)}</text>`; }
+    const ax0 = cl(X(0), L, W - Rr), ay0 = cl(Y(0), T, H - Bm);
+    const axes = `<line x1="${L}" x2="${W - Rr}" y1="${ay0.toFixed(1)}" y2="${ay0.toFixed(1)}" class="pl-ax"/><line x1="${ax0.toFixed(1)}" x2="${ax0.toFixed(1)}" y1="${T}" y2="${H - Bm}" class="pl-ax"/>${x0 < 0 && x1 > 0 && y0 < 0 && y1 > 0 ? `<text x="${(ax0 - 6).toFixed(1)}" y="${(ay0 + 15).toFixed(1)}" class="pl-tk r">0</text>` : ''}<text x="${W - Rr}" y="${(ay0 - 6).toFixed(1)}" class="pl-al r">${esc(v.xl || 'x')}</text><text x="${(ax0 + 6).toFixed(1)}" y="${T + 12}" class="pl-al">${esc(v.yl || 'y')}</text>`;
+    const pathOf = (f, a, b, n) => {
+      let d = '', pen = false, py = null;
+      for (let k = 0; k <= n; k++) {
+        const x = a + ((b - a) * k) / n, y = f(x);
+        if (!isFinite(y) || !inY(y) || (py !== null && Math.abs(y - py) > (y1 - y0) * 0.8)) { pen = false; py = isFinite(y) ? y : null; continue; }
+        d += (pen ? 'L' : 'M') + X(x).toFixed(1) + ' ' + Y(y).toFixed(1);
+        pen = true; py = y;
+      }
+      return d;
+    };
+    const COLORS = ['#0A5FC4', '#191F28', '#6B7684'];
+    let curves = '', clabels = '';
+    fs.forEach((f, i) => {
+      curves += `<path d="${pathOf(f, x0, x1, 260)}" class="pl-c" stroke="${COLORS[i]}" pathLength="1" data-a="draw" ${D.t(i * 120, 520)}/>`;
+      if (v.fns[i].l) {
+        // label at the rightmost visible sample
+        let lx = null, ly = null;
+        for (let k = 100; k >= 0; k--) { const x = x0 + ((x1 - x0) * (0.12 + 0.82 * k / 100)); const y = f(x); if (isFinite(y) && y > y0 + (y1 - y0) * 0.1 && y < y1 - (y1 - y0) * 0.08) { lx = X(x); ly = Y(y); break; } }
+        if (lx !== null) { const w = tw(v.fns[i].l, 13) + 12; const bx = cl(lx - w + 4, L + 2, W - Rr - w); const by = cl(ly - 30 + i * 4, T, H - Bm - 22); clabels += `<g data-a="fade" ${D(520 + i * 120)}><rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(1)}" height="21" rx="7" class="pl-lb"/><text x="${(bx + w / 2).toFixed(1)}" y="${(by + 15).toFixed(1)}" class="pl-lt" fill="${COLORS[i]}">${esc(v.fns[i].l)}</text></g>`; }
+      }
+    });
+    let marks = '';
+    const dot = (x, y, cls, delay, label) => {
+      const px = X(x), py = Y(y);
+      const lw = label ? tw(label, 13) + 12 : 0;
+      const lx = cl(px + 10, L, W - Rr - lw), ly = cl(py - 30, T, H - Bm - 22);
+      return `<g data-a="pop" ${D(delay)}><circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5.5" class="${cls}"/></g>${label ? `<g data-a="fade" ${D.t(delay + 120, 320)}><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw.toFixed(1)}" height="21" rx="7" class="pl-lb"/><text x="${(lx + lw / 2).toFixed(1)}" y="${(ly + 15).toFixed(1)}" class="pl-lt">${esc(label)}</text></g>` : ''}`;
+    };
+    v.pts.forEach((p, i) => { marks += dot(p.x, p.y, 'pl-pt', 700 + i * 100, p.l); });
+    const m = v.mark;
+    const mover = (f, a, b, delay, dur) => {
+      const n = 36, kf = [];
+      for (let k = 0; k <= n; k++) { const x = a + ((b - a) * k) / n; const y = f(x); if (isFinite(y) && inY(y)) kf.push({ transform: `translate(${X(x).toFixed(1)}px, ${Y(y).toFixed(1)}px)` }); }
+      if (kf.length < 2) return '';
+      const id = uid();
+      ctx.play.push((root) => { const el = root.querySelector('#' + id); if (el && el.animate) { const an = el.animate(kf, { duration: dur * K, delay: ctx.v0 + delay * K, easing: 'cubic-bezier(.45,.05,.3,1)', fill: 'backwards' }); ctx.anims.push(an); } });
+      return `<g data-a="fade" ${D.t(delay, 200)}><circle id="${id}" r="6.5" class="pl-mv" style="transform:${kf[kf.length - 1].transform}"/></g>`;
+    };
+    if (m && m.k === 'cross') {
+      const f = fs[m.f[0]], gg = fs[m.f[1]];
+      const roots = [];
+      const N = 600;
+      let pd = null, px = null;
+      for (let k = 0; k <= N; k++) {
+        const x = x0 + ((x1 - x0) * k) / N, d = f(x) - gg(x);
+        if (isFinite(d) && pd !== null && isFinite(pd) && (d === 0 || pd * d < 0)) {
+          let a = px, b = x;
+          for (let it = 0; it < 50; it++) { const c = (a + b) / 2, dc = f(c) - gg(c); if ((f(a) - gg(a)) * dc <= 0) b = c; else a = c; }
+          const r = (a + b) / 2;
+          if (Math.abs(f(r) - gg(r)) < 1e-4 * (1 + Math.abs(f(r))) && !roots.some((q) => Math.abs(q - r) < (x1 - x0) / 200)) roots.push(r);
+        }
+        pd = d; px = x;
+      }
+      roots.slice(0, 3).forEach((r, i) => {
+        const y = f(r);
+        if (!inY(y)) return;
+        const lab = m.l || `(${fmt(r)}, ${fmt(y)})`;
+        if (i === 0) marks += mover(f, x0 + (x1 - x0) * 0.02, r, 450, 650);
+        marks += `<g data-a="fade" ${D(1050 + i * 120)}><line x1="${X(r).toFixed(1)}" x2="${X(r).toFixed(1)}" y1="${Y(y).toFixed(1)}" y2="${ay0.toFixed(1)}" class="pl-guide"/><line x1="${ax0.toFixed(1)}" x2="${X(r).toFixed(1)}" y1="${Y(y).toFixed(1)}" y2="${Y(y).toFixed(1)}" class="pl-guide"/></g>`;
+        marks += `<circle cx="${X(r).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="12" class="pl-ring pulse-r" data-a="fade" ${D(1050)}/>`;
+        marks += dot(r, y, 'pl-hit', 1050 + i * 120, i === 0 ? lab : `(${fmt(r)}, ${fmt(y)})`);
+      });
+    } else if (m && m.k === 'move') {
+      marks += mover(fs[m.f], cl(m.a, x0, x1), cl(m.b, x0, x1), 450, 700);
+      const y = fs[m.f](cl(m.b, x0, x1));
+      if (isFinite(y) && inY(y) && m.l) marks += dot(cl(m.b, x0, x1), y, 'pl-hit', 1150, m.l);
+    } else if (m && m.k === 'tan') {
+      const f = fs[m.f], a = cl(m.a, x0, x1), h = (x1 - x0) * 1e-4;
+      const y = f(a), s = (f(a + h) - f(a - h)) / (2 * h);
+      if (isFinite(y) && isFinite(s)) {
+        const span = (x1 - x0) * 0.32;
+        const xa = a - span, xb = a + span;
+        marks += `<line x1="${X(xa).toFixed(1)}" y1="${Y(y - s * span).toFixed(1)}" x2="${X(xb).toFixed(1)}" y2="${Y(y + s * span).toFixed(1)}" class="pl-tan" pathLength="1" data-a="draw" ${D(700)}/>`;
+        marks += dot(a, y, 'pl-hit', 600, m.l || `기울기 ${fmt(s)}`);
+      }
+    } else if (m && m.k === 'shade') {
+      const f = fs[m.f], a = cl(Math.min(m.a, m.b), x0, x1), b = cl(Math.max(m.a, m.b), x0, x1);
+      let d = `M${X(a).toFixed(1)} ${ay0.toFixed(1)}`;
+      for (let k = 0; k <= 80; k++) { const x = a + ((b - a) * k) / 80; const y = cl(f(x), y0, y1); if (isFinite(y)) d += `L${X(x).toFixed(1)} ${Y(y).toFixed(1)}`; }
+      d += `L${X(b).toFixed(1)} ${ay0.toFixed(1)}Z`;
+      marks = `<path d="${d}" class="pl-shade" data-a="wipe" ${D(550)}/>` + marks;
+      if (m.l) { const xm = (a + b) / 2, ym = f(xm) / 2; if (isFinite(ym)) marks += `<g data-a="fade" ${D(900)}><text x="${X(xm).toFixed(1)}" y="${Y(ym).toFixed(1)}" class="pl-sl">${esc(m.l)}</text></g>`; }
+    } else if (m && m.k === 'line') {
+      const [[ax, ay], [bx, by]] = m.p;
+      if (ax !== bx) {
+        const sl = (by - ay) / (bx - ax), F = (x) => ay + sl * (x - ax);
+        marks += `<line x1="${X(x0).toFixed(1)}" y1="${Y(F(x0)).toFixed(1)}" x2="${X(x1).toFixed(1)}" y2="${Y(F(x1)).toFixed(1)}" class="pl-tan" pathLength="1" data-a="draw" ${D(550)}/>`;
+      } else marks += `<line x1="${X(ax).toFixed(1)}" y1="${T}" x2="${X(ax).toFixed(1)}" y2="${H - Bm}" class="pl-tan" pathLength="1" data-a="draw" ${D(550)}/>`;
+      marks += dot(ax, ay, 'pl-pt', 450, '') + dot(bx, by, 'pl-pt', 550, m.l);
+    }
+    const clipId = uid();
+    return `<svg class="v-svg v-plot" viewBox="0 0 ${W} ${H}"><defs><clipPath id="${clipId}"><rect x="${L}" y="${T - 2}" width="${W - L - Rr}" height="${H - T - Bm + 4}"/></clipPath></defs><g data-a="fade" ${D(0)}>${g}</g><g data-a="fade" ${D(80)}>${axes}</g><g clip-path="url(#${clipId})">${curves}</g>${marks}${clabels}</svg>`;
+  };
+
+  R.chart = (v, D) => {
+    const W = 342, n = v.items.length;
+    const fmtv = (x) => (Math.round(x * 100) / 100).toLocaleString('ko-KR') + (v.unit || '');
+    if (v.k === 'pie') {
+      const tot = v.items.reduce((s, i) => s + i.v, 0) || 1;
+      const C = ['#0A5FC4', '#064489', '#7FB3EE', '#B0B8C1', '#FFD43B', '#C9E2FF', '#6B7684', '#191F28'];
+      const r = 70, cx = 92, cy = 100, circ = 2 * Math.PI * r;
+      let acc = 0, segs = '', leg = '';
+      v.items.forEach((it, i) => {
+        const frac = it.v / tot;
+        segs += `<circle cx="${cx}" cy="${cy}" r="${r}" class="pie-s" stroke="${C[i % C.length]}" stroke-dasharray="${(frac * circ).toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-acc * circ).toFixed(2)}" data-a="fade" ${D(i * 130)}/>`;
+        acc += frac;
+        leg += `<g data-a="rise" ${D(200 + i * 110)}><rect x="196" y="${22 + i * 22}" width="12" height="12" rx="3" fill="${C[i % C.length]}"/><text x="216" y="${33 + i * 22}" class="ch-lg">${esc(it.l)} <tspan class="ch-lgv">${Math.round(frac * 100)}%</tspan></text></g>`;
+      });
+      const H = Math.max(200, 40 + n * 22);
+      return `<svg class="v-svg v-chart" viewBox="0 0 ${W} ${H}"><g transform="rotate(-90 ${cx} ${cy})">${segs}</g><circle cx="${cx}" cy="${cy}" r="44" fill="#fff"/><text x="${cx}" y="${cy + 6}" class="pie-c">${esc(v.unit ? '단위 ' + v.unit : '')}</text>${leg}</svg>`;
+    }
+    const H = 240, L = 10, Rr = 10, T = 26, Bm = 44;
+    const max = Math.max(0, ...v.items.map((i) => i.v)), min = Math.min(0, ...v.items.map((i) => i.v));
+    const Y = (y) => T + ((max - y) / (max - min || 1)) * (H - T - Bm);
+    const bw = (W - L - Rr) / n;
+    let out = `<line x1="${L}" x2="${W - Rr}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="pl-ax" data-a="fade" ${D(0)}/>`;
+    let pts = [];
+    v.items.forEach((it, i) => {
+      const cx = L + bw * (i + 0.5);
+      const hi = v.hi === i;
+      const ls = wrap(it.l, bw - 4, 13, 2);
+      out += ls.map((l, k) => `<text x="${cx.toFixed(1)}" y="${H - Bm + 18 + k * 16}" class="ch-x${hi ? ' hi' : ''}" data-a="fade" ${D(80)}>${esc(l)}</text>`).join('');
+      if (v.k === 'bar') {
+        const y = Y(Math.max(0, it.v)), h = Math.abs(Y(it.v) - Y(0));
+        const w = Math.min(46, bw * 0.62);
+        out += `<rect x="${(cx - w / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" rx="6" class="ch-bar${v.hi >= 0 && !hi ? ' dim' : ''}" data-a="grow" ${D(140 + i * 90)}/>`;
+        out += `<text x="${cx.toFixed(1)}" y="${(it.v >= 0 ? y - 8 : y + h + 16).toFixed(1)}" class="ch-v${hi ? ' hi' : ''}" data-a="fade" ${D(420 + i * 90)}>${esc(fmtv(it.v))}</text>`;
+      } else pts.push([cx, Y(it.v), it.v, hi]);
+    });
+    if (v.k === 'line') {
+      out += `<polyline points="${pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" class="ch-line" pathLength="1" data-a="draw" ${D.t(160, 1000)}/>`;
+      pts.forEach((p, i) => { out += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${p[3] ? 6 : 4.5}" class="ch-pt${p[3] ? ' hi' : ''}" data-a="pop" ${D(300 + i * 110)}/><text x="${p[0].toFixed(1)}" y="${(p[1] - 11).toFixed(1)}" class="ch-v${p[3] ? ' hi' : ''}" data-a="fade" ${D(360 + i * 110)}>${esc(fmtv(p[2]))}</text>`; });
+    }
+    return `<svg class="v-svg v-chart" viewBox="0 0 ${W} ${H}">${out}</svg>`;
+  };
+
+  R.numline = (v, D) => {
+    const W = 342, L = 18, Rr = 18;
+    const X = (x) => L + ((x - v.min) / (v.max - v.min)) * (W - L - Rr);
+    // stack mark labels above the line so close marks never collide
+    const ms = v.marks.map((m) => ({ m, x: X(cl(m.v, v.min, v.max)), w: m.l ? tw(m.l, 14) + 10 : 0 })).sort((a, b) => a.x - b.x);
+    const lanes = [];
+    ms.forEach((o) => { let k = 0; while (lanes[k] !== undefined && lanes[k] > o.x - o.w / 2 - 4) k++; lanes[k] = o.x + o.w / 2; o.lane = k; });
+    const nl = Math.max(1, lanes.length);
+    const y = 34 + nl * 24;
+    const H = y + 72;
+    const st = niceStep(v.max - v.min, 8);
+    let ticks = '';
+    for (let x = Math.ceil(v.min / st) * st; x <= v.max + 1e-9; x += st) ticks += `<line x1="${X(x).toFixed(1)}" x2="${X(x).toFixed(1)}" y1="${y - 6}" y2="${y + 6}" class="nl-tk"/><text x="${X(x).toFixed(1)}" y="${y + 24}" class="pl-tk">${fmt(x)}</text>`;
+    let rg = '';
+    if (v.range) {
+      const a = X(cl(v.range.a, v.min, v.max)), b = X(cl(v.range.b, v.min, v.max));
+      rg = `<line x1="${a.toFixed(1)}" x2="${b.toFixed(1)}" y1="${y}" y2="${y}" class="nl-rg" pathLength="1" data-a="draw" ${D(300)}/>`;
+      if (v.range.a > v.min) rg += `<circle cx="${a.toFixed(1)}" cy="${y}" r="6.5" class="nl-end${v.range.ao ? ' open' : ''}" data-a="pop" ${D(260)}/>`;
+      if (v.range.b < v.max) rg += `<circle cx="${b.toFixed(1)}" cy="${y}" r="6.5" class="nl-end${v.range.bo ? ' open' : ''}" data-a="pop" ${D(700)}/>`;
+      if (v.range.l) { const w = tw(v.range.l, 14) + 16, cx = cl((a + b) / 2, w / 2, W - w / 2); rg += `<g data-a="fade" ${D(800)}><rect x="${(cx - w / 2).toFixed(1)}" y="${y + 36}" width="${w.toFixed(1)}" height="24" rx="8" class="nl-rb"/><text x="${cx.toFixed(1)}" y="${y + 52.5}" class="nl-rl">${esc(v.range.l)}</text></g>`; }
+    }
+    let mk = '';
+    ms.forEach((o, i) => {
+      const ly = y - 18 - o.lane * 24;
+      mk += `<g data-a="pop" ${D(500 + i * 120)}>${o.lane ? `<line x1="${o.x.toFixed(1)}" x2="${o.x.toFixed(1)}" y1="${y - 6}" y2="${ly + 4}" class="nl-lead"/>` : ''}<circle cx="${o.x.toFixed(1)}" cy="${y}" r="5.5" class="nl-m"/>${o.m.l ? `<text x="${cl(o.x, o.w / 2, W - o.w / 2).toFixed(1)}" y="${ly}" class="nl-ml">${esc(o.m.l)}</text>` : ''}</g>`;
+    });
+    const mid = uid();
+    return `<svg class="v-svg v-numline" viewBox="0 0 ${W} ${H}"><defs><marker id="${mid}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#191F28" stroke-width="1.6"/></marker></defs><line x1="4" x2="${W - 4}" y1="${y}" y2="${y}" class="nl-ax" marker-end="url(#${mid})" marker-start="url(#${mid})" data-a="wipe" ${D(0)}/><g data-a="fade" ${D(120)}>${ticks}</g>${rg}${mk}</svg>`;
+  };
+
+  R.formula = (v, D, ctx) => {
+    const id = uid();
+    ctx.after.push((root) => layoutFormula(root.querySelector('#' + id)));
+    const labeled = v.terms.filter((t) => t.l).length;
+    return `<div class="v-formula" id="${id}"><div class="fm-up"></div><div class="fm-main" data-a="pop" ${D(0)}><span class="fm-row">${v.terms.map((t, i) => `<span class="fm-t${t.l ? ' lab' : ''}" data-i="${i}"><span class="m">${mathHTML(t.t)}</span></span>`).join('')}</span></div><div class="fm-dn"></div>
+      <svg class="fm-lines" data-a="fade" ${D(380)}></svg>${v.terms.map((t, i) => (t.l ? `<span class="fm-lab" data-for="${i}" data-a="rise" ${D(420 + i * 90)}>${esc(t.l)}</span>` : '')).join('')}
+      ${v.note ? `<p class="fm-note" data-a="rise" ${D(500 + labeled * 90)}>${rich(v.note)}</p>` : ''}</div>`;
+  };
+  function layoutFormula(box) {
+    if (!box || !box.offsetWidth) return;
+    const main = box.querySelector('.fm-main');
+    // shrink formula font to fit width
+    let fs = 44;
+    main.style.fontSize = fs + 'px';
+    const row = main.querySelector('.fm-row');
+    while (row.offsetWidth > box.clientWidth - 8 && fs > 20) { fs -= 2; main.style.fontSize = fs + 'px'; }
+    const labs = [...box.querySelectorAll('.fm-lab')];
+    const up = box.querySelector('.fm-up'), dn = box.querySelector('.fm-dn');
+    const hasUp = labs.length >= 3;
+    up.style.height = hasUp ? '46px' : '0px';
+    dn.style.height = labs.length ? '46px' : '0px';
+    const bw = box.clientWidth;
+    const mainTop = main.offsetTop, mainBot = main.offsetTop + main.offsetHeight;
+    const rows = { up: [], dn: [] };
+    labs.forEach((lab, k) => {
+      const t = box.querySelector(`.fm-t[data-i="${lab.dataset.for}"]`);
+      const cx = t.offsetLeft + t.offsetWidth / 2;
+      const where = hasUp && k % 2 === 1 ? 'up' : 'dn';
+      rows[where].push({ lab, t, cx, w: lab.offsetWidth });
+    });
+    let lines = '';
+    for (const where of ['up', 'dn']) {
+      const r = rows[where].sort((a, b) => a.cx - b.cx);
+      // place centered under terms, then push apart
+      r.forEach((o) => { o.x = cl(o.cx - o.w / 2, 0, bw - o.w); });
+      for (let k = 1; k < r.length; k++) if (r[k].x < r[k - 1].x + r[k - 1].w + 6) r[k].x = r[k - 1].x + r[k - 1].w + 6;
+      for (let k = r.length - 1; k >= 0; k--) { const lim = k === r.length - 1 ? bw - r[k].w : r[k + 1].x - 6 - r[k].w; if (r[k].x > lim) r[k].x = Math.max(0, lim); }
+      r.forEach((o) => {
+        const y = where === 'up' ? up.offsetTop + 4 : dn.offsetTop + 46 - o.lab.offsetHeight - 2;
+        o.lab.style.left = o.x + 'px';
+        o.lab.style.top = y + 'px';
+        const lx = o.x + o.w / 2;
+        const ty = where === 'up' ? mainTop + 4 : mainBot - 4;
+        const ly = where === 'up' ? y + o.lab.offsetHeight + 2 : y - 2;
+        lines += `<path d="M${o.cx.toFixed(1)} ${ty} L${lx.toFixed(1)} ${ly}" /><circle cx="${o.cx.toFixed(1)}" cy="${ty}" r="2.5"/>`;
+      });
+    }
+    const svg = box.querySelector('.fm-lines');
+    svg.setAttribute('viewBox', `0 0 ${bw} ${box.offsetHeight}`);
+    svg.style.width = bw + 'px'; svg.style.height = box.offsetHeight + 'px';
+    svg.innerHTML = lines;
+  }
+
+  /* ---- space & structure ---- */
+  R.struct = (v, D) => `<div class="v-struct" data-a="pop" ${D(0)}><div class="sx-l">${esc(v.l)}</div><div class="sx-grid${v.ch.length <= 2 ? ' one' : ''}">${v.ch.map((c, i) => `<div class="sx-c${c.hi ? ' hi' : ''}" data-a="rise" ${D(200 + i * 110)}><div class="sx-cl">${esc(c.l)}</div>${c.d ? `<div class="sx-cd">${rich(c.d)}</div>` : ''}${c.ch.length ? `<div class="sx-sub">${c.ch.map((g) => `<span>${esc(g)}</span>`).join('')}</div>` : ''}</div>`).join('')}</div></div>`;
+
+  R.stack = (v, D) => `<div class="v-stack${v.ax ? ' ax' : ''}">${v.ax ? `<div class="sk-ax" data-a="fade" ${D(0)}><span>${esc(v.ax[0])}</span><i></i><span>${esc(v.ax[1])}</span></div>` : ''}<div class="sk-layers">${v.layers.map((l, i) => `<div class="sk-l s${Math.min(5, Math.round((i * 5) / Math.max(1, v.layers.length - 1)))}" data-a="rise" ${D(i * 120)}><span class="sk-n">${esc(l.l)}</span>${l.d ? `<span class="sk-d">${rich(l.d)}</span>` : ''}</div>`).join('')}</div></div>`;
+
+  R.regions = (v, D) => `<div class="v-regions" style="grid-template-columns:repeat(${v.cols},1fr)">${v.cells.map((c, i) => `<div class="rg-c${c.hi ? ' hi' : ''}" style="grid-column:span ${Math.min(c.w, v.cols)}" data-a="pop" ${D(i * 100)}><div class="rg-l">${esc(c.l)}</div>${c.d ? `<div class="rg-d">${rich(c.d)}</div>` : ''}</div>`).join('')}</div>`;
+
+  /* ---- source ---- */
+  R.src = (v, D, ctx) => {
+    const id = uid();
+    ctx.after.push((root) => {
+      const el = root.querySelector('#' + id);
+      if (!el || el.dataset.done) return;
+      el.dataset.done = '1';
+      const done = (res) => {
+        const cite = `<blockquote class="sr-cite">“${esc(plain(v.q))}”<cite>p.${v.p}</cite></blockquote>`;
+        if (!res) { el.querySelector('.sr-wrap').outerHTML = cite; root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true })); return; }
+        const clip = el.querySelector('.sr-clip');
+        clip.classList.remove('loading');
+        clip.style.aspectRatio = res.w + ' / ' + res.h;
+        clip.innerHTML = `<img alt="원문 p.${v.p}" src="${res.url}">${(res.boxes || (res.box ? [res.box] : [])).map((b) => `<span class="sr-hl" style="left:${(b.x * 100).toFixed(2)}%;top:${(b.y * 100).toFixed(2)}%;width:${(b.w * 100).toFixed(2)}%;height:${(b.h * 100).toFixed(2)}%"></span>`).join('')}`;
+        const pg = document.createElement('span'); pg.className = 'sr-pg'; pg.textContent = 'p.' + v.p; clip.parentNode.appendChild(pg);
+        root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true }));
+      };
+      if (!ctx.source) return done(null);
+      Promise.resolve().then(() => ctx.source(v.p, plain(v.q))).then(done, () => done(null));
+    });
+    return `<div class="v-src" id="${id}"><div class="sr-wrap" data-a="pop" ${D(0)}><div class="sr-clip loading"></div></div>${v.note ? `<p class="sr-note" data-a="rise" ${D(300)}>${rich(v.note)}</p>` : ''}</div>`;
+  };
+
+  /* fig: the material's own figure, its labels numbered on the picture; hide -> labels covered, tap to recall */
+  R.fig = (v, D, ctx) => {
+    const id = uid();
+    ctx.after.push((root) => {
+      const el = root.querySelector('#' + id);
+      if (!el || el.dataset.done) return;
+      el.dataset.done = '1';
+      const reveal = (k) => { el.querySelectorAll(`[data-k="${k}"]`).forEach((x) => x.classList.add('on')); };
+      el.addEventListener('click', (e) => {
+        const t = e.target.closest('[data-k]');
+        if (t) { reveal(t.dataset.k); return; }
+        if (e.target.closest('.fg-all')) { el.querySelectorAll('[data-k]').forEach((x) => x.classList.add('on')); e.target.closest('.fg-all').remove(); }
+      });
+      const done = (res) => {
+        const stage = el.querySelector('.fg-stage');
+        if (!res) { stage.outerHTML = `<div class="fg-none">p.${v.p}의 그림을 떠올려 보세요</div>`; root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true })); return; }
+        stage.classList.remove('loading');
+        stage.style.aspectRatio = res.w + ' / ' + res.h;
+        stage.innerHTML = `<img alt="p.${v.p} 그림" src="${res.url}">` + (res.pins || []).map((b) => `<button type="button" class="fg-pin${v.hide ? ' cover' : ''}" data-k="${b.i + 1}" style="left:${(b.x * 100).toFixed(2)}%;top:${(b.y * 100).toFixed(2)}%;width:${(b.w * 100).toFixed(2)}%;height:${(b.h * 100).toFixed(2)}%"><span>${b.i + 1}</span></button>`).join('');
+        // labels not found on the picture keep their number in the legend only
+        root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true }));
+      };
+      if (!ctx.figure) return done(null);
+      Promise.resolve().then(() => ctx.figure(v.p, v.labels)).then(done, () => done(null));
+    });
+    return `<div class="v-fig${v.hide ? ' hidelab' : ''}" id="${id}"><div class="fg-wrap" data-a="pop" ${D(0)}><div class="fg-stage loading"></div><span class="sr-pg">p.${v.p}</span></div>
+      <div class="fg-leg">${v.labels.map((l, i) => `<button type="button" class="fg-li" data-k="${i + 1}" data-a="rise" ${D(260 + i * 70)}><span class="fg-n">${i + 1}</span><span class="fg-t"><span class="fg-cv"></span><span class="fg-tx">${esc(l)}</span></span></button>`).join('')}</div>
+      ${v.hide ? `<div class="fg-ctl" data-a="fade" ${D(400)}><span>번호를 보고 이름을 떠올린 뒤 탭</span><button type="button" class="fg-all">전부 보기</button></div>` : ''}${v.note ? `<p class="sr-note" data-a="rise" ${D(500)}>${rich(v.note)}</p>` : ''}</div>`;
+  };
+
+  /* ---- check (quizzes) ---- */
+  function ctxBox(c, D) {
+    if (!c) return '';
+    return `<div class="qz-ctx${c.code ? ' code' : ''}" data-a="rise" ${D(0)}>${c.lines.map((l) => `<div class="an-line">${c.code ? esc(l) || ' ' : rich(l)}</div>`).join('')}${c.cap ? `<div class="an-cap">${esc(c.cap)}</div>` : ''}</div>`;
+  }
+  const qNum = (v) => (v.n ? `<span class="qz-no">${v.n}번</span>` : '');
+  function quizDone(root, ok, ctx) { if (ctx && ctx.onAnswer) ctx.onAnswer(!!ok); root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true })); }
+  R.blank = (v, D, ctx) => {
+    const id = uid();
+    let k = 0;
+    const html = rich(v.t).replace(/\[\[(.+?)\]\]/g, (_, a) => `<button type="button" class="bl-b" data-k="${k++}"><span class="bl-a">${a}</span></button>`);
+    ctx.after.push((root) => {
+      const box = root.querySelector('#' + id);
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('.bl-b');
+        if (!b || b.classList.contains('on')) return;
+        b.classList.add('on');
+        if (!box.querySelector('.bl-b:not(.on)')) { const w = box.querySelector('.qz-why'); if (w) w.hidden = false; const sc = box.querySelector('.bl-self'); if (sc) sc.hidden = false; root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true })); }
+      });
+      const sc = box.querySelector('.bl-self');
+      if (sc) sc.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b || sc.classList.contains('done')) return;
+        sc.classList.add('done');
+        sc.querySelectorAll('button').forEach((o) => { o.disabled = true; o.classList.toggle('on', o === b); });
+        quizDone(root, b.dataset.ok === '1', ctx);
+      });
+    });
+    return `<div class="v-quiz v-blank" id="${id}">${ctxBox(v.ctx, D)}<p class="bl-hint" data-a="fade" ${D(0)}>${qNum(v)}빈칸을 떠올린 뒤 탭해서 확인</p><p class="bl-t" data-a="rise" ${D(100)}>${html}</p>${v.why ? `<p class="qz-why ok" hidden><b>포인트</b>${rich(v.why)}</p>` : ''}<div class="bl-self" hidden><span>떠올린 답이</span><button type="button" data-ok="1">맞았어요</button><button type="button" data-ok="0">틀렸어요</button></div></div>`;
+  };
+  R.order = (v, D, ctx) => {
+    const id = uid();
+    const idx = v.items.map((_, i) => i);
+    let seed = hash(v.items.join('|'));
+    for (let i = idx.length - 1; i > 0; i--) { seed = (seed * 1103515245 + 12345) >>> 0; const j = seed % (i + 1); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    if (idx.every((x, i) => x === i)) idx.reverse();
+    ctx.after.push((root) => {
+      const box = root.querySelector('#' + id);
+      let seq = [];
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('.od-b');
+        if (b && !box.classList.contains('done')) {
+          const i = +b.dataset.i;
+          if (seq.includes(i)) { seq = seq.filter((x) => x !== i); } else seq.push(i);
+          box.querySelectorAll('.od-b').forEach((o) => { const p = seq.indexOf(+o.dataset.i); o.querySelector('.od-n').textContent = p >= 0 ? p + 1 : ''; o.classList.toggle('sel', p >= 0); });
+          if (seq.length === v.items.length) {
+            box.classList.add('done');
+            const ok = seq.every((x, k) => x === k);
+            box.querySelectorAll('.od-b').forEach((o) => { const i2 = +o.dataset.i; o.disabled = true; o.classList.remove('sel'); o.classList.add(seq.indexOf(i2) === i2 ? 'right' : 'wrong'); });
+            const w = box.querySelector('.qz-why');
+            w.classList.add(ok ? 'ok' : 'no'); w.querySelector('b').textContent = ok ? '정답' : '정답 순서';
+            const ans = w.querySelector('.od-ans');
+            ans.hidden = ok;
+            ans.textContent = ok ? '' : v.items.map((t) => plain(t)).join(' → ');
+            w.hidden = false;
+            quizDone(root, ok, ctx);
+          }
+        }
+      });
+    });
+    return `<div class="v-quiz v-order" id="${id}"><p class="qz-q" data-a="rise" ${D(0)}>${rich(v.q || '맞는 순서대로 탭하세요')}</p><div class="od-list">${idx.map((i, k) => `<button type="button" class="od-b" data-i="${i}" data-a="rise" ${D(120 + k * 90)}><span class="od-n"></span><span class="qz-t">${rich(v.items[i])}</span></button>`).join('')}</div><div class="qz-why" hidden><b></b><span class="od-ans"></span>${v.why ? `<span class="qz-why-t">${rich(v.why)}</span>` : ''}</div></div>`;
+  };
+  R.match = (v, D, ctx) => {
+    const id = uid();
+    const n = v.pairs.length;
+    const rIdx = v.pairs.map((_, i) => i);
+    let seed = hash(v.pairs.map((p) => p[1]).join('|'));
+    for (let i = n - 1; i > 0; i--) { seed = (seed * 1103515245 + 12345) >>> 0; const j = seed % (i + 1); [rIdx[i], rIdx[j]] = [rIdx[j], rIdx[i]]; }
+    if (rIdx.every((x, i) => x === i)) rIdx.push(rIdx.shift());
+    ctx.after.push((root) => {
+      const box = root.querySelector('#' + id);
+      let selL = null, miss = 0, got = 0;
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('.mt-b');
+        if (!b || b.classList.contains('right') || box.classList.contains('done')) return;
+        if (b.dataset.s === 'l') { box.querySelectorAll('.mt-b.l').forEach((o) => o.classList.remove('sel')); b.classList.add('sel'); selL = b; return; }
+        if (!selL) { b.classList.add('nudge'); setTimeout(() => b.classList.remove('nudge'), 400); return; }
+        if (selL.dataset.i === b.dataset.i) {
+          got++;
+          [selL, b].forEach((o) => { o.classList.remove('sel'); o.classList.add('right'); o.disabled = true; o.querySelector('.mt-n').textContent = got; });
+          selL = null;
+          if (got === n) { box.classList.add('done'); const w = box.querySelector('.qz-why'); w.classList.add(miss ? 'no' : 'ok'); w.querySelector('b').textContent = miss ? `완료 · 실수 ${miss}번` : '완벽해요'; w.hidden = false; quizDone(root, !miss, ctx); }
+        } else {
+          miss++;
+          b.classList.add('wrong'); selL.classList.add('wrong');
+          const a = selL;
+          setTimeout(() => { b.classList.remove('wrong'); a.classList.remove('wrong'); }, 650);
+        }
+      });
+    });
+    return `<div class="v-quiz v-match" id="${id}"><p class="qz-q" data-a="rise" ${D(0)}>${rich(v.q || '짝을 이어 보세요: 왼쪽 → 오른쪽')}</p><div class="mt-grid"><div class="mt-col">${v.pairs.map((p, i) => `<button type="button" class="mt-b l" data-s="l" data-i="${i}" data-a="rise" ${D(120 + i * 80)}><span class="mt-n"></span><span>${rich(p[0])}</span></button>`).join('')}</div><div class="mt-col">${rIdx.map((i, k) => `<button type="button" class="mt-b r" data-s="r" data-i="${i}" data-a="rise" ${D(160 + k * 80)}><span class="mt-n"></span><span>${rich(v.pairs[i][1])}</span></button>`).join('')}</div></div><p class="qz-why" hidden><b></b></p></div>`;
+  };
+
+  /* ---- wrap-up ---- */
+  R.recap = (v, D) => `<div class="v-recap">${v.q ? `<div class="rc-q" data-a="rise" ${D(0)}><span class="rc-qk">아까 질문</span><p>${rich(v.q.t)}</p>${v.q.a ? `<p class="rc-qa"><b>답</b>${rich(v.q.a)}</p>` : ''}</div>` : ''}<ul class="rc-rows">${v.rows.map((r, i) => `<li class="rc-row${r.w >= 3 ? ' core' : ''}" data-a="rise" ${D((v.q ? 260 : 0) + i * 180)}><div class="rc-top"><b class="rc-n">${r.w >= 3 ? '<i class="rc-star" aria-label="핵심">★</i>' : ''}${esc(r.n)}</b>${r.p ? `<span class="rc-p">p.${r.p}</span>` : ''}</div>${r.k ? `<p class="rc-k" data-a="fade" ${D((v.q ? 260 : 0) + i * 180 + 420)}>${rich(r.k)}</p>` : ''}${r.d ? `<p class="rc-d">${rich(r.d)}</p>` : ''}${r.trap ? `<p class="rc-trap"><span>함정</span>${rich(r.trap)}</p>` : ''}</li>`).join('')}</ul></div>`;
+  R.cheat = (v, D) => `<div class="v-cheat">${v.sec.map((s, i) => `<section class="cs-sec" data-a="rise" ${D(i * 140)}>${s.h ? `<h4>${esc(s.h)}</h4>` : ''}<ul>${s.items.map((t) => { const k = str(t).indexOf(':'); return `<li>${k > 0 && k < 24 ? `<b>${rich(t.slice(0, k))}</b><span>${rich(t.slice(k + 1))}</span>` : rich(t)}</li>`; }).join('')}</ul></section>`).join('')}</div>`;
+
+
+  /* =====================================================================
+     1203 LAYER — bespoke per-PDF scenes, layout zones, choreography,
+     1203 quiz, feed controller, generation pipeline.
+     Everything above this line is the A1 core (rich text, TeX-lite,
+     expression parser, validator for the fallback primitives and their
+     renderers). It is kept as the FALLBACK when a model SVG is missing
+     or broken, and for quizzes / recap UI.
+     ===================================================================== */
+  const VERSION = '1203.1';
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const reduce = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const normK = (s) => plain(s).toLowerCase().replace(/[\s.,·:;!?'"“”‘’()\[\]{}~\-–—_/\\|]+/g, '');
+
+  /* ---------------- colour → theme token ---------------- */
+  const NAMED = { black: '#000', white: '#fff', red: '#f00', green: '#080', blue: '#00f', yellow: '#ff0', orange: '#fa0', gray: '#888', grey: '#888', navy: '#008', purple: '#808', pink: '#f9c', skyblue: '#8cf', lightgray: '#ddd', lightgrey: '#ddd', darkgray: '#555', silver: '#ccc', gold: '#fd4', teal: '#088', crimson: '#d14', tomato: '#f64' };
+  function parseColor(s) {
+    s = String(s || '').trim().toLowerCase();
+    if (NAMED[s]) s = NAMED[s];
+    let m;
+    if ((m = s.match(/^#([0-9a-f]{3,8})$/))) {
+      let h = m[1];
+      if (h.length === 3 || h.length === 4) h = h.split('').map((c) => c + c).join('');
+      if (h.length !== 6 && h.length !== 8) return null;
+      return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+    }
+    if ((m = s.match(/^rgba?\(([^)]+)\)$/))) { const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat); if (p.length < 3 || p.some((x) => !isFinite(x))) return null; return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; }
+    if ((m = s.match(/^hsla?\(([^)]+)\)$/))) {
+      const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+      if (p.length < 3) return null;
+      const h = (((p[0] % 360) + 360) % 360) / 360, sat = p[1] / 100, l = p[2] / 100;
+      const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat, pp = 2 * l - q;
+      const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? pp + (q - pp) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? pp + (q - pp) * (2 / 3 - t) * 6 : pp; };
+      return { r: f(h + 1 / 3) * 255, g: f(h) * 255, b: f(h - 1 / 3) * 255, a: p.length > 3 ? p[3] : 1 };
+    }
+    return null;
+  }
+  /* a literal colour from the model becomes a theme token, so the same SVG is right in light and dark */
+  function colorToken(val, isText) {
+    const s = String(val || '').trim();
+    if (!s) return null;
+    if (/^none$|^transparent$/i.test(s)) return 'none';
+    if (/^currentcolor$/i.test(s)) return 'currentColor';
+    if (/^var\(--tge-[a-z-]+\)$/.test(s)) return s;
+    const c = parseColor(s);
+    if (!c) return null;
+    if (c.a < 0.05) return 'none';
+    const r = c.r / 255, g = c.g / 255, b = c.b / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    let h = 0;
+    if (d) { h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360; }
+    if (isText) {
+      if (l > 0.86) return 'var(--tge-on-accent)';
+      if (sat < 0.18 || l < 0.18) return l < 0.42 ? 'var(--tge-ink)' : 'var(--tge-muted)';
+      if (h < 20 || h >= 335) return 'var(--tge-bad)';
+      if (h < 70) return 'var(--tge-hl-text, #B78A00)';
+      return 'var(--tge-accent)';
+    }
+    if (l > 0.965) return sat > 0.3 && h >= 180 && h < 270 ? 'var(--tge-accent-soft)' : 'var(--tge-box)';
+    if (sat < 0.14 || l < 0.16) {
+      if (l < 0.3) return 'var(--tge-ink)';
+      if (l < 0.62) return 'var(--tge-muted)';
+      if (l < 0.82) return 'var(--tge-grey)';
+      return 'var(--tge-line)';
+    }
+    const soft = l > 0.8;
+    if (h < 18 || h >= 335) return soft ? 'var(--tge-bad-soft)' : 'var(--tge-bad)';
+    if (h < 70) return soft ? 'var(--tge-hl-soft)' : 'var(--tge-hl)';
+    if (h < 175) return soft ? 'var(--tge-accent-soft)' : 'var(--tge-accent-fill)'; // one blue: green → blue (design lead #7, #50)
+    return soft ? (l > 0.9 ? 'var(--tge-accent-soft)' : 'var(--tge-pale)') : 'var(--tge-accent-fill)';
+  }
+
+  /* ---------------- SVG sanitizer ---------------- */
+  const SVG_EL = { svg: 'svg', g: 'g', path: 'path', rect: 'rect', circle: 'circle', ellipse: 'ellipse', line: 'line', polyline: 'polyline', polygon: 'polygon', text: 'text', tspan: 'tspan', textpath: 'textPath', defs: 'defs', marker: 'marker', lineargradient: 'linearGradient', radialgradient: 'radialGradient', stop: 'stop', clippath: 'clipPath', title: 'title', desc: 'desc', use: 'use' };
+  const TEXTY = new Set(['text', 'tspan', 'textPath', 'title', 'desc']);
+  const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon']);
+  const A_NUM = ['x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'fx', 'fy', 'refX', 'refY', 'markerWidth', 'markerHeight', 'startOffset', 'pathLength'];
+  const A_LIST = ['dx', 'dy']; // number lists
+  const A_ENUM = {
+    'text-anchor': /^(start|middle|end)$/, 'dominant-baseline': /^(auto|middle|central|hanging|alphabetic|text-before-edge|text-after-edge|mathematical|ideographic)$/, 'alignment-baseline': /^(auto|middle|central|hanging|alphabetic|baseline)$/,
+    'font-weight': /^(normal|bold|bolder|lighter|[1-9]00)$/, 'font-style': /^(normal|italic)$/, 'stroke-linecap': /^(butt|round|square)$/, 'stroke-linejoin': /^(miter|round|bevel)$/,
+    'fill-rule': /^(nonzero|evenodd)$/, 'clip-rule': /^(nonzero|evenodd)$/, orient: /^(auto|auto-start-reverse|-?\d+(\.\d+)?)$/, markerUnits: /^(strokeWidth|userSpaceOnUse)$/, gradientUnits: /^(userSpaceOnUse|objectBoundingBox)$/, clipPathUnits: /^(userSpaceOnUse|objectBoundingBox)$/,
+    spreadMethod: /^(pad|reflect|repeat)$/, lengthAdjust: /^(spacing|spacingAndGlyphs)$/, 'text-decoration': /^(none|underline|line-through)$/, visibility: /^(visible|hidden)$/,
+  };
+  const A_OPAC = ['opacity', 'fill-opacity', 'stroke-opacity', 'stop-opacity'];
+  const ROLE_CLASSES = new Set(['ink', 'muted', 'grey', 'line', 'surface', 'paper', 'accent', 'accent-soft', 'pale', 'hl', 'hl-soft', 'good', 'good-soft', 'bad', 'bad-soft', 'on-accent', 'on-hl', 'on-ink', 'none',
+    's-ink', 's-muted', 's-grey', 's-line', 's-accent', 's-pale', 's-hl', 's-good', 's-bad', 's-surface', 's-paper', 'dash', 'thin', 'thick',
+    't-title', 't-big', 't-label', 't-body', 't-cap', 't-num', 't-math', 't-serif', 't-mono', 'mid', 'end', 'b']);
+  const ANIMS = { draw: 'draw', pop: 'pop', fade: 'fade', rise: 'rise', slide: 'slide', grow: 'grow', growx: 'growx', 'grow-x': 'growx', sweep: 'sweep', count: 'count', move: 'move', 'move-along': 'move', movealong: 'move', type: 'fade', appear: 'fade', none: 'none' };
+  const LOOPS = new Set(['pulse', 'float', 'wobble', 'blink', 'ring', 'flow']);
+  const STYLE_OK = { fill: 'paint', stroke: 'paint', 'stop-color': 'paint', 'stroke-width': 'num', opacity: 'op', 'fill-opacity': 'op', 'stroke-opacity': 'op', 'stop-opacity': 'op', 'font-size': 'fs', 'font-weight': 'enum', 'text-anchor': 'enum', 'dominant-baseline': 'enum', 'letter-spacing': 'num', 'stroke-dasharray': 'dash', 'stroke-linecap': 'enum', 'stroke-linejoin': 'enum', 'font-style': 'enum' };
+  const MAX_SVG = 14000, MAX_NODES = 420;
+  let SCN = 0;
+
+  /**
+   * sanitizeSVG(markup) -> {svg: clean markup string, vb:[x,y,w,h], alt, nodes, steps, notes} | null
+   * Whitelist only: no script, no event handlers, no foreignObject/image/a/style elements, no external
+   * hrefs, no url() except url(#local-id). Colours → theme tokens. Ids are made unique per scene.
+   */
+  function sanitizeSVG(src, opts) {
+    opts = opts || {};
+    const notes = [];
+    src = String(src || '').trim();
+    if (!src || src.length > MAX_SVG * 1.6) return null;
+    // tolerate a fenced or escaped string
+    src = src.replace(/^```(?:svg|xml|html)?\s*/i, '').replace(/```$/, '').trim();
+    if (!/^<svg[\s>]/i.test(src)) { const k = src.search(/<svg[\s>]/i); if (k < 0) return null; src = src.slice(k); }
+    let doc;
+    try { doc = new DOMParser().parseFromString('<!doctype html><html><body>' + src + '</body></html>', 'text/html'); } catch (e) { return null; }
+    const inSvg = doc.body && doc.body.querySelector('svg');
+    if (!inSvg) return null;
+    const pre = 'tgs' + (++SCN) + '-';
+    const ids = new Map();
+    inSvg.querySelectorAll('[id]').forEach((n) => { const id = n.getAttribute('id'); if (/^[A-Za-z_][\w.-]{0,40}$/.test(id) && !ids.has(id)) ids.set(id, pre + id.replace(/\./g, '_')); });
+    const refId = (v) => { const m = String(v || '').trim().match(/^url\(\s*['"]?#([\w.-]+)['"]?\s*\)$/) || String(v || '').trim().match(/^#([\w.-]+)$/); return m && ids.has(m[1]) ? ids.get(m[1]) : null; };
+    // viewBox
+    let vb = String(inSvg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(parseFloat);
+    if (vb.length !== 4 || vb.some((x) => !isFinite(x)) || vb[2] <= 0 || vb[3] <= 0) {
+      const w = parseFloat(inSvg.getAttribute('width')), h = parseFloat(inSvg.getAttribute('height'));
+      vb = isFinite(w) && isFinite(h) && w > 20 && h > 20 ? [0, 0, w, h] : [0, 0, 360, 300];
+      notes.push('viewBox missing → ' + vb.join(' '));
+    }
+    vb = [cl(vb[0], -4000, 4000), cl(vb[1], -4000, 4000), cl(vb[2], 60, 1600), cl(vb[3], 40, 2400)];
+    // text must land >= 13px on a ~330px wide zone: scale min font with the viewBox width
+    const minFs = Math.max(13, Math.round(13 * vb[2] / 330 * 10) / 10);
+    let nodes = 0, steps = 0, hasStep = false;
+    const out = document.createElementNS(SVGNS, 'svg');
+    const numOk = (v) => { const n = parseFloat(v); return isFinite(n) ? String(Math.round(cl(n, -20000, 20000) * 100) / 100) : null; };
+    function fontSize(v) { const n = parseFloat(String(v).replace(/px$/, '')); if (!isFinite(n)) return null; return String(cl(n, minFs, 72)); }
+    function cleanStyle(st, tag) {
+      const keep = [];
+      String(st || '').split(';').forEach((d) => {
+        const k = d.indexOf(':'); if (k < 0) return;
+        const p = d.slice(0, k).trim().toLowerCase(), v = d.slice(k + 1).trim();
+        const kind = STYLE_OK[p];
+        if (!kind || /url\s*\(|expression|javascript|@import|\\/i.test(v) && !(kind === 'paint' && refId(v))) return;
+        if (kind === 'paint') { const r = refId(v) ? `url(#${refId(v)})` : colorToken(v, TEXTY.has(tag) && p === 'fill'); if (r) keep.push(p + ':' + r); }
+        else if (kind === 'num') { const n = numOk(v); if (n !== null) keep.push(p + ':' + n + 'px'); }
+        else if (kind === 'op') { const n = parseFloat(v); if (isFinite(n)) keep.push(p + ':' + cl(n, 0, 1)); }
+        else if (kind === 'fs') { const n = fontSize(v); if (n) keep.push('font-size:' + n + 'px'); }
+        else if (kind === 'dash') { if (/^[\d.,\s]+$|^none$/.test(v)) keep.push(p + ':' + v); }
+        else if (kind === 'enum') { const re = A_ENUM[p]; if (!re || re.test(v)) keep.push(p + ':' + v); }
+      });
+      return keep;
+    }
+    function walk(src, dst, depth, parentTag) {
+      for (const ch of Array.from(src.childNodes)) {
+        if (ch.nodeType === 3) { if (TEXTY.has(parentTag) && ch.nodeValue) dst.appendChild(document.createTextNode(ch.nodeValue.replace(/\s+/g, ' ').slice(0, 200))); continue; }
+        if (ch.nodeType !== 1) continue;
+        const tag = SVG_EL[ch.localName.toLowerCase()];
+        if (!tag || tag === 'svg' || depth > 14) { if (!tag) notes.push('dropped <' + ch.localName + '>'); continue; }
+        if (++nodes > MAX_NODES) return;
+        const el = document.createElementNS(SVGNS, tag);
+        const styles = [];
+        let fs = null;
+        for (const at of Array.from(ch.attributes)) {
+          const name = at.name, low = name.toLowerCase(), v = at.value;
+          if (/^on/i.test(name) || /javascript:|data:|expression\(/i.test(v)) continue;
+          if (A_NUM.includes(name) || A_NUM.map((x) => x.toLowerCase()).includes(low)) { const real = A_NUM.find((x) => x.toLowerCase() === low); if (real === 'pathLength') continue; const n = numOk(v); if (n !== null && !(['width', 'height', 'r', 'rx', 'ry'].includes(real) && parseFloat(n) < 0)) el.setAttribute(real, n); continue; }
+          if (A_LIST.includes(low)) { const parts = v.trim().split(/[\s,]+/).map(numOk).filter((x) => x !== null).slice(0, 40); if (parts.length) el.setAttribute(low, parts.join(' ')); continue; }
+          if (low === 'd') { if (v.length <= 6000 && /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/.test(v)) el.setAttribute('d', v); else notes.push('bad path data'); continue; }
+          if (low === 'points') { if (v.length <= 3000 && /^[0-9eE.,+\-\s]*$/.test(v)) el.setAttribute('points', v); continue; }
+          if (low === 'transform' || low === 'gradienttransform') { if (v.length <= 300 && /^(\s*(translate|scale|rotate|matrix|skewX|skewY)\s*\([-+0-9eE.,\s]*\)\s*,?)*\s*$/.test(v)) el.setAttribute(low === 'transform' ? 'transform' : 'gradientTransform', v.replace(/(scale|matrix)\s*\(([^)]*)\)/g, (m, f, a) => f + '(' + a.trim().split(/[\s,]+/).map((x, i) => { const n = parseFloat(x); if (!isFinite(n)) return '0'; return String(f === 'matrix' && i > 3 ? cl(n, -20000, 20000) : cl(n, -50, 50)); }).join(' ') + ')')); continue; }
+          if (low === 'viewbox') { if (tag === 'marker' && /^[-+0-9eE.,\s]+$/.test(v)) el.setAttribute('viewBox', v); continue; }
+          if (low === 'offset') { const n = parseFloat(v); if (isFinite(n)) el.setAttribute('offset', /%$/.test(v) ? cl(n, 0, 100) + '%' : String(cl(n, 0, 1))); continue; }
+          if (A_ENUM[low] || low === 'markerunits' || low === 'gradientunits' || low === 'clippathunits' || low === 'spreadmethod' || low === 'lengthadjust') {
+            const real = { markerunits: 'markerUnits', gradientunits: 'gradientUnits', clippathunits: 'clipPathUnits', spreadmethod: 'spreadMethod', lengthadjust: 'lengthAdjust' }[low] || low;
+            const re = A_ENUM[real]; if (re && re.test(v.trim())) { if (['font-weight', 'text-anchor', 'dominant-baseline', 'font-style'].includes(real)) styles.push(real + ':' + v.trim()); else el.setAttribute(real, v.trim()); }
+            continue;
+          }
+          if (A_OPAC.includes(low)) { const n = parseFloat(v); if (isFinite(n)) el.setAttribute(low, String(cl(n, 0, 1))); continue; }
+          if (low === 'stroke-width' || low === 'stroke-miterlimit' || low === 'stroke-dashoffset' || low === 'letter-spacing') { const n = numOk(v); if (n !== null) el.setAttribute(low, String(cl(parseFloat(n), low === 'letter-spacing' ? -5 : 0, 40))); continue; }
+          if (low === 'stroke-dasharray') { if (/^[\d.,\s]+$|^none$/.test(v.trim())) el.setAttribute(low, v.trim()); continue; }
+          if (low === 'font-size') { fs = fontSize(v); continue; }
+          if (low === 'fill' || low === 'stroke' || low === 'stop-color') {
+            const r = refId(v);
+            if (r && low !== 'stop-color') { el.setAttribute(low, `url(#${r})`); continue; }
+            const t = colorToken(v, TEXTY.has(tag) && low === 'fill');
+            if (t === 'none' || t === 'currentColor') el.setAttribute(low, t); else if (t) styles.push(low + ':' + t);
+            continue;
+          }
+          if (low === 'clip-path' || low === 'marker-start' || low === 'marker-mid' || low === 'marker-end') { const r = refId(v); if (r) el.setAttribute(low, `url(#${r})`); continue; }
+          if (low === 'href' || low === 'xlink:href') { if ((tag === 'use' || tag === 'textPath') && refId(v)) el.setAttribute('href', '#' + refId(v)); continue; }
+          if (low === 'id') { if (ids.has(v)) el.setAttribute('id', ids.get(v)); continue; }
+          if (low === 'class') { const cls = v.split(/\s+/).filter((c) => ROLE_CLASSES.has(c)); if (cls.length) el.setAttribute('class', cls.join(' ')); continue; }
+          if (low === 'style') { styles.push(...cleanStyle(v, tag)); continue; }
+          if (low === 'data-step') { const n = parseInt(v, 10); if (n >= 0 && n <= 30) { el.setAttribute('data-step', String(n)); hasStep = true; steps = Math.max(steps, n); } continue; }
+          if (low === 'data-anim') { const a = ANIMS[v.trim().toLowerCase()]; if (a) el.setAttribute('data-anim', a); continue; }
+          if (low === 'data-loop') { const a = v.trim().toLowerCase(); if (LOOPS.has(a)) el.setAttribute('data-loop', a); continue; }
+          if (low === 'data-path') { const r = refId('#' + v.replace(/^#/, '')); if (r) el.setAttribute('data-path', r); continue; }
+          if (['data-wrap', 'data-dur', 'data-from', 'data-delay'].includes(low)) { const n = parseFloat(v); if (isFinite(n)) el.setAttribute(low, String(cl(n, low === 'data-from' ? -1e9 : 0, low === 'data-from' ? 1e9 : 4000))); continue; }
+          if (low === 'aria-label') { el.setAttribute('aria-label', String(v).slice(0, 120)); continue; }
+        }
+        if (fs) styles.push('font-size:' + fs + 'px');
+        // a stroke-only shape must not fall back to the default black fill
+        const clsList = (el.getAttribute('class') || '').split(' ');
+        const hasFillRole = clsList.some((c) => ['ink', 'muted', 'grey', 'line', 'surface', 'paper', 'accent', 'accent-soft', 'pale', 'hl', 'hl-soft', 'good', 'good-soft', 'bad', 'bad-soft', 'on-accent', 'on-hl', 'on-ink'].includes(c));
+        const hasStroke = el.hasAttribute('stroke') || styles.some((s) => s.startsWith('stroke:')) || clsList.some((c) => /^s-/.test(c));
+        if (SHAPES.has(tag) && hasStroke && !hasFillRole && !el.hasAttribute('fill') && !styles.some((s) => s.startsWith('fill:'))) {
+          el.setAttribute('fill', 'none'); // outline only: never the default black fill
+        }
+        if (hasStroke && !el.hasAttribute('stroke-width') && !styles.some((s) => s.startsWith('stroke-width')) && SHAPES.has(tag) && !clsList.some((c) => c === 'thin' || c === 'thick')) el.setAttribute('stroke-width', '2.5');
+        if (styles.length) el.setAttribute('style', styles.join(';'));
+        if (tag === 'use' && !el.getAttribute('href')) continue;
+        walk(ch, el, depth + 1, tag);
+        if (tag === 'text' && !el.textContent.trim()) continue;
+        dst.appendChild(el);
+      }
+    }
+    walk(inSvg, out, 0, 'svg');
+    if (nodes < 1) return null;
+    // <use> only one level deep, pointing at an element that holds no <use> ('billion laughs' guard)
+    let uses = 0;
+    out.querySelectorAll('use').forEach((u) => {
+      const id = (u.getAttribute('href') || '').slice(1);
+      let t = null;
+      if (id) out.querySelectorAll('[id]').forEach((n) => { if (!t && n.getAttribute('id') === id) t = n; });
+      if (!t || ++uses > 24 || t.localName === 'use' || t.querySelector('use') || t.contains(u)) { u.remove(); notes.push('dropped nested <use>'); }
+    });
+    // white text on an ink box turns invisible in dark mode (ink flips to light): use on-ink there
+    out.querySelectorAll('text.on-accent').forEach((t) => {
+      let p = t.previousElementSibling;
+      while (p && p.tagName.toLowerCase() === 'text') p = p.previousElementSibling;
+      if (p && /^(rect|path|circle|ellipse|polygon)$/i.test(p.tagName) && p.classList.contains('ink')) { t.classList.remove('on-accent'); t.classList.add('on-ink'); }
+    });
+    // root-level text sizes / classes the model put on <svg> are ignored on purpose: sizes come from the engine
+    out.setAttribute('viewBox', vb.map((x) => Math.round(x * 100) / 100).join(' '));
+    out.setAttribute('class', 'scene');
+    out.setAttribute('role', 'img');
+    if (opts.alt) out.setAttribute('aria-label', String(opts.alt).slice(0, 160));
+    out.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    const svg = new XMLSerializer().serializeToString(out).replace(/ xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, '');
+    if (svg.length > MAX_SVG * 1.4) return null;
+    return { svg, vb, nodes, steps: hasStep ? steps : 0, notes, minFs };
+  }
+
+  /* ---------------- 1203 short validator ---------------- */
+  const KINDS = { c: 'c', concept: 'c', '개념': 'c', q: 'q', quiz: 'q', check: 'q', '퀴즈': 'q', r: 'r', recap: 'r', summary: 'r', '정리': 'r' };
+  function addHighlights(lines, hls) {
+    const words = arr(hls).map((h) => clampS(plain(h), 24)).filter((h) => h.length >= 1).slice(0, 3);
+    if (!words.length) return lines;
+    return lines.map((l) => {
+      let out = l;
+      words.forEach((w) => {
+        if (out.includes('==' + w) || out.includes(w + '==')) return;
+        const k = out.indexOf(w);
+        if (k >= 0 && !/==[^=]*$/.test(out.slice(0, k)) && !/\$[^$]*$/.test(out.slice(0, k))) out = out.slice(0, k) + '==' + w + '==' + out.slice(k + w.length);
+      });
+      return out;
+    });
+  }
+  function fixQuiz(q) {
+    if (!q || typeof q !== 'object') return null;
+    let t = String(q.type || q.t || (Array.isArray(q.opts || q.options || q.choices) ? 'mcq' : typeof q.a === 'boolean' || q.a === 'o' || q.a === 'x' ? 'ox' : '')).toLowerCase().replace(/[^a-z]/g, '');
+    if (t === 'multiple' || t === 'choice' || t === 'quiz') t = 'mcq';
+    if (t === 'truefalse' || t === 'tf') t = 'ox';
+    if (t === 'fill' || t === 'cloze') t = 'blank';
+    if (t === 'pairs') t = 'match';
+    const v = Object.assign({}, q, { opts: q.opts || q.options || q.choices, a: q.a !== undefined ? q.a : q.answer, why: q.why || q.explain || q.explanation });
+    if (t === 'mcq') {
+      const fx = FIX.mcq(v);
+      if (!fx) return null;
+      fx.q = clampS(v.q || v.question, 120);
+      fx.ex = arr(v.ex || v.optEx || v.explains).slice(0, fx.opts.length).map((x) => clampS(x, 100));
+      fx.hint = clampS(v.hint, 90);
+      fx.type = 'mcq';
+      return fx;
+    }
+    if (t === 'ox') { const fx = FIX.ox(Object.assign({}, v, { q: v.q || v.question })); if (!fx) return null; fx.type = 'ox'; fx.hint = clampS(v.hint, 90); return fx; }
+    if (t === 'blank' || t === 'order' || t === 'match') { const fx = FIX[t](v); if (!fx) return null; fx.type = t; return fx; }
+    return null;
+  }
+  const qSrc = (x) => { x = String(x == null ? '' : x); return /ai|풀이|추론/i.test(x) ? 'AI' : /자료|material|key|답지/i.test(x) ? '자료' : ''; };
+  /** validate one short (1203 schema, A1 schema accepted too) */
+  function validateShort(raw, report) {
+    if (!raw || typeof raw !== 'object') { report.dropped++; return null; }
+    const sh = { k: KINDS[String(raw.kind || raw.k || '').toLowerCase()] || 'c' };
+    sh.c = arr(raw.c || raw.concepts || raw.covers).map(str).filter(Boolean).slice(0, 4);
+    sh.title = clampS(plain(raw.title), 34);
+    sh.lines = addHighlights(list(raw.lines || raw.text, 3, S(84)), raw.highlights || raw.hl);
+    const th = raw.think;
+    sh.think = Array.isArray(th) ? list(th, 2, S(110)) : th && typeof th === 'object' ? [th.what, th.how].map((x) => clampS(x, 110)).filter(Boolean) : [];
+    sh.tag = clampS(raw.tag, 10);
+    sh.hook = clampS(plain(raw.hook || ''), 30);
+    sh.keep = clampS(raw.keep, 28);
+    const an = raw.analogy || raw.an;
+    if (an && typeof an === 'object' && str(an.t)) sh.an = { t: clampS(an.t, 48), limit: clampS(an.limit, 48) };
+    else if (typeof an === 'string' && an.trim()) sh.an = { t: clampS(an, 48), limit: clampS(raw.limit, 48) };
+    sh.extra = clampS(raw.extra, 64);
+    const s = raw.source || raw.src;
+    if (s && num(s.page !== undefined ? s.page : s.p, 0) > 0) sh.src = { p: num(s.page !== undefined ? s.page : s.p, 1) | 0, q: clampS(s.quote !== undefined ? s.quote : s.q, 170) };
+    // quiz
+    const qz = raw.quiz || (raw.v && CHECK_TYPES.has(String(raw.v.type)) ? raw.v : null) || (raw.visual && CHECK_TYPES.has(String(raw.visual.type)) ? raw.visual : null);
+    if (qz) { const q = fixQuiz(qz); if (q) { q.src = qSrc(qz.src || qz.ans_src); sh.quiz = q; sh.k = 'q'; } else if (sh.k === 'q') { report.dropped++; report.notes.push('quiz dropped: invalid'); return null; } }
+    else if (sh.k === 'q') { report.dropped++; report.notes.push('quiz short without quiz'); return null; }
+    // visual: scene (model SVG) first, then a primitive, then the text fallback
+    const vis = raw.visual || (raw.v && !CHECK_TYPES.has(String(raw.v.type)) ? raw.v : null) || (raw.svg ? { svg: raw.svg } : null);
+    if (vis && typeof vis === 'object' && vis.type === 'cover') sh.v = fixCover(vis);
+    else if (vis && typeof vis === 'object' && vis.svg) {
+      const r = sanitizeSVG(vis.svg, { alt: vis.alt });
+      if (r) { sh.v = { type: 'scene', svg: r.svg, vb: r.vb, alt: clampS(vis.alt, 140), minFs: r.minFs }; if (r.notes.length) report.notes.push('svg: ' + r.notes.slice(0, 3).join(', ')); }
+      else { report.fallback++; report.notes.push('svg rejected → fallback'); }
+      if (!sh.v && vis.fallback) { const fv = fixVisual(vis.fallback); if (fv && !CHECK_TYPES.has(fv.type)) sh.v = fv; }
+    } else if (vis && typeof vis === 'object' && (vis.type || vis.t)) {
+      const fv = fixVisual(vis);
+      if (fv && !CHECK_TYPES.has(fv.type)) sh.v = fv; else { report.fallback++; report.notes.push('visual "' + str(vis.type) + '" → fallback'); }
+    } else if (typeof vis === 'string' && /<svg/i.test(vis)) {
+      const r = sanitizeSVG(vis, {}); if (r) sh.v = { type: 'scene', svg: r.svg, vb: r.vb, alt: '', minFs: r.minFs };
+    }
+    if (sh.k === 'q' && sh.v && sh.v.type !== 'scene') delete sh.v; // a quiz may carry a small scene only
+    if (!sh.title) sh.title = sh.k === 'q' ? ({ blank: '빈칸 떠올리기', ox: '맞을까, 틀릴까', order: '순서 맞히기', match: '짝 맞히기', calc: '직접 풀어 보기' }[sh.quiz && sh.quiz.type] || '한 번 골라 보세요') : sh.v && sh.v.term ? plain(sh.v.term) : sh.lines.length ? plain(sh.lines[0]).slice(0, 20) : '';
+    if (!sh.title && !sh.v && !sh.lines.length && !sh.quiz) { report.dropped++; return null; }
+    if (!sh.v && sh.k !== 'q') {
+      if (raw.cheat || (sh.k === 'r' && raw.items)) { const fv = fixVisual({ type: 'cheat', sec: raw.cheat || [{ h: '', items: raw.items }] }); if (fv) sh.v = fv; }
+      if (!sh.v && raw.cover) sh.v = fixCover(raw.cover);
+      if (!sh.v) { sh.v = { type: 'big', w: clampS(plain(sh.title).split(/[\s,·:—-]/).filter(Boolean).sort((a, b) => b.length - a.length)[0] || sh.title, 14), sub: '' }; report.fallback++; }
+    }
+    report.kept++;
+    Object.defineProperty(sh, '_ok', { value: true });
+    return sh;
+  }
+  function fixCover(c) {
+    const items = arr(c.items || c).map((x) => (x && typeof x === 'object' ? { l: clampS(x.l || x.name, 24), d: clampS(x.d, 40), n: num(x.n, 0) | 0, ok: x.ok !== false, id: str(x.id) } : null)).filter((x) => x && x.l).slice(0, 40);
+    return items.length ? { type: 'cover', items } : null;
+  }
+  /** validate(deck | shorts[]) -> {deck:{v,title,plan,shorts}, report} */
+  function validate(deck) {
+    const report = { kept: 0, fallback: 0, dropped: 0, notes: [] };
+    const src = Array.isArray(deck) ? { shorts: deck } : deck && typeof deck === 'object' ? deck : { shorts: [] };
+    const shorts = [];
+    arr(src.shorts).forEach((raw) => { if (raw && raw._ok) { shorts.push(raw); report.kept++; return; } const sh = validateShort(raw, report); if (sh) shorts.push(sh); });
+    return { deck: { v: 2, engine: VERSION, title: clampS(src.title || (src.plan && src.plan.title), 40), plan: src.plan || null, shorts }, report };
+  }
+
+  /* ---------------- scene: mount-time fitting + choreography ---------------- */
+  function wrapTexts(svg) {
+    svg.querySelectorAll('text[data-wrap]').forEach((t) => {
+      const W = parseFloat(t.getAttribute('data-wrap'));
+      if (!(W > 20) || t.querySelector('tspan')) return;
+      const words = t.textContent.split(/\s+/).filter(Boolean);
+      if (words.length < 2) return;
+      const x = t.getAttribute('x') || '0';
+      const fs = parseFloat(getComputedStyle(t).fontSize) || 16;
+      t.textContent = '';
+      const lines = [];
+      let cur = '';
+      const probe = document.createElementNS(SVGNS, 'tspan');
+      t.appendChild(probe);
+      const width = (s) => { probe.textContent = s; try { return probe.getComputedTextLength(); } catch (e) { return tw(s, fs); } };
+      for (const w of words) { const cand = cur ? cur + ' ' + w : w; if (!cur || width(cand) <= W) cur = cand; else { lines.push(cur); cur = w; } }
+      if (cur) lines.push(cur);
+      t.removeChild(probe);
+      const lh = fs * 1.3;
+      const shift = (t.getAttribute('dominant-baseline') || '').match(/middle|central/) ? -((lines.length - 1) * lh) / 2 : 0;
+      lines.slice(0, 6).forEach((l, i) => { const sp = document.createElementNS(SVGNS, 'tspan'); sp.setAttribute('x', x); sp.setAttribute('dy', String(i ? lh : shift)); sp.textContent = l; t.appendChild(sp); });
+    });
+  }
+  /* grow the viewBox to the drawn content so nothing the model placed a little outside is cut */
+  function fitViewBox(svg) {
+    let bb;
+    try { bb = svg.getBBox(); } catch (e) { return; }
+    if (!bb || !bb.width) return;
+    const vb = svg.viewBox.baseVal;
+    let x0 = vb.x, y0 = vb.y, x1 = vb.x + vb.width, y1 = vb.y + vb.height;
+    const pad = 4;
+    let grew = false;
+    if (bb.x < x0 - 0.5) { x0 = bb.x - pad; grew = true; }
+    if (bb.y < y0 - 0.5) { y0 = bb.y - pad; grew = true; }
+    if (bb.x + bb.width > x1 + 0.5) { x1 = bb.x + bb.width + pad; grew = true; }
+    if (bb.y + bb.height > y1 + 0.5) { y1 = bb.y + bb.height + pad; grew = true; }
+    // trim a viewBox that is mostly empty at the bottom (model drew in the top half only)
+    if (!grew && bb.y + bb.height < y1 - vb.height * 0.22) { y1 = bb.y + bb.height + 12; grew = true; }
+    if (grew) svg.setAttribute('viewBox', [x0, y0, x1 - x0, y1 - y0].map((v) => Math.round(v * 10) / 10).join(' '));
+  }
+  function minSceneFont(svg) {
+    let min = 99;
+    const rect = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    if (!rect.width || !vb || !vb.width) return 16;
+    const s = Math.min(rect.width / vb.width, rect.height / vb.height);
+    svg.querySelectorAll('text').forEach((t) => { if (!t.textContent.trim()) return; const fs = parseFloat(getComputedStyle(t).fontSize) || 16; min = Math.min(min, fs * s); });
+    return min === 99 ? 16 : min;
+  }
+  function animKind(el) {
+    const tag = el.localName;
+    let a = el.getAttribute('data-anim');
+    const st = el.getAttribute('style') || '';
+    const cls = el.getAttribute('class') || '';
+    const dashed = el.hasAttribute('stroke-dasharray') || /stroke-dasharray/.test(st) || /\bdash\b/.test(cls);
+    const fillNone = el.getAttribute('fill') === 'none' || /fill:none/.test(st) || /\bnone\b/.test(cls);
+    const stroked = el.hasAttribute('stroke') || /stroke:/.test(st) || /\bs-/.test(cls);
+    if (a === 'none') return null;
+    if (a === 'draw') { if (SHAPES.has(tag) && stroked && !dashed) return fillNone || tag === 'line' || tag === 'polyline' ? 'draw' : 'pop'; return tag === 'g' ? 'draw-g' : tag === 'text' ? 'rise' : 'fade'; }
+    if (a === 'count') return tag === 'text' || tag === 'tspan' ? 'count' : 'pop';
+    if (a === 'move') return 'move';
+    if (a) return a;
+    if (tag === 'text') return 'rise';
+    if ((tag === 'line' || tag === 'polyline' || (tag === 'path' && fillNone) || ((tag === 'circle' || tag === 'ellipse' || tag === 'rect' || tag === 'polygon') && fillNone)) && stroked && !dashed) return 'draw';
+    if (tag === 'line' || tag === 'polyline' || tag === 'path') return 'fade';
+    return 'pop';
+  }
+  const TRANSFORM_ANIMS = new Set(['pop', 'rise', 'slide', 'grow', 'growx', 'sweep']);
+  function liftTransform(el, attrs) {
+    // CSS transform animations replace a transform attribute: move the attribute to a wrapper <g>
+    const g = document.createElementNS(SVGNS, 'g');
+    if (el.hasAttribute('transform')) { g.setAttribute('transform', el.getAttribute('transform')); el.removeAttribute('transform'); }
+    el.parentNode.insertBefore(g, el);
+    g.appendChild(el);
+    (attrs || []).forEach(([k, v]) => g.setAttribute(k, v));
+    return g;
+  }
+  /**
+   * choreograph(svg, t0) — assigns data-tga + --d to elements by data-step.
+   * Returns {end, movers, counts} for the play hook. Timing follows the design lead's entrance
+   * rule (pop .42s, elements in reading order, labels .2s after their element), compressed so a
+   * scene finishes in about 2 s.
+   */
+  function choreograph(svg, t0) {
+    let stepped = Array.from(svg.querySelectorAll('[data-step]')).filter((e) => !e.parentNode.closest('[data-step]') && !e.closest('defs, marker, clipPath, linearGradient, radialGradient'));
+    if (!stepped.length) {
+      // no plan from the model: top-level children in document order, at most 7 beats
+      const kids = Array.from(svg.children).filter((e) => !/^(defs|title|desc)$/.test(e.localName));
+      const beats = Math.min(7, kids.length);
+      let lastShape = 0;
+      kids.forEach((e, i) => {
+        let s = Math.floor((i * beats) / Math.max(1, kids.length)) + 1;
+        if (e.localName === 'text' && lastShape) s = lastShape; // a label rides with its shape
+        else lastShape = s;
+        e.setAttribute('data-step', String(s));
+      });
+      stepped = kids;
+    }
+    const values = [...new Set(stepped.map((e) => parseInt(e.getAttribute('data-step'), 10) || 0))].sort((a, b) => a - b);
+    const S = values.length;
+    const gap = S <= 1 ? 0 : cl(1100 / (S - 1), 200, 480);
+    const movers = [], counts = [];
+    let end = t0;
+    stepped.forEach((e) => {
+      const rank = values.indexOf(parseInt(e.getAttribute('data-step'), 10) || 0);
+      const stepEls = stepped.filter((x) => x.getAttribute('data-step') === e.getAttribute('data-step'));
+      const labelLag = e.localName === 'text' && stepEls.some((x) => x.localName !== 'text') ? 180 : 0;
+      const extra = parseFloat(e.getAttribute('data-delay')) || 0;
+      let d = Math.round(t0 + rank * gap + labelLag + Math.min(extra, 1200));
+      let kind = animKind(e);
+      if (!kind) return;
+      let target = e;
+      if (kind === 'draw-g') {
+        const parts = Array.from(e.querySelectorAll('path, line, polyline, circle, ellipse, rect, polygon')).filter((p) => animKind(p) === 'draw' || p.getAttribute('fill') === 'none');
+        parts.forEach((p, k) => { p.setAttribute('pathLength', '1'); p.setAttribute('data-tga', 'draw'); p.style.setProperty('--d', d + k * 90 + 'ms'); });
+        e.querySelectorAll('text').forEach((tx) => { tx.setAttribute('data-tga', 'fade'); tx.style.setProperty('--d', d + 300 + 'ms'); });
+        end = Math.max(end, d + 640 + parts.length * 90);
+        return;
+      }
+      if (kind === 'move') {
+        const pid = e.getAttribute('data-path');
+        if (!pid || !svg.querySelector('#' + CSS.escape(pid))) kind = 'pop';
+        else {
+          let dur = cl(parseFloat(e.getAttribute('data-dur')) || 1000, 400, 1600);
+          if (d + dur > t0 + 2100) dur = Math.max(450, t0 + 2100 - d); // the whole scene settles by ~2.4 s
+          const g = liftTransform(e, []);
+          const mv = document.createElementNS(SVGNS, 'g');
+          g.parentNode.insertBefore(mv, g); mv.appendChild(g);
+          mv.setAttribute('data-tga', 'move'); mv.style.setProperty('--d', d + 'ms');
+          movers.push({ el: mv, inner: g, path: pid, d, dur });
+          end = Math.max(end, d + dur);
+          return;
+        }
+      }
+      if (kind === 'count') counts.push({ el: e, d, from: parseFloat(e.getAttribute('data-from')) || 0 });
+      if (TRANSFORM_ANIMS.has(kind) && e.hasAttribute('transform')) liftTransform(e, []); // e keeps the animation, the wrapper keeps the transform
+      if (kind === 'draw') e.setAttribute('pathLength', '1');
+      target.setAttribute('data-tga', kind);
+      target.style.setProperty('--d', d + 'ms');
+      end = Math.max(end, d + (kind === 'draw' ? 640 : kind === 'count' ? 760 : 460));
+    });
+    // loops start after the whole entrance; an element that also enters gets its loop on a wrapper
+    svg.querySelectorAll('[data-loop]').forEach((e) => {
+      if (e.hasAttribute('data-tga') || e.hasAttribute('transform')) { // one element cannot run its entrance and a loop at once
+        const loop = e.getAttribute('data-loop');
+        e.removeAttribute('data-loop');
+        liftTransform(e, [['data-loop', loop]]);
+      }
+    });
+    return { end, movers, counts };
+  }
+  function easeIO(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function moverAt(m, svg, t) {
+    const p = svg.querySelector('#' + CSS.escape(m.path));
+    if (!p || !p.getTotalLength) return;
+    if (!m.geo) {
+      let L = 0; try { L = p.getTotalLength(); } catch (e) { return; }
+      const p0 = p.getPointAtLength(0), p1 = p.getPointAtLength(L);
+      let c = { x: 0, y: 0 };
+      try { const b = m.inner.getBBox(); c = { x: b.x + b.width / 2, y: b.y + b.height / 2 }; } catch (e) {}
+      const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const ref = dist(c, p1) < 14 ? p1 : dist(c, p0) < 14 ? p0 : c;
+      m.geo = { L, ref };
+    }
+    const q = p.getPointAtLength(m.geo.L * t);
+    m.el.setAttribute('transform', `translate(${(q.x - m.geo.ref.x).toFixed(2)} ${(q.y - m.geo.ref.y).toFixed(2)})`);
+  }
+  function countText(el, v) {
+    if (!el._tgeFinal) el._tgeFinal = el.textContent;
+    const fin = el._tgeFinal;
+    const m = fin.match(/-?\d[\d,]*(\.\d+)?/);
+    if (!m) return;
+    const target = parseFloat(m[0].replace(/,/g, ''));
+    const dec = (m[1] || '').length - 1;
+    const val = v >= 1 ? target : (el._tgeFrom || 0) + (target - (el._tgeFrom || 0)) * v;
+    let s = dec > 0 ? val.toFixed(dec) : String(Math.round(val));
+    if (m[0].includes(',')) s = Number(s).toLocaleString('en-US', { minimumFractionDigits: Math.max(0, dec), maximumFractionDigits: Math.max(0, dec) });
+    el.textContent = fin.slice(0, m.index) + s + fin.slice(m.index + m[0].length);
+  }
+
+  /* ---------------- 1203 quiz renderers (design lead #52-56) ---------------- */
+  const OPT_NUM = ['1', '2', '3', '4', '5'];
+  function particles(card, from) {
+    if (reduce() || !card || !from) return;
+    const cr = card.getBoundingClientRect(), r = from.getBoundingClientRect();
+    const x = r.left - cr.left + r.width * 0.5, y = r.top - cr.top + r.height * 0.5;
+    const cols = ['var(--tge-accent-fill)', '#FFD43B', 'var(--tge-pale)', 'var(--tge-accent-fill)'];
+    for (let i = 0; i < 18; i++) {
+      const b = document.createElement('i');
+      b.className = 'fx';
+      const a = (i / 18) * Math.PI * 2 + Math.random() * 0.4, dist = 60 + Math.random() * 80;
+      b.style.cssText = `left:${x - 4}px;top:${y - 4}px;background:${cols[i % 4]};--fx:${(Math.cos(a) * dist).toFixed(0)}px;--fy:${(Math.sin(a) * dist * 0.8).toFixed(0)}px;--fr:${(Math.random() * 540 - 270).toFixed(0)}deg;border-radius:${i % 3 ? 2 : 4}px`;
+      card.appendChild(b);
+      setTimeout(() => b.remove(), 800);
+    }
+  }
+  function hintFor(v, answerText) {
+    const h = plain(v.hint || '');
+    if (!h) return '';
+    const a = normK(answerText || '');
+    if (a && a.length >= 2 && normK(h).includes(a)) return ''; // a hint must never give the answer away (#56)
+    return v.hint;
+  }
+  function quizHTML(sh, D, ctx) {
+    const v = sh.quiz;
+    const id = uid();
+    let body = '';
+    let answerText = '';
+    if (v.type === 'mcq') {
+      answerText = v.opts[v.a];
+      const long = v.opts.some((o) => plain(o).length > 34);
+      const lab = v.opts.some((o) => /^[\s\d.,−\-+%/]+$/.test(plain(o))) ? 'ABCDE' : OPT_NUM; // "1 | 1" would read badly
+      v._lab = lab;
+      body = `<div class="qz-opts">${v.opts.map((o, i) => `<button type="button" class="qz-opt" data-i="${i}" data-a="rise" ${D(120 + i * 90)}><span class="qz-n">${lab[i]}</span><span class="qz-t">${rich(o)}</span><span class="qz-tag"></span></button>`).join('')}</div>`;
+      if (long) body = body.replace('class="qz-opts"', 'class="qz-opts long"');
+    } else if (v.type === 'ox') {
+      answerText = v.a ? '맞아요' : '틀려요';
+      body = `<div class="ox-row"><button type="button" class="ox-b" data-v="o" data-a="rise" ${D(120)}><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13"/></svg><span>맞아요</span></button><button type="button" class="ox-b" data-v="x" data-a="rise" ${D(200)}><svg viewBox="0 0 40 40"><path d="M10 10L30 30M30 10L10 30"/></svg><span>틀려요</span></button></div>`;
+    } else {
+      body = R[v.type](v, D, ctx);
+      if (!v.q) body = body.replace(/<p class="qz-q"[^>]*>[\s\S]*?<\/p>/, '').replace(/<p class="bl-hint"[^>]*>[\s\S]*?<\/p>/, ''); // the question is the title already (#51)
+    }
+    const hint = v.type === 'mcq' || v.type === 'ox' ? hintFor(v, answerText) : '';
+    const sv = sh.v && sh.v.type === 'scene' ? `<div class="qz-vis v-scene" data-a="rise" ${D(0)}>${sh.v.svg}</div>` : '';
+    const ctxB = v.ctx ? ctxBox(v.ctx, D) : '';
+    const footTx = { mcq: '정답을 골라 보세요 · 넘기면 건너뛰어요', ox: '정답을 골라 보세요 · 넘기면 건너뛰어요', order: '먼저 일어난 것부터 차례로 탭해요', match: '왼쪽을 누르고 짝을 눌러요', blank: '떠올린 뒤 빈칸을 탭해요' }[v.type];
+    const foot = `<div class="qz-hintrow" data-a="rise" ${D(520)}>${hint ? '<button type="button" class="hint-btn">힌트 보기</button>' : ''}<span class="qz-foot">${footTx}</span></div>${hint ? `<div class="hint-box" hidden>${rich(hint)}</div>` : ''}`;
+    if (v.type === 'mcq' || v.type === 'ox') {
+      ctx.after.push((root) => {
+        const box = root.querySelector('#' + id);
+        if (!box) return;
+        const hb = box.querySelector('.hint-btn');
+        if (hb) hb.addEventListener('click', () => { box.querySelector('.hint-box').hidden = false; hb.remove(); root.dispatchEvent(new CustomEvent('tg:refit', { bubbles: true })); });
+        box.addEventListener('click', (e) => {
+          const b = e.target.closest('.qz-opt, .ox-b');
+          if (!b || box.classList.contains('done')) return;
+          box.classList.add('done');
+          let ok, pick;
+          if (v.type === 'mcq') {
+            pick = +b.dataset.i; ok = pick === v.a;
+            box.querySelectorAll('.qz-opt').forEach((o) => { const i = +o.dataset.i; o.disabled = true; if (i === v.a) { o.classList.add('right'); o.querySelector('.qz-tag').textContent = '정답'; } else if (i === pick) { o.classList.add('wrong'); o.querySelector('.qz-tag').textContent = '내 답'; } });
+          } else {
+            pick = b.dataset.v === 'o'; ok = pick === v.a;
+            box.querySelectorAll('.ox-b').forEach((o) => { o.disabled = true; const isO = o.dataset.v === 'o'; if (isO === v.a) o.classList.add('right'); else if (o === b) o.classList.add('wrong'); });
+          }
+          const right = box.querySelector('.right');
+          if (ok) { right && right.classList.add('pop'); particles(root.querySelector('.card'), right); }
+          if (ctx.onAnswer) ctx.onAnswer(!!ok, { short: sh, pick });
+          setTimeout(() => answerSheet(root, sh, ok, pick, ctx), ok ? 420 : 520);
+        });
+      });
+    }
+    return `<div class="qz" id="${id}">${sv}${ctxB}${body}${foot}</div>`;
+  }
+  const ICON_OK = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+  const ICON_NO = '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  function sheet(root, html, onClose) {
+    const card = root.querySelector('.card');
+    if (!card) return null;
+    closeSheets(root);
+    const bg = document.createElement('div'); bg.className = 'tge-sheet-bg';
+    const sh = document.createElement('div'); sh.className = 'tge-sheet'; sh.setAttribute('role', 'dialog');
+    sh.innerHTML = '<div class="grab"></div>' + html;
+    const close = () => { sh.classList.add('out'); bg.remove(); setTimeout(() => sh.remove(), reduce() ? 0 : 240); if (onClose) onClose(); };
+    bg.addEventListener('click', close);
+    card.appendChild(bg); card.appendChild(sh);
+    sh._close = close;
+    return sh;
+  }
+  function closeSheets(root) { root.querySelectorAll('.tge-sheet').forEach((s) => { s.remove(); }); root.querySelectorAll('.tge-sheet-bg').forEach((b) => b.remove()); }
+  function answerSheet(root, sh, ok, pick, ctx) {
+    const v = sh.quiz;
+    let ans = v.type === 'mcq' ? v.opts[v.a] : v.a ? 'O' : 'X';
+    let sub = '';
+    const lab = v._lab || OPT_NUM;
+    if (v.type === 'mcq' && (plain(ans).length > 12 || /[요다.]$/.test(plain(ans)))) { sub = `<p class="sh-p"><b>${lab[v.a]}${lab === OPT_NUM ? '번' : ''}</b> ${rich(ans)}</p>`; ans = lab[v.a] + (lab === OPT_NUM ? '번' : ''); }
+    const tail = hasBatchim(plain(ans)) ? '이에요' : '예요';
+    const RIGHT = ['정답이에요', '맞아요', '정확해요', '이건 이제 내 거예요'];
+    const head = ok ? `<div class="sh-h"><span class="sh-ic ok">${ICON_OK}</span><span>${RIGHT[(answerSheet.n = ((answerSheet.n || 0) + 1)) % RIGHT.length]}</span></div>`
+      : `<div class="sh-h"><span class="sh-ic no">${ICON_NO}</span><span>아까워요. 정답은 <em>${rich(ans)}</em>${tail}</span></div>${sub}`;
+    const ex = v.type === 'mcq' && !ok && v.ex && v.ex[pick] ? `<div class="sh-ex"><b>내가 고른 ${lab[pick]}${lab === OPT_NUM ? '번' : ''}</b>${rich(v.ex[pick])}</div>` : '';
+    const srcLab = v.src === 'AI' ? '<span class="sh-src ai">AI 풀이 · 확인 필요</span>' : v.src === '자료' && v.n ? '<span class="sh-src">자료 정답</span>' : '';
+    const note = !ok && ctx.wrongNote !== false ? `<p class="sh-note">${esc(ctx.noteText || '오답노트에 담았어요 · 내일 다시 나와요')}</p>` : '';
+    const html = head + (v.why ? `<p class="sh-p">${rich(v.why)}${srcLab}</p>` : srcLab ? `<p class="sh-p">${srcLab}</p>` : '') + ex + note + `<button type="button" class="sh-btn">${esc(ctx.nextLabel || '다음')}</button>`;
+    const s = sheet(root, html);
+    if (!s) return;
+    s.querySelector('.sh-btn').addEventListener('click', () => { s._close(); if (ctx.next) ctx.next(); });
+  }
+  function hasBatchim(s) { s = String(s).replace(/[\s.)\]}'"’”]+$/, ''); const c = s.charCodeAt(s.length - 1); if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28 !== 0; if (/[0-9]$/.test(s)) return /[013678]$/.test(s); if (/[A-Za-z]$/.test(s)) return /[lmnLMNRr]$/.test(s); return false; }
+
+  /* ---------------- recap / coverage primitive ---------------- */
+  R.cover = (v, D, ctx) => {
+    const ok = v.items.filter((x) => x.ok).length;
+    const id = uid();
+    if (ctx.onFill && ok < v.items.length) ctx.after.push((root) => { const b = root.querySelector('#' + id + ' .cv-fill'); if (b) b.addEventListener('click', () => ctx.onFill()); });
+    const compact = v.items.length > 7;
+    return `<div class="v-cover${compact ? ' compact' : ''}" id="${id}"><div class="cv-sum" data-a="rise" ${D(0)}><b>${ok}/${v.items.length}</b><span>개념을 모두 다뤘는지 확인했어요</span></div><div class="cv-bar" data-a="rise" ${D(60)}><i style="width:${Math.round((100 * ok) / Math.max(1, v.items.length))}%"></i></div>${v.items.map((x, i) => `<div class="cv-row${x.ok ? '' : ' miss'}" data-a="rise" ${D(140 + Math.min(i, 8) * 70)}><span class="cv-ck">${x.ok ? '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>' : ''}</span><span class="cv-tx">${esc(x.l)}${x.d ? `<span>${esc(x.d)}</span>` : ''}</span>${x.n ? `<span class="cv-n">숏폼 ${x.n}</span>` : !x.ok ? '<span class="cv-n">빠짐</span>' : ''}</div>`).join('')}${ok < v.items.length && ctx.onFill ? '<button type="button" class="cv-fill">빠진 개념 만들기</button>' : ''}</div>`;
+  };
+
+  /* ---------------- short assembly (layout zones) ---------------- */
+  const KIND_L = { c: '개념', q: '확인 문제', r: '정리' };
+  function renderShort(sh, i, ctx0) {
+    const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
+    const el = document.createElement('section');
+    el.className = 'short k-' + sh.k + ' pre';
+    el.dataset.i = i;
+    const isQ = sh.k === 'q';
+    const titleSrc = isQ ? (sh.quiz.q || (sh.quiz.type === 'ox' ? sh.quiz.q : '') || sh.title) : sh.title;
+    const words = plain(titleSrc).split(/\s+/).filter(Boolean);
+    const wordGap = Math.min(55, 380 / Math.max(1, words.length));
+    const titleHTML = isQ ? rich(titleSrc).replace(/\[\[(.+?)\]\]/g, '___') : words.map((w, k) => `<span class="w" data-a="word" style="--d:${Math.round(k * wordGap)}ms">${esc(w)}</span>`).join(' ');
+    const t0 = isQ ? 200 : Math.min(520, Math.round((words.length - 1) * wordGap) + 300);
+    ctx.v0 = t0;
+    const D = (ms) => `style="--d:${Math.round(ctx.v0 + Math.min(ms, 1500))}ms"`;
+    D.t = (ms, dur) => `style="--d:${Math.round(ctx.v0 + Math.min(ms, 1500))}ms;--t:${dur}ms"`;
+    let vis = '';
+    if (isQ) {
+      const qBody = sh.quiz.type === 'mcq' || sh.quiz.type === 'ox' ? sh.quiz : Object.assign({}, sh.quiz, { q: '' });
+      vis = quizHTML(Object.assign({}, sh, { quiz: qBody }), D, ctx);
+    } else if (sh.v && sh.v.type === 'scene') {
+      vis = `<div class="v-scene">${sh.v.svg}</div>`;
+    } else if (sh.v && R[sh.v.type]) {
+      try { vis = R[sh.v.type](sh.v, D, ctx); } catch (e) { console.warn('[tge] visual failed', sh.v.type, e); vis = R.big({ w: plain(sh.title).slice(0, 14) }, D, ctx); }
+    }
+    const no = String(i + 1).padStart(2, '0');
+    const extras = isQ ? '' : (sh.an ? `<div class="z-ana" data-x="1"><span class="ana-k">비유</span><span class="ana-t">${rich(sh.an.t)}</span>${sh.an.limit ? `<span class="ana-lim"><b>여기까진 달라요</b>${rich(sh.an.limit.replace(/^여기까진 달라요\s*[:·]?\s*/, ''))}</span>` : ''}</div>` : '') +
+      (sh.extra ? `<p class="z-extra" data-x="1"><span>자료 밖</span>${rich(sh.extra)}</p>` : '') +
+      (sh.keep ? `<div class="z-keep" data-x="1"><span class="kp-k">기억할 것</span><b class="kp-t">${rich(sh.keep)}</b></div>` : '');
+    const showLines = !isQ && (sh.lines.length || extras);
+    el.innerHTML = `<div class="tge-pile"><div class="card">
+      <div class="z-meta"><span class="s-no">${no}</span><span class="s-kind">${isQ && sh.quiz.n ? `기출 ${sh.quiz.n}번 · ` : ''}${KIND_L[sh.k] || ''}</span>${sh.tag ? `<span class="sticker" data-a="rise" style="--d:${t0 + 200}ms"><span class="wob">${esc(sh.tag)}</span></span>` : ''}</div>
+      <div class="z-title">${!isQ && sh.hook ? `<p class="s-hook" data-a="rise" style="--d:0ms">${rich(sh.hook)}</p>` : ''}<h2 class="s-title">${titleHTML}</h2></div>
+      <div class="z-body"><div class="z-vis"><div class="vis-in vt-${sh.v ? sh.v.type : isQ ? 'quiz' : 'none'}">${vis}</div></div>
+      ${showLines ? `<div class="z-lines">${sh.lines.map((l, k) => `<p class="${k ? '' : 'l0'}" data-a="rise">${rich(l)}</p>`).join('')}${extras}</div>` : ''}</div>
+      <div class="z-foot">${sh.think && sh.think.length ? '<button type="button" class="chip-btn think-btn">생각 보기</button>' : ''}${sh.src ? `<button type="button" class="chip-btn src-chip">원문 p.${sh.src.p}</button>` : ''}${ctx.example ? '<span class="ex-mark">예시</span>' : ''}<span class="tge-mark">StudyT<i>o</i>k</span></div>
+    </div></div>`;
+    // scene: choreograph now (delays depend on the title); lines follow the visual
+    let visEnd = t0 + 700;
+    const svg = el.querySelector('.z-vis .v-scene svg.scene');
+    if (svg) {
+      const r = choreograph(svg, t0);
+      ctx.scene = Object.assign(r, { svg });
+      visEnd = r.end;
+    } else if (!isQ) {
+      el.querySelectorAll('.z-vis [style*="--d"]').forEach((n) => { const m = (n.getAttribute('style') || '').match(/--d:(\d+)/); if (m) visEnd = Math.max(visEnd, +m[1] + 460); });
+      visEnd = Math.min(visEnd, t0 + 1700);
+    }
+    const lStart = Math.min(1750, visEnd - 300);
+    el.querySelectorAll('.z-lines p').forEach((p, k) => p.style.setProperty('--d', lStart + k * 140 + 'ms'));
+    let linesEnd = lStart + (sh.lines.length ? (sh.lines.length - 1) * 140 + 460 : 0);
+    el.querySelectorAll('.z-lines [data-x]').forEach((x) => { x.setAttribute('data-a', 'rise'); x.style.setProperty('--d', linesEnd + 120 + 'ms'); linesEnd += 240; });
+    const kp = el.querySelector('.z-keep');
+    if (kp) kp.style.setProperty('--kd', linesEnd + 2600 + 'ms'); /* the keep pill pulses once more mid-card (re-anchor) */
+    // highlighter sweeps follow the element they live in (#43: then the highlight)
+    el.querySelectorAll('mark.hl').forEach((m) => {
+      const host = m.closest('[data-a], [style*="--d"]');
+      const d = host ? parseInt(((host.getAttribute('style') || '').match(/--d:(\d+)/) || [0, 400])[1], 10) : 400;
+      m.style.setProperty('--d', d + 320 + 'ms');
+    });
+    ctx.entranceEnd = Math.max(visEnd, linesEnd) + 380;
+    if (svg) svg.style.setProperty('--ld', ctx.entranceEnd + 300 + 'ms');
+    el.querySelectorAll('.scene [data-loop]').forEach((n) => n.style.setProperty('--ld', ctx.entranceEnd + 200 + 'ms'));
+    // think + source sheets
+    const tb = el.querySelector('.think-btn');
+    if (tb) tb.addEventListener('click', () => sheet(el, `<div class="sh-h"><span>AI가 먼저 생각한 것</span></div>${sh.think.map((x, k) => `<div class="sh-row"><span class="k">${k ? '이렇게 보여준 이유' : '이 개념은'}</span><p>${rich(x)}</p></div>`).join('')}${sh.v && sh.v.alt ? `<div class="sh-row"><span class="k">그린 것</span><p>${esc(sh.v.alt)}</p></div>` : ''}<button type="button" class="sh-btn">닫기</button>`)?.querySelector('.sh-btn').addEventListener('click', (e) => e.target.closest('.tge-sheet')._close()));
+    const sc = el.querySelector('.src-chip');
+    if (sc) sc.addEventListener('click', () => {
+      if (ctx.onSource && ctx.onSource(sh.src, sh, el) === true) return; // the app showed the real page
+      const s = sheet(el, `<div class="sh-h"><span>원문 p.${sh.src.p}</span></div>${sh.src.q ? `<blockquote class="sh-quote">${esc(sh.src.q)}<cite>자료 ${sh.src.p}쪽</cite></blockquote>` : ''}<button type="button" class="sh-btn">닫기</button>`);
+      s && s.querySelector('.sh-btn').addEventListener('click', () => s._close());
+    });
+    el._tg = ctx;
+    el._short = sh;
+    el.addEventListener('tg:refit', () => fit(el));
+    return el;
+  }
+  function mountShort(el) {
+    const ctx = el._tg;
+    if (!ctx || el._mounted || !el.isConnected) return;
+    el._mounted = true;
+    ctx.after.forEach((f) => { try { f(el); } catch (e) { console.warn('[tge] after hook', e); } });
+    if (ctx.scene) { try { wrapTexts(ctx.scene.svg); fitViewBox(ctx.scene.svg); } catch (e) {} }
+    fit(el);
+  }
+
+  /* fit: title type scale, then the visual zone. Nothing may clip; no text under 12px. */
+  function fit(el) {
+    const card = el.querySelector('.card');
+    if (!card || !card.offsetHeight) return;
+    const sh = el._short || {};
+    const isQ = sh.k === 'q';
+    const title = el.querySelector('.s-title');
+    const sc = parseFloat(getComputedStyle(el).getPropertyValue('--tge-scale')) || 1;
+    if (title) {
+      const n = plain(title.textContent).length;
+      let fs = isQ ? (n <= 24 ? 26 : n <= 44 ? 24 : 22) : n <= 6 ? 44 : n <= 10 ? 40 : n <= 16 ? 36 : 34;
+      const min = isQ ? 19 : 28;
+      const maxLines = isQ ? 4 : 2;
+      fs = Math.round(fs * Math.min(1.08, sc));
+      title.style.fontSize = fs + 'px';
+      const lh = isQ ? 1.3 : 1.12;
+      while (fs > min && (title.scrollHeight > fs * lh * maxLines + 4 || title.scrollWidth > title.clientWidth + 1)) { fs -= 2; title.style.fontSize = fs + 'px'; }
+    }
+    el.classList.remove('dense');
+    const slot = el.querySelector('.z-vis');
+    const inner = el.querySelector('.vis-in');
+    if (!slot || !inner) return;
+    inner.style.transform = ''; inner.style.width = '';
+    slot.classList.remove('scroll', 'dense');
+    const body = el.querySelector('.z-body');
+    const linesEl = el.querySelector('.z-lines');
+    const availOf = () => body.clientHeight - (linesEl ? linesEl.offsetHeight + (parseFloat(getComputedStyle(linesEl).marginTop) || 0) : 0);
+    const svg = el.querySelector('.z-vis > .vis-in > .v-scene > svg.scene');
+    if (svg) {
+      const fitSvg = () => {
+        svg.style.height = ''; svg.style.width = '';
+        const vb = svg.viewBox.baseVal;
+        const availH = availOf(), availW = slot.clientWidth;
+        const natH = availW * vb.height / vb.width;
+        if (natH > availH && availH > 40) { svg.style.height = availH + 'px'; svg.style.width = Math.min(availW, availH * vb.width / vb.height) + 'px'; }
+        return minSceneFont(svg);
+      };
+      let m = fitSvg();
+      // planning #54: numbers / labels / legends land at >= 15px on the phone, axis captions (t-cap) at >= 13px
+      const bump = () => {
+        const rect = { width: svg.clientWidth, height: svg.clientHeight }, vb = svg.viewBox.baseVal; // layout px, not the player's scale
+        if (!rect.width || !rect.height || !vb || !vb.width) return false;
+        const sc = Math.min(rect.width / vb.width, rect.height / vb.height);
+        let changed = false;
+        svg.querySelectorAll('text').forEach((t) => {
+          if (!t.textContent.trim()) return;
+          const floor = t.classList.contains('t-cap') ? 13 : 15;
+          const fs = parseFloat(getComputedStyle(t).fontSize) || 16;
+          if (fs * sc < floor - 0.05) { t.style.fontSize = Math.min(fs * 1.35, floor / sc).toFixed(2) + 'px'; changed = true; }
+        });
+        return changed;
+      };
+      if (bump()) m = fitSvg();
+      if (m < 13) { el.classList.add('dense'); slot.classList.add('dense'); m = fitSvg(); }
+      if (m < 12) {
+        // keep 12px: let the visual zone scroll rather than shrink further (should be rare: the sanitizer sizes fonts)
+        const vb = svg.viewBox.baseVal; const need = (12 / m) * svg.getBoundingClientRect().width;
+        svg.style.width = Math.min(slot.clientWidth, need) + 'px'; svg.style.height = 'auto';
+        slot.classList.add('scroll');
+      }
+      return;
+    }
+    const relayout = () => { if (inner.querySelector('.v-formula')) layoutFormula(inner.querySelector('.v-formula')); fitCalcRows(inner); };
+    relayout();
+    let availH = availOf();
+    const availW = slot.clientWidth;
+    let natH = inner.offsetHeight;
+    if (natH <= availH + 1 || !availH) return;
+    el.classList.add('dense'); slot.classList.add('dense'); relayout();
+    availH = availOf();
+    natH = inner.offsetHeight;
+    if (natH <= availH + 1) return;
+    const minScale = Math.max(0.74, Math.min(1, 12.5 / smallestFont(inner)));
+    let s = availH / natH;
+    if (s < minScale - 0.001) { slot.classList.add('scroll'); return; }
+    inner.style.width = availW / s + 'px'; relayout();
+    natH = inner.offsetHeight;
+    s = Math.min(1, availH / natH);
+    if (s < minScale - 0.001) { inner.style.width = ''; relayout(); slot.classList.add('scroll'); return; }
+    inner.style.transform = `scale(${s.toFixed(4)})`;
+  }
+  /* calculation rows: shrink each row (22px → 14px) until the whole step, result included, fits; then wrap */
+  function fitCalcRows(root) {
+    root.querySelectorAll('.v-calc .cc-t').forEach((t) => {
+      if (!t.clientWidth) return;
+      let fs = 22; t.classList.remove('wrap'); t.style.fontSize = fs + 'px';
+      while (t.scrollWidth > t.clientWidth + 1 && fs > 14) { fs -= 1; t.style.fontSize = fs + 'px'; }
+      if (t.scrollWidth > t.clientWidth + 1) t.classList.add('wrap');
+    });
+  }
+  function smallestFont(root) {
+    let min = 99;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.nodeValue.trim()) continue;
+      const e = n.parentElement;
+      if (!e || seen.has(e)) continue;
+      seen.add(e);
+      if (e.closest('[hidden], .hide, sup, sub, .mxa-t, .mxa-b')) continue;
+      let fs = parseFloat(getComputedStyle(e).fontSize) || 16;
+      const svg = e.closest('svg');
+      if (svg && svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width) fs *= svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      if (fs < min) min = fs;
+    }
+    return min === 99 ? 16 : min;
+  }
+
+  /* entrance control: play once; a card you come back to is already complete (#43) */
+  function arm(el, replay) {
+    if (reduce()) return;
+    if (el._played && !replay) return;
+    el.classList.remove('play', 'done');
+    el.classList.add('pre');
+    const ctx = el._tg || {};
+    (ctx.anims || []).forEach((a) => { try { a.cancel(); } catch (e) {} });
+    ctx.anims = [];
+    (ctx.raf || []).forEach((id) => cancelAnimationFrame(id));
+    ctx.raf = [];
+    if (ctx.scene) { ctx.scene.movers.forEach((m) => moverAt(m, ctx.scene.svg, 0)); ctx.scene.counts.forEach((c) => { c.el._tgeFrom = c.from; countText(c.el, 0); }); }
+  }
+  function finalState(el) {
+    const ctx = el._tg || {};
+    el.classList.remove('pre', 'play');
+    el.classList.add('done');
+    if (ctx.scene) { ctx.scene.movers.forEach((m) => moverAt(m, ctx.scene.svg, 1)); ctx.scene.counts.forEach((c) => countText(c.el, 1)); }
+  }
+  function play(el, replay) {
+    if (!el._mounted) mountShort(el);
+    if (el.classList.contains('play')) return;
+    if (reduce() || (el._played && !replay)) { finalState(el); return; }
+    el._played = true;
+    const ctx = el._tg || {};
+    el.classList.remove('pre', 'done');
+    void el.offsetWidth;
+    el.classList.add('play');
+    (ctx.play || []).forEach((f) => { try { f(el); } catch (e) {} });
+    if (ctx.scene) {
+      const t0 = performance.now();
+      const jobs = ctx.scene.movers.map((m) => ({ d: m.d, dur: m.dur, f: (v) => moverAt(m, ctx.scene.svg, easeIO(v)) }))
+        .concat(ctx.scene.counts.map((c) => { c.el._tgeFrom = c.from; return { d: c.d, dur: 760, f: (v) => countText(c.el, 1 - Math.pow(1 - v, 3)) }; }));
+      jobs.forEach((j) => j.f(0));
+      if (jobs.length) {
+        ctx.raf = ctx.raf || [];
+        const tick = (now) => {
+          let live = false;
+          jobs.forEach((j) => { const v = cl((now - t0 - j.d) / j.dur, 0, 1); j.f(v); if (v < 1) live = true; });
+          if (live && el.classList.contains('play')) ctx.raf.push(requestAnimationFrame(tick));
+        };
+        ctx.raf.push(requestAnimationFrame(tick));
+      }
+    }
+  }
+  function readTime(sh) {
+    const txt = [sh.title, ...(sh.lines || [])].join(' ') + (sh.v && sh.v.svg ? sh.v.svg.replace(/<[^>]+>/g, ' ') : '');
+    return cl(plain(txt).replace(/\s+/g, '').length * 60, 1500, 4000);
+  }
+
+  /* ---------------- feed controller ---------------- */
+  /**
+   * mount(container, opts) -> controller
+   * opts: {theme:'auto'|'light'|'dark', textScale, replay:false, autoAdvance:false, example:false,
+   *        safeBottom, safeTop, onIndex(i,n,short), onAnswer(ok,info), onSource(src,short,el)->true if handled,
+   *        onEnd(), keys:true, pile:true, wrongNote:true}
+   */
+  function mount(container, opts) {
+    opts = Object.assign({ theme: 'auto', textScale: 1, replay: false, autoAdvance: false, keys: true, pile: true, wrongNote: true }, opts || {});
+    const root = document.createElement('div');
+    root.className = 'tge';
+    const feed = document.createElement('div');
+    feed.className = 'tge-feed';
+    feed.tabIndex = -1;
+    root.appendChild(feed);
+    container.appendChild(root);
+    const C = { el: root, feed, items: [], slots: [], cur: 0, destroyed: false };
+    function applyOpts() {
+      if (opts.theme === 'light' || opts.theme === 'dark') root.setAttribute('data-theme', opts.theme); else root.removeAttribute('data-theme');
+      root.style.setProperty('--tge-scale', String(cl(+opts.textScale || 1, 0.85, 1.25)));
+      if (opts.safeBottom != null) root.style.setProperty('--tge-safe-bottom', (+opts.safeBottom || 0) + 'px');
+      if (opts.safeTop != null) root.style.setProperty('--tge-safe-top', (+opts.safeTop || 0) + 'px');
+    }
+    applyOpts();
+    const shortCtx = () => ({ example: opts.example, onAnswer: opts.onAnswer, onSource: opts.onSource, wrongNote: opts.wrongNote, next: () => C.next(), onFill: opts.onFill });
+    const all = () => Array.from(feed.querySelectorAll(':scope > .short, :scope > .tge-slot, :scope > .tge-group > .short, :scope > .tge-group > .tge-slot'));
+    const shortsEls = () => all().filter((e) => e.classList.contains('short'));
+    function renumber() {
+      shortsEls().forEach((el, i) => { el.dataset.i = i; const n = el.querySelector('.s-no'); if (n) n.textContent = String(i + 1).padStart(2, '0'); });
+    }
+    let autoT = 0;
+    function onEnter(el) {
+      if (C.curEl === el && (el.classList.contains('play') || el.classList.contains('done'))) return;
+      C.curEl = el;
+      const list = all();
+      const idx = list.indexOf(el);
+      if (idx >= 0) C.cur = idx;
+      if (el.classList.contains('short')) {
+        play(el, opts.replay);
+        const si = shortsEls().indexOf(el);
+        if (opts.onIndex) try { opts.onIndex(si, shortsEls().length, el._short); } catch (e) {}
+        clearTimeout(autoT);
+        if (opts.autoAdvance && el._short && el._short.k !== 'q') autoT = setTimeout(() => { if (!C.paused) C.next(); }, (el._tg.entranceEnd || 1800) + readTime(el._short));
+        if (si === shortsEls().length - 1 && opts.onEnd && !C.slots.some((s) => s && s.status === 'run')) try { opts.onEnd(); } catch (e) {}
+        // the swipe hint lives on the first card for 5 s
+        const h = el.querySelector('.swipe-hint');
+        if (h && !h._t) h._t = setTimeout(() => { h.classList.add('off'); h.parentNode && h.parentNode.classList.remove('hinting'); }, 5000);
+      }
+    }
+    const io = new IntersectionObserver((ents) => {
+      ents.forEach((en) => {
+        const el = en.target;
+        if (en.intersectionRatio >= 0.6) onEnter(el);
+        else if (en.intersectionRatio < 0.12 && el.classList.contains('short')) { arm(el, opts.replay); closeSheets(el); if (C.curEl === el) C.curEl = null; }
+      });
+    }, { root: feed, threshold: [0, 0.12, 0.6, 1] });
+    // fallback: settle on scroll end (hosts where IO on a scroll root misbehaves)
+    let st = 0, raf = 0;
+    feed.addEventListener('scroll', () => {
+      clearTimeout(st);
+      st = setTimeout(() => { const h = feed.clientHeight; const el = all().find((x) => Math.abs(x.offsetTop - feed.scrollTop) < h * 0.4); if (el) onEnter(el); C.kbusy = false; }, 160);
+      if (opts.pile && !reduce()) { cancelAnimationFrame(raf); raf = requestAnimationFrame(pile); }
+    }, { passive: true });
+    // "카드 더미" transition (#44): the leaving card flies up-left and tilts, the next one grows from underneath
+    function pile() {
+      const h = feed.clientHeight, top = feed.scrollTop;
+      if (!h) return;
+      all().forEach((el) => {
+        const p = (el.offsetTop - top) / h;
+        const pl = el.querySelector(':scope > .tge-pile, :scope > .card');
+        if (!pl) return;
+        if (p <= -1 || p >= 1 || Math.abs(p) < 0.002) { if (pl.style.transform) { pl.style.transform = ''; el.style.zIndex = ''; } return; }
+        if (p < 0) { const a = -p; pl.style.transform = `translate(${(-30 * a).toFixed(2)}%, ${(-10 * a).toFixed(2)}%) rotate(${(-14 * a).toFixed(2)}deg)`; el.style.zIndex = 2; }
+        else { const a = p; pl.style.transform = `translateY(${(-a * h + a * h * 0.06).toFixed(1)}px) scale(${(1 - 0.14 * a).toFixed(4)})`; el.style.zIndex = 1; }
+      });
+    }
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(C.rf); C.rf = requestAnimationFrame(() => all().forEach((el) => { if (el._mounted) fit(el); })); });
+    ro.observe(feed);
+    // keyboard + wheel: one gesture = one card
+    const step = (d) => {
+      const h = feed.clientHeight;
+      const max = Math.max(0, Math.round((feed.scrollHeight - h) / h));
+      C.kt = cl((C.kbusy ? C.kt : Math.round(feed.scrollTop / h)) + d, 0, max);
+      C.kbusy = true;
+      feed.scrollTo({ top: C.kt * h, behavior: reduce() ? 'auto' : 'smooth' });
+    };
+    const onKey = (e) => {
+      if (!opts.keys || C.destroyed || !root.isConnected || !root.offsetParent || e.target.closest('input, textarea, select') || root.querySelector('.tge-sheet')) return;
+      if (['ArrowDown', 'PageDown'].includes(e.key)) { e.preventDefault(); step(1); }
+      else if (['ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); step(-1); }
+    };
+    document.addEventListener('keydown', onKey);
+    let acc = 0, lockUntil = 0, lockStart = 0;
+    feed.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const inner = e.target.closest('.z-vis.scroll, .tge-sheet, .qz-ctx');
+      if (inner && inner.scrollHeight > inner.clientHeight + 1) { const canDown = inner.scrollTop + inner.clientHeight < inner.scrollHeight - 1, canUp = inner.scrollTop > 0; if ((e.deltaY > 0 && canDown) || (e.deltaY < 0 && canUp)) return; }
+      e.preventDefault();
+      const now = Date.now();
+      if (now < lockUntil) { if (now - lockStart < 1200) lockUntil = Math.max(lockUntil, now + 140); return; }
+      acc += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? feed.clientHeight : 1);
+      if (Math.abs(acc) >= 40) { step(Math.sign(acc)); acc = 0; lockStart = now; lockUntil = now + 450; }
+    }, { passive: false });
+    feed.addEventListener('pointerdown', () => { C.paused = true; clearTimeout(autoT); });
+    feed.addEventListener('pointerup', () => { C.paused = false; });
+
+    function makeShort(sh, i) {
+      const el = renderShort(sh, i, shortCtx());
+      return el;
+    }
+    function observe(el) { io.observe(el); }
+    function addHint() {
+      const first = shortsEls()[0];
+      if (first && !first.querySelector('.swipe-hint') && shortsEls().length > 1 && !first._hinted) { first._hinted = true; const f = first.querySelector('.z-foot'); if (f) { const h = document.createElement('span'); h.className = 'swipe-hint'; h.textContent = '↑ 넘기면 다음'; f.appendChild(h); f.classList.add('hinting'); } }
+    }
+    C.render = (deck) => {
+      const v = validate(deck).deck;
+      all().forEach((el) => io.unobserve(el));
+      feed.innerHTML = '';
+      C.slots = [];
+      C.deck = v;
+      v.shorts.forEach((sh, i) => { const el = makeShort(sh, i); feed.appendChild(el); observe(el); });
+      addHint();
+      feed.scrollTop = 0;
+      return C;
+    };
+    C.append = (shorts, at) => {
+      const v = validate(arr(shorts)).deck.shorts;
+      const frag = [];
+      v.forEach((sh) => { const el = makeShort(sh, 0); frag.push(el); });
+      const host = at && at.nodeType === 1 ? at : null;
+      frag.forEach((el) => { if (host) host.parentNode.insertBefore(el, host); else feed.appendChild(el); observe(el); });
+      renumber(); addHint();
+      return frag;
+    };
+    /* batch slots: placeholders in plan order that fill as batches arrive (any order) */
+    C.slots = [];
+    C.setSlots = (n, labels) => {
+      for (let i = 0; i < n; i++) {
+        const g = document.createElement('div');
+        g.className = 'tge-group';
+        g.style.display = 'contents';
+        const s = slotEl('run', labels && labels[i]);
+        g.appendChild(s);
+        feed.appendChild(g);
+        observe(s);
+        C.slots[i] = { g, slot: s, status: 'run' };
+      }
+      return C;
+    };
+    function slotEl(state, label, msg, onRetry) {
+      const s = document.createElement('section');
+      s.className = 'tge-slot';
+      s.innerHTML = `<div class="tge-pile"><div class="card">${state === 'run' ? '<div class="sk t1"></div><div class="sk t2"></div><div class="sk t3"></div><div class="sk t4"></div><div class="sk t5"></div>' : ''}<div class="slot-msg">${state === 'run' ? `<b>만드는 중이에요</b><span>${esc(label || '이 묶음의 숏폼을 그리고 있어요')}</span>` : `<b>이 묶음을 만들지 못했어요</b><span>${esc(msg || '잠시 뒤 다시 시도해 주세요')}</span>${onRetry ? '<button type="button" class="slot-btn">다시 만들기</button>' : ''}`}</div></div></div>`;
+      if (onRetry) s.querySelector('.slot-btn').addEventListener('click', onRetry);
+      return s;
+    }
+    C.fillSlot = (i, shorts) => {
+      const S = C.slots[i];
+      if (!S) return C.append(shorts);
+      io.unobserve(S.slot);
+      const keepTop = feed.scrollTop, before = S.slot.offsetTop < keepTop;
+      S.slot.remove();
+      S.status = 'ok';
+      const v = validate(arr(shorts)).deck.shorts;
+      v.forEach((sh) => { const el = makeShort(sh, 0); S.g.appendChild(el); observe(el); });
+      renumber(); addHint();
+      if (before) feed.scrollTop = keepTop + (v.length - 1) * feed.clientHeight; // don't jump under the viewer
+      return C;
+    };
+    C.failSlot = (i, msg, onRetry) => {
+      const S = C.slots[i];
+      if (!S) return C;
+      io.unobserve(S.slot);
+      const s = slotEl('fail', '', msg, onRetry ? () => { const r = slotEl('run'); S.slot.replaceWith(r); S.slot = r; S.status = 'run'; observe(r); onRetry(); } : null);
+      S.slot.replaceWith(s); S.slot = s; S.status = 'fail'; observe(s);
+      return C;
+    };
+    C.runSlot = (i, label) => { const S = C.slots[i]; if (!S || S.status === 'run') return C; const r = slotEl('run', label); S.slot.replaceWith(r); S.slot = r; S.status = 'run'; observe(r); return C; };
+    C.goTo = (i, instant) => { const el = all()[i]; if (el) feed.scrollTo({ top: el.offsetTop, behavior: instant || reduce() ? 'auto' : 'smooth' }); return C; };
+    C.next = () => { step(1); return C; };
+    C.prev = () => { step(-1); return C; };
+    C.count = () => shortsEls().length;
+    C.shorts = () => shortsEls().map((e) => e._short);
+    C.setOptions = (o) => { Object.assign(opts, o || {}); applyOpts(); all().forEach((el) => { if (el._mounted) fit(el); }); return C; };
+    C.refit = () => { all().forEach((el) => { if (el._mounted) fit(el); }); return C; };
+    C.destroy = () => { C.destroyed = true; io.disconnect(); ro.disconnect(); clearTimeout(autoT); document.removeEventListener('keydown', onKey); root.remove(); };
+    return C;
+  }
+
+  /* ---------------- plan view (design pass shown live) ---------------- */
+  function streamField(text, key) { const m = String(text).match(new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)("?)')); return m ? m[1].replace(/\\n/g, ' ').replace(/\\"/g, '"') : ''; }
+  function streamConcepts(text) {
+    const out = [];
+    const k = String(text).indexOf('"concepts"');
+    if (k < 0) return out;
+    String(text).slice(k).split(/"name"\s*:/).slice(1).forEach((part) => {
+      const m = part.match(/^\s*"((?:[^"\\]|\\.)*)"/);
+      if (!m) return;
+      const end = part.search(/\}\s*,\s*\{|\}\s*\]/);
+      const body = end >= 0 ? part.slice(0, end) : part;
+      const f = (key) => { const r = body.match(new RegExp('"' + key + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"')); return r ? r[1].replace(/\\"/g, '"').replace(/\\n/g, ' ') : ''; };
+      out.push({ name: m[1].replace(/\\"/g, '"'), what: f('what'), visual: f('visual'), hook: f('hook'), keep: f('keep'), confuse: f('confuse'), trap: f('trap'), weight: +((body.match(/"weight"\s*:\s*(\d)/) || [])[1] || 0), done: end >= 0 });
+    });
+    return out;
+  }
+  function planView(el) {
+    const box = document.createElement('div');
+    box.className = 'tge-plan';
+    el.appendChild(box);
+    let shown = 0;
+    function update(x) {
+      let p;
+      if (typeof x === 'string') {
+        const t = x;
+        p = { title: streamField(t, 'title'), material: { what: streamField(t, 'what'), who: streamField(t, 'who'), goal: streamField(t, 'goal') }, design: { world: streamField(t, 'world'), style: streamField(t, 'style'), terms: streamField(t, 'terms'), formulas: streamField(t, 'formulas'), examples: streamField(t, 'examples'), dialogue: streamField(t, 'dialogue'), quiz: streamField(t, 'quizStyle') }, concepts: streamConcepts(t), partial: true };
+      } else p = x || {};
+      const m = p.material || {}, d = p.design || {};
+      const rows = [['세계관', d.world], ['도식', d.style], ['용어·공식', [d.terms, d.formulas].filter(Boolean).join(' / ')], ['예시', d.examples], ['대화형', d.dialogue], ['퀴즈', d.quiz]].filter((r) => r[1]);
+      const cs = arr(p.concepts);
+      box.innerHTML = `${p.title || m.what ? `<div class="pv-card"><div class="pv-k">이 자료는</div>${p.title ? `<div class="pv-title">${esc(p.title)}</div>` : ''}${m.what ? `<p class="pv-t">${esc(m.what)}</p>` : ''}${m.goal ? `<dl><dt>목표</dt><dd>${esc(m.goal)}</dd>${m.who ? `<dt>누가</dt><dd>${esc(m.who)}</dd>` : ''}</dl>` : ''}</div>` : ''}
+        ${rows.length ? `<div class="pv-card"><div class="pv-k">이 자료만을 위한 시각 설계</div>${d.world ? `<span class="pv-world">${esc(clampS(d.world, 40))}</span>` : ''}<dl>${rows.filter((r) => r[0] !== '세계관').map((r) => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl></div>` : ''}
+        ${cs.length ? `<div class="pv-card"><div class="pv-k">개념 ${cs.length}개 · 개념마다 그릴 것</div><ol>${cs.map((c, i) => `<li style="animation-delay:${i >= shown ? 0 : -1}s"><span class="n">${i + 1}</span><b>${esc(c.name)}</b>${c.what ? `<span class="w">${esc(c.what)}</span>` : ''}${c.visual ? `<span class="h">${esc(c.visual)}</span>` : ''}</li>`).join('')}</ol></div>` : ''}
+        ${p.partial ? '<div class="pv-t pv-typing" style="color:var(--t-sub,#6B7684);font-size:13px">AI가 자료를 보고 설계하는 중</div>' : ''}`;
+      shown = cs.length;
+    }
+    return { el: box, update, destroy: () => box.remove() };
+  }
+
+  /* ---------------- generation pipeline ---------------- */
+  const utf8 = (s) => { try { return new TextEncoder().encode(s).length; } catch (e) { return String(s).length * 3; } };
+  function scanObjects(text, at) {
+    const out = [];
+    let depth = 0, start = -1, inStr = false, escp = false;
+    for (let i = at + 1; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) { if (escp) escp = false; else if (c === '\\') escp = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') { inStr = true; continue; }
+      if (c === '{') { if (!depth) start = i; depth++; }
+      else if (c === '}') { depth--; if (!depth && start >= 0) { try { out.push(JSON.parse(text.slice(start, i + 1))); } catch (e) {} start = -1; } }
+      else if (c === ']' && !depth) break;
+    }
+    return out;
+  }
+  function salvageArray(text, key) { if (!text) return []; const k = text.indexOf('"' + key + '"'); if (k < 0) return []; const at = text.indexOf('[', k); return at < 0 ? [] : scanObjects(text, at); }
+  function parseJSONLoose(t) {
+    t = String(t || '').trim();
+    try { return JSON.parse(t); } catch (e) {}
+    const f = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (f) { try { return JSON.parse(f[1]); } catch (e) {} }
+    const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} }
+    throw { code: 'invalid_json', text: t };
+  }
+  async function askJSON(sample, prompt, o) {
+    if (typeof sample.json === 'function') return sample.json(prompt, o);
+    const r = await sample(prompt, o);
+    return parseJSONLoose(r && r.text);
+  }
+  function repeatedLines(pages) {
+    const count = {};
+    let n = 0;
+    pages.forEach((p) => {
+      const ls = String(p.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+      if (ls.length < 3) return;
+      n++;
+      new Set(ls.slice(0, 2).concat(ls.slice(-2)).map((l) => l.replace(/\d+/g, '#'))).forEach((k) => { count[k] = (count[k] || 0) + 1; });
+    });
+    const rep = new Set();
+    if (n >= 3) Object.keys(count).forEach((k) => { if (count[k] >= Math.max(3, n * 0.5)) rep.add(k); });
+    return rep;
+  }
+  function pageText(p, rep) { return String(p.text || '').split('\n').filter((l) => !rep.has(l.trim().replace(/\d+/g, '#'))).join('\n').replace(/[ \t]{2,}/g, ' ').trim(); }
+  /* material text for pages under a byte budget; prio pages stay whole */
+  function material(pages, budgetBytes, rep, prio, sent) {
+    prio = prio || []; sent = sent || [];
+    const T = {};
+    let total = 0, prioTotal = 0;
+    pages.forEach((p) => { T[p.n] = pageText(p, rep); total += utf8(T[p.n]); if (prio.includes(p.n)) prioTotal += utf8(T[p.n]); });
+    let rP = 1, rO = 1;
+    if (total > budgetBytes) { if (prioTotal && prioTotal < budgetBytes * 0.8) rO = (budgetBytes - prioTotal) / Math.max(1, total - prioTotal); else rP = rO = budgetBytes / total; }
+    const cut = [];
+    const parts = pages.map((p) => {
+      const t = T[p.n];
+      const head = `[p.${p.n}]` + (p.ocr ? ' (사진을 옮겨 적은 글)' : '') + (!t && sent.includes(p.n) ? ' (글자 없음: 첨부한 사진 참고)' : !t ? ' (글자 없음)' : '');
+      if (!t) return head;
+      const r = prio.includes(p.n) ? rP : rO;
+      if (r < 1) { cut.push(p.n); const keep = Math.floor(t.length * r); return head + '\n' + t.slice(0, keep) + ' …(생략)'; }
+      return head + '\n' + t;
+    });
+    return { text: parts.join('\n\n'), cut };
+  }
+  function chunk(list, size) {
+    if (!list.length) return [];
+    const n = Math.ceil(list.length / size);
+    const per = Math.ceil(list.length / n);
+    const out = [];
+    for (let i = 0; i < list.length; i += per) out.push(list.slice(i, i + per));
+    return out;
+  }
+  function cleanPlan(raw, pageNums, title) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw { code: 'invalid_json' };
+    const s = (v, n) => clampS(v, n);
+    const m = raw.material || raw;
+    const d = raw.design || {};
+    const plan = {
+      title: s(raw.title, 30) || s(title, 30) || '학습 자료',
+      material: { what: s(m.what, 200), who: s(m.who, 140), form: s(m.form, 40), goal: s(m.goal, 160), order: s(m.order, 160), key: s(m.key, 10) },
+      hard: arr(raw.hard).slice(0, 5).map((x) => s(x, 90)).filter(Boolean), fun: arr(raw.fun).slice(0, 4).map((x) => s(x, 90)).filter(Boolean),
+      design: { world: s(d.world, 140), style: s(d.style, 200), palette: s(d.palette, 120), terms: s(d.terms, 140), formulas: s(d.formulas, 140), examples: s(d.examples, 140), quotes: s(d.quotes, 140), dialogue: s(d.dialogue, 140), quiz: s(d.quiz || d.quizStyle, 140), motion: s(d.motion, 140), tone: s(d.tone, 120) },
+      concepts: [],
+    };
+    const seen = new Set();
+    arr(raw.concepts).forEach((c, i) => {
+      if (!c || typeof c !== 'object' || !(c.name || c.title)) return;
+      let id = String(c.id || 'c' + (i + 1)).replace(/[^\w-]/g, '').slice(0, 8) || 'c' + (i + 1);
+      while (seen.has(id)) id += 'x';
+      seen.add(id);
+      const pages = arr(c.pages).map((p) => parseInt(p, 10)).filter((p) => pageNums.includes(p));
+      const w = parseInt(c.weight, 10);
+      plan.concepts.push({ id, name: s(c.name || c.title, 22), full: s(c.full, 60), what: s(c.what, 140), def: s(c.def, 160), keep: s(c.keep, 28), confuse: s(c.confuse, 90), trap: s(c.trap, 60), exam: s(c.exam, 60), hook: s(c.hook, 60), hookType: s(c.hookType, 6), answer: s(c.answer, 80), fun: s(c.fun, 70), analogy: s(c.analogy, 100), limit: s(c.limit, 60), how: s(c.how, 160), visual: s(c.visual, 220), motion: s(c.motion, 120), weight: w >= 1 && w <= 3 ? w : 2, pages: pages.slice(0, 6), qs: [...new Set(arr(c.qs).map((q) => parseInt(q, 10)).filter((q) => q > 0 && q < 1000))].slice(0, 60), span: s(c.span, 40), count: Math.max(0, Math.min(99, parseInt(c.count, 10) || 0)) });
+    });
+    plan.concepts = plan.concepts.slice(0, 40);
+    if (!plan.concepts.length) throw { code: 'empty_plan' };
+    return plan;
+  }
+  function salvagePlan(text) {
+    const concepts = salvageArray(text, 'concepts');
+    if (!concepts.length) return null;
+    const head = text.slice(0, text.indexOf('"concepts"'));
+    const f = (k) => streamField(head, k);
+    return { title: f('title'), material: { what: f('what'), who: f('who'), goal: f('goal') }, design: { world: f('world'), style: f('style'), terms: f('terms'), formulas: f('formulas'), examples: f('examples'), dialogue: f('dialogue'), quiz: f('quizStyle') }, concepts };
+  }
+  function assignPages(plan, pages) {
+    const nums = pages.map((p) => p.n);
+    const norm = {};
+    pages.forEach((p) => { norm[p.n] = normK(p.text || ''); });
+    plan.concepts.forEach((c, i) => {
+      if (c.pages.length) return;
+      const key = normK(c.name);
+      const hit = key.length >= 2 ? nums.filter((n) => norm[n].includes(key)) : [];
+      if (hit.length) { c.pages = hit.slice(0, 4); return; }
+      const prev = plan.concepts.slice(0, i).reverse().find((x) => x.pages.length), next = plan.concepts.slice(i + 1).find((x) => x.pages.length);
+      let lo = prev ? Math.max(...prev.pages) : nums[0], hi = next ? Math.min(...next.pages) : nums[nums.length - 1];
+      if (hi < lo) [lo, hi] = [hi, lo];
+      c.pages = nums.filter((n) => n >= lo && n <= Math.min(hi, lo + 3));
+      c.guessed = true;
+    });
+  }
+  function repairShorts(shorts, concepts, plan) {
+    const used = new Set(shorts.flatMap((sh) => sh.c));
+    let last = null;
+    const known = new Set(plan.concepts.map((c) => c.id));
+    shorts.forEach((sh) => {
+      sh.c = sh.c.filter((c) => known.has(c));
+      if (!sh.c.length) {
+        if (sh.k === 'q') { if (last) sh.c = last.slice(); }
+        else {
+          const hay = normK([sh.title, sh.lines.join(' ')].join(' '));
+          let c = concepts.find((x) => normK(x.name).length >= 2 && hay.includes(normK(x.name)));
+          if (!c) c = concepts.find((x) => !used.has(x.id));
+          if (c) { sh.c = [c.id]; used.add(c.id); } else if (last) sh.c = last.slice();
+        }
+      }
+      if (sh.k !== 'q' && sh.c.length) last = sh.c;
+      if (sh.think.length < 2) {
+        const pc = concepts.find((x) => sh.c.includes(x.id));
+        if (pc) sh.think = [sh.think[0] || pc.what + (pc.confuse ? ' · 헷갈림: ' + pc.confuse : ''), sh.think[1] || [pc.how, pc.visual].filter(Boolean).join(' → ')].filter(Boolean).map((x) => clampS(x, 110));
+      }
+      if (!sh.src && sh.k !== 'q') { const pc = concepts.find((x) => sh.c.includes(x.id)); if (pc && pc.pages.length) sh.src = { p: pc.pages[0], q: '' }; }
+    });
+  }
+  /* the wrap-up the engine builds locally from the plan: cheat sheet(s) + coverage checklist */
+  function buildRecap(plan, shorts) {
+    const cs = plan.concepts;
+    const count = {};
+    shorts.forEach((sh) => sh.c.forEach((c) => { if (sh.k !== 'q') count[c] = (count[c] || 0) + 1; }));
+    const out = [];
+    const per = cs.length > 7 ? Math.ceil(cs.length / Math.ceil(cs.length / 7)) : 7;
+    for (let i = 0; i < cs.length; i += per) {
+      const part = cs.slice(i, i + per);
+      out.push({ k: 'r', c: [], title: cs.length > per ? `한 장 정리 ${i / per + 1}` : '한 장 정리', lines: [], v: { type: 'recap', rows: part.map((c) => ({ n: c.name, k: c.keep || c.what || '', d: c.def || (c.keep ? c.what : ''), p: (c.pages || [])[0] || 0, w: c.weight || 2, trap: c.trap || '' })) }, think: [], tag: '' });
+    }
+    out.push({ k: 'r', c: [], title: '빠짐없이 봤어요', lines: [], v: { type: 'cover', items: cs.map((c) => ({ id: c.id, l: c.name, d: c.pages.length ? 'p.' + c.pages.join(', ') : '', n: count[c.id] || 0, ok: !!count[c.id] })) }, think: [] });
+    return validate(out).deck.shorts;
+  }
+
+  /**
+   * generate({pages:[{n,text,imageBlob?}], title, sample?, controller?, onPlan(plan,{partial,text}),
+   *           onShorts(shorts,{batch,total,recap}), onProgress({phase,label,done,total,batches}), signal,
+   *           batchSize=5, pool=2, fresh=false})
+   * -> job: thenable (resolves {deck, missing, report}); job.retry(i); job.fill(); job.cancel(); job.state
+   */
+  function generate(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    const ctl = new AbortController();
+    if (o.signal) { if (o.signal.aborted) ctl.abort(); else o.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
+    const job = { state: { phase: 'start', plan: null, batches: [], missing: [], notes: [] }, cancel: () => ctl.abort() };
+    const S = job.state;
+    const progress = (phase, label, extra) => { S.phase = phase; S.label = label; if (o.onProgress) try { o.onProgress(Object.assign({ phase, label, batches: S.batches.map((b) => ({ i: b.i, status: b.status, n: b.shorts.length, names: b.concepts.map((c) => c.name) })) }, extra || {})); } catch (e) {} };
+    const C = o.controller || null;
+    let sample = o.sample;
+    const promise = (async () => {
+      if (!sample && window.claude && window.claude.use) { try { sample = await window.claude.use('sample'); } catch (e) { sample = null; } }
+      if (!sample) throw { code: 'unavailable', message: 'Claude에 연결할 수 없어요' };
+      if (!P) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+      const pages = arr(o.pages).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
+      if (!pages.length) throw { code: 'no_text', message: '읽을 쪽이 없어요' };
+      let lim = null;
+      try { lim = sample.limits ? await sample.limits() : null; } catch (e) { lim = null; }
+      const maxImg = lim && lim.images ? Math.max(1, lim.images.maxCount || 5) : 0;
+      const maxBytes = (lim && lim.maxPromptBytes) || 262144;
+      // scanned / handwritten pages (no text layer) go as photos; too many → transcribe them first
+      let scans = pages.filter((p) => p.chars < 40 && p.imageBlob);
+      if (maxImg && scans.length > maxImg) {
+        for (let i = 0; i < scans.length; i += maxImg) {
+          if (ctl.signal.aborted) throw { code: 'cancelled' };
+          const grp = scans.slice(i, i + maxImg);
+          progress('ocr', `손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`);
+          let res;
+          try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n) }), { signal: ctl.signal, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
+          catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
+          arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { pg.text = String(it.text).slice(0, 9000); pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
+        }
+        scans = scans.filter((p) => !p.ocr);
+      }
+      const imgPages = maxImg ? scans.slice(0, maxImg) : [];
+      const skipped = scans.filter((p) => !imgPages.includes(p)).map((p) => p.n);
+      if (!pages.some((p) => p.chars >= 1) && !imgPages.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
+      const rep = repeatedLines(pages);
+      S.rep = rep;
+      // PASS 1: read & think + bespoke design (complex tier, streamed)
+      progress('plan', 'AI가 자료 전체를 읽고, 이 자료만을 위한 시각 자료를 설계하는 중');
+      const args = { title: o.title || '', pageFrom: pages[0].n, pageTo: pages[pages.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), skipped, trimmed: false };
+      const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
+      const mat = material(pages, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
+      args.material = mat.text; args.trimmed = mat.cut.length > 0;
+      if (mat.cut.length) S.notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
+      if (skipped.length) S.notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
+      S.planPrompt = P.plan(args);
+      const planOpts = { signal: ctl.signal, modelTier: o.planTier || 'complex', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+      if (o.fresh) planOpts.cache = false;
+      if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
+      let raw;
+      try { raw = await askJSON(sample, S.planPrompt, planOpts); }
+      catch (e) {
+        const part = e && e.code === 'invalid_json' && e.text ? salvagePlan(e.text) : null;
+        if (!part) throw e;
+        raw = part;
+        S.notes.push('설계가 길어서 중간에 끊겼어요. 받은 개념까지만 만들어요');
+      }
+      const plan = cleanPlan(raw, pages.map((p) => p.n), o.title);
+      assignPages(plan, pages);
+      plan.notes = S.notes.slice();
+      S.plan = plan;
+      if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}
+      // PASS 2: batches of shorts, written against the design brief
+      const groups = chunk(plan.concepts, cl(o.batchSize || 5, 3, 6));
+      S.batches = groups.map((cs, i) => ({ i, concepts: cs, status: 'wait', shorts: [], err: null, missing: [] }));
+      if (C) C.setSlots(S.batches.length, S.batches.map((b) => b.concepts.map((c) => c.name).join(' · ')));
+      progress('batch', '개념마다 맞춤 숏폼을 그리는 중', { done: 0, total: S.batches.length });
+      const runBatch = async (bt, fresh) => {
+        bt.status = 'run'; bt.err = null;
+        if (C) C.runSlot(bt.i, bt.concepts.map((c) => c.name).join(' · '));
+        progress('batch', `숏폼 묶음 ${bt.i + 1}/${S.batches.length} 그리는 중`, { done: S.batches.filter((b) => b.status === 'ok').length, total: S.batches.length });
+        try {
+          const r = await callBatch(bt.concepts, fresh);
+          bt.shorts = r.shorts; bt.missing = r.missing; bt.status = 'ok'; bt.report = r.report;
+          if (C) C.fillSlot(bt.i, bt.shorts);
+          if (o.onShorts) try { o.onShorts(bt.shorts, { batch: bt.i, total: S.batches.length }); } catch (e) {}
+        } catch (e) {
+          bt.status = 'fail';
+          bt.err = e && e.code === 'cancelled' ? '취소했어요' : errText(e);
+          if (e && e.code === 'cancelled') { if (C) C.failSlot(bt.i, bt.err, null); throw e; }
+          if (C) C.failSlot(bt.i, bt.err, () => job.retry(bt.i));
+          if (e && (e.code === 'rate_limited' || PERMANENT.has(e.code))) S.stop = true;
+        }
+        progress('batch', '개념마다 맞춤 숏폼을 그리는 중', { done: S.batches.filter((b) => b.status === 'ok').length, total: S.batches.length });
+      };
+      const callBatch = async (concepts, fresh) => {
+        const first = plan.concepts.indexOf(concepts[0]);
+        const pnums = [...new Set(concepts.flatMap((c) => c.pages))].sort((a, b) => a - b);
+        const usePages = (pnums.length ? pages.filter((p) => pnums.includes(p.n)) : pages);
+        const bImgs = maxImg ? usePages.filter((p) => p.chars < 40 && p.imageBlob && !p.ocr).slice(0, maxImg) : [];
+        const prev = S.batches.flatMap((b) => b.shorts).slice(-3).map((sh) => sh.title);
+        const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr).map((p) => p.n), imagePages: bImgs.map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.indexOf(concepts[concepts.length - 1]) === plan.concepts.length - 1, prevTitles: prev };
+        const fixedB = utf8(P.batch(bargs));
+        const m2 = material(usePages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => c.pages[0]).filter(Boolean), bargs.imagePages);
+        bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
+        const prompt = P.batch(bargs);
+        S.batchPrompt = S.batchPrompt || prompt;
+        const bo = { signal: ctl.signal, modelTier: o.batchTier || 'default' };
+        if (fresh || o.fresh) bo.cache = false;
+        if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
+        let res;
+        try { res = await askJSON(sample, prompt, bo); }
+        catch (e) { if (e && e.code === 'invalid_json' && e.text) { const got = salvageArray(e.text, 'shorts'); if (got.length) res = { shorts: got, partial: true }; else throw e; } else throw e; }
+        const list = Array.isArray(res) ? res : res && Array.isArray(res.shorts) ? res.shorts : [];
+        const { deck, report } = validate(list);
+        if (!deck.shorts.length) throw { code: 'invalid_json', message: '숏폼을 읽지 못했어요' };
+        repairShorts(deck.shorts, concepts, plan);
+        if (report.fallback || report.dropped || report.notes.length) console.info('[tge validator]', report);
+        const have = new Set(deck.shorts.flatMap((sh) => sh.c));
+        return { shorts: deck.shorts, report, missing: concepts.filter((c) => !have.has(c.id)) };
+      };
+      job._run = runBatch; job._call = callBatch;
+      // pool: the first batch alone first, so the feed can open as soon as possible
+      let next = 0;
+      const worker = async () => { while (next < S.batches.length) { if (ctl.signal.aborted || S.stop) return; const bt = S.batches[next++]; await runBatch(bt); } };
+      await runBatch(S.batches[next++]);
+      await Promise.all(Array.from({ length: Math.min(o.pool || 2, Math.max(0, S.batches.length - 1)) }, worker));
+      S.batches.forEach((b) => { if (b.status === 'wait') { b.status = 'fail'; b.err = '요청을 멈췄어요. 잠시 뒤 다시 시도해 주세요'; if (C) C.failSlot(b.i, b.err, () => job.retry(b.i)); } });
+      return finish();
+    })();
+    function finish() {
+      const S2 = job.state;
+      const shorts = S2.batches.flatMap((b) => b.shorts);
+      S2.missing = S2.plan.concepts.filter((c) => !shorts.some((sh) => sh.c.includes(c.id)));
+      const recap = buildRecap(S2.plan, shorts);
+      if (C) { if (S2.recapEls) S2.recapEls.forEach((e) => e.remove()); S2.recapEls = C.append(recap); }
+      if (o.onShorts) try { o.onShorts(recap, { recap: true }); } catch (e) {}
+      S2.deck = { v: 2, engine: VERSION, title: S2.plan.title, plan: S2.plan, shorts: shorts.concat(recap) };
+      progress('done', S2.missing.length ? `빠진 개념 ${S2.missing.length}개` : '다 만들었어요', { done: S2.batches.filter((b) => b.status === 'ok').length, total: S2.batches.length });
+      return { deck: S2.deck, missing: S2.missing, notes: S2.notes };
+    }
+    job.retry = async (i) => {
+      const bt = S.batches[i];
+      if (!bt || bt.status === 'run' || !job._run) return;
+      S.stop = false;
+      await job._run(bt, true);
+      return finish();
+    };
+    job.fill = async () => {
+      if (!S.missing.length || !job._call) return;
+      const miss = S.missing.slice();
+      progress('batch', `빠진 개념 ${miss.length}개를 만드는 중`);
+      const r = await job._call(miss, true);
+      const bt = { i: S.batches.length, concepts: miss, status: 'ok', shorts: r.shorts, missing: r.missing };
+      S.batches.push(bt);
+      if (C) { const at = S.recapEls && S.recapEls[0]; C.append(r.shorts, at); }
+      if (o.onShorts) try { o.onShorts(r.shorts, { batch: bt.i, total: S.batches.length, fill: true }); } catch (e) {}
+      return finish();
+    };
+    job.promise = promise;
+    job.then = (a, b) => promise.then(a, b);
+    job.catch = (b) => promise.catch(b);
+    promise.catch(() => {});
+    return job;
+  }
+  const PERMANENT = new Set(['unavailable', 'not_granted', 'unsupported', 'images_unavailable']);
+  const ERR = { not_granted: 'Claude 사용을 허락하지 않아서 만들 수 없어요', rate_limited: '요청이 많아요. 잠시 뒤 다시 시도해 주세요', prompt_too_large: '자료가 너무 길어요. 범위를 줄여 주세요', invalid_json: 'AI 답을 읽지 못했어요. 다시 시도해 주세요', cancelled: '취소했어요', unavailable: 'Claude에 연결할 수 없어요', image_rejected: '쪽 사진을 보내지 못했어요', images_unavailable: '이 화면에서는 사진을 보낼 수 없어요', empty_plan: '자료에서 개념을 찾지 못했어요', no_text: '읽을 수 있는 글자가 없어요', session_expired: 'Claude 로그인이 풀렸어요. 다시 로그인한 뒤 눌러 주세요', sampling_disabled: '이 화면에서는 Claude를 쓸 수 없어요', not_declared: '이 화면에서는 Claude를 쓸 수 없어요', capability_disabled: '이 화면에서는 Claude를 쓸 수 없어요', capability_removed: '이 화면에서는 Claude를 쓸 수 없어요' };
+  function errText(e) { return (e && ERR[e.code]) || (e && e.message && /[가-힣]/.test(e.message) ? e.message : '만들지 못했어요. 다시 시도해 주세요'); }
+
+  /* ---------------- split passes (for apps that run their own queue) ----------------
+   * planPass({pages, title, sample?, signal, onPlan(plan|null, {partial,text}), planTier, fresh})
+   *   -> {plan, ctx}   (ctx is opaque; pass it to batchPass)
+   * batchPass({ctx, plan, concepts, sample?, signal, batchTier, fresh, prevTitles})
+   *   -> {shorts, missing, report}
+   * Same prompts, validation, sanitizing and repair as generate(); no controller involved. */
+  async function getSample(s) {
+    if (s) return s;
+    if (window.claude && window.claude.use) { try { s = await window.claude.use('sample'); } catch (e) { s = null; } }
+    if (!s) throw { code: 'unavailable', message: 'Claude에 연결할 수 없어요' };
+    return s;
+  }
+  function normPages(list) {
+    return arr(list).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
+  }
+  async function planPass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const pages = normPages(o.pages);
+    if (!pages.length) throw { code: 'no_text', message: '읽을 쪽이 없어요' };
+    let lim = null;
+    try { lim = sample.limits ? await sample.limits() : null; } catch (e) { lim = null; }
+    const maxImg = lim && lim.images ? Math.max(1, lim.images.maxCount || 5) : 0;
+    const maxBytes = (lim && lim.maxPromptBytes) || 262144;
+    const notes = [];
+    let scans = pages.filter((p) => p.chars < 40 && p.imageBlob);
+    if (maxImg && scans.length > maxImg) {
+      for (let i = 0; i < scans.length; i += maxImg) {
+        if (o.signal && o.signal.aborted) throw { code: 'cancelled' };
+        const grp = scans.slice(i, i + maxImg);
+        if (o.onStatus) try { o.onStatus(`손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`); } catch (e) {}
+        let res;
+        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n) }), { signal: o.signal, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
+        catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
+        arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { pg.text = String(it.text).slice(0, 9000); pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
+      }
+      scans = scans.filter((p) => !p.ocr);
+    }
+    const imgPages = maxImg ? scans.slice(0, maxImg) : [];
+    const skipped = scans.filter((p) => !imgPages.includes(p)).map((p) => p.n);
+    if (!pages.some((p) => p.chars >= 1) && !imgPages.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
+    const rep = repeatedLines(pages);
+    const args = { title: o.title || '', pageFrom: pages[0].n, pageTo: pages[pages.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), skipped, trimmed: false };
+    const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
+    const mat = material(pages, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
+    args.material = mat.text; args.trimmed = mat.cut.length > 0;
+    if (mat.cut.length) notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
+    if (skipped.length) notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
+    const planOpts = { signal: o.signal, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+    if (o.fresh) planOpts.cache = false;
+    if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
+    let raw;
+    try { raw = await askJSON(sample, P.plan(args), planOpts); }
+    catch (e) {
+      const part = e && e.code === 'invalid_json' && e.text ? salvagePlan(e.text) : null;
+      if (!part) throw e;
+      raw = part;
+      notes.push('설계가 길어서 중간에 끊겼어요. 받은 개념까지만 만들어요');
+    }
+    const plan = cleanPlan(raw, pages.map((p) => p.n), o.title);
+    assignPages(plan, pages);
+    plan.notes = notes.slice();
+    if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}
+    return { plan, ctx: { sample, pages, rep, maxImg, maxBytes } };
+  }
+  async function batchPass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const plan = o.plan;
+    const concepts = arr(o.concepts).filter(Boolean);
+    if (!plan || !concepts.length) throw { code: 'empty_plan' };
+    const c0 = o.ctx || {};
+    const sample = await getSample(c0.sample || o.sample);
+    const pages = c0.pages || normPages(o.pages);
+    let maxImg = c0.maxImg, maxBytes = c0.maxBytes;
+    if (maxBytes == null) {
+      let lim = null;
+      try { lim = sample.limits ? await sample.limits() : null; } catch (e) { lim = null; }
+      maxImg = lim && lim.images ? Math.max(1, lim.images.maxCount || 5) : 0;
+      maxBytes = (lim && lim.maxPromptBytes) || 262144;
+    }
+    const rep = c0.rep || repeatedLines(pages);
+    const first = plan.concepts.findIndex((c) => c.id === concepts[0].id);
+    const lastC = concepts[concepts.length - 1];
+    const pnums = [...new Set(concepts.flatMap((c) => arr(c.pages)))].sort((a, b) => a - b);
+    const usePages = pnums.length ? pages.filter((p) => pnums.includes(p.n)) : pages;
+    const bImgs = maxImg ? usePages.filter((p) => p.chars < 40 && p.imageBlob && !p.ocr).slice(0, maxImg) : [];
+    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr).map((p) => p.n), imagePages: bImgs.map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) };
+    const fixedB = utf8(P.batch(bargs));
+    const m2 = material(usePages.length ? usePages : pages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => arr(c.pages)[0]).filter(Boolean), bargs.imagePages);
+    bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
+    const bo = { signal: o.signal, modelTier: o.batchTier || 'default' };
+    if (o.fresh) bo.cache = false;
+    if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
+    let res;
+    try { res = await askJSON(sample, P.batch(bargs), bo); }
+    catch (e) { if (e && e.code === 'invalid_json' && e.text) { const got = salvageArray(e.text, 'shorts'); if (got.length) res = { shorts: got, partial: true }; else throw e; } else throw e; }
+    const list0 = Array.isArray(res) ? res : res && Array.isArray(res.shorts) ? res.shorts : [];
+    const { deck, report } = validate(list0);
+    if (!deck.shorts.length) throw { code: 'invalid_json', message: '숏폼을 읽지 못했어요' };
+    repairShorts(deck.shorts, concepts, plan);
+    const have = new Set(deck.shorts.flatMap((sh) => sh.c));
+    return { shorts: deck.shorts, report, missing: concepts.filter((c) => !have.has(c.id)) };
+  }
+
+  /* ---------------- public API ---------------- */
+  const API = {
+    version: VERSION,
+    mount, generate, planPass, batchPass, validate, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    rich, plain, mathHTML, colorToken,
+    get exampleDeck() {
+      const ex = window.TGE1203_EXAMPLES;
+      if (!ex) return { v: 2, title: '예시', shorts: [] };
+      if (!ex._full) { const d = validate(ex.deck).deck; d.shorts = d.shorts.concat(buildRecap(Object.assign({}, ex.plan, { concepts: ex.plan.concepts.map((c) => Object.assign({ pages: [] }, c)) }), d.shorts)); ex._full = d; }
+      return ex._full;
+    },
+    get examplePlan() { return window.TGE1203_EXAMPLES && window.TGE1203_EXAMPLES.plan; },
+    PRIMITIVES: Object.keys(R), CHECK_TYPES: [...CHECK_TYPES],
+  };
+  window.TGE1203 = API;
+})();
