@@ -134,6 +134,33 @@
     };
   })();
 
+  /* ---------------- wait-screen arcade (owner 12/4): A 개념 러너 · B 개념 탑 · C 단어 뱀 · D 종이비행기 ----------------
+     tg-games.js (window.StudyTokArcade) is mounted into the wait screen's fixed game slot through a React ref callback.
+     It starts with neutral words and receives concept names from the word bus above as they stream in. */
+  (function () {
+    var inst = null, unsub = null, mo = null, host = null;
+    function themeOf(el) { var t = el && el.closest && el.closest("[data-theme]"); var v = (t || document.documentElement).getAttribute("data-theme"); return v === "dark" || v === "light" ? v : "auto"; }
+    ST.arcadeRef = function (el) {
+      if (el) {
+        if (host === el && inst) return;
+        if (!W.StudyTokArcade) return;
+        host = el;
+        var g = "A"; try { g = localStorage.getItem("st.arcade.game") || "A"; } catch (e) {}
+        try {
+          inst = W.StudyTokArcade.mount(el, { game: g, words: W.StudyTokGame.words(), theme: themeOf(el), title: "기다리는 동안 한 판 해볼까요?",
+            onEvent: function (e) { if (e && e.type === "switch") { try { localStorage.setItem("st.arcade.game", e.game); } catch (x) {} } } });
+          unsub = W.StudyTokGame.on(function () { try { inst && inst.addWords(W.StudyTokGame.words()); } catch (e) {} });
+          var t = el.closest("[data-theme]") || document.documentElement;
+          mo = new MutationObserver(function () { try { inst && inst.setTheme(themeOf(el)); } catch (e) {} });
+          mo.observe(t, { attributes: true, attributeFilter: ["data-theme"] });
+        } catch (e) { inst = null; }
+      } else {
+        try { unsub && unsub(); mo && mo.disconnect(); inst && inst.destroy(); } catch (e) {}
+        inst = null; unsub = null; mo = null; host = null;
+      }
+    };
+  })();
+
   /* ---------------- PDF page text (replaces the bundle's VC join; red team A/D) ----------------
      1) rows by baseline, 2) two text columns (both sides wide) read left column then right column,
      3) a wide gap between items on one row becomes " | " (table cells / term | meaning),

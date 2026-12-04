@@ -228,3 +228,7 @@ html[data-theme="dark"] .tgsheet .tgx { color: #9E9EA4; }
 .toss .film .tfin .tgfin-miss { margin: -2px 0 0; padding: 6px 12px; border-radius: 999px; background: var(--t-red-bg, rgba(240, 68, 82, .1)); color: var(--t-red-ink, #C2303D); font: 600 14px/1.4 var(--t-font); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .toss .film .tfin .tgfin-miss { color: #FF8A94; } }
 :root[data-theme="dark"] .toss .film .tfin .tgfin-miss { color: #FF8A94; }
+
+/* wait-screen arcade slot (owner 12/4): the ABCD game card brings its own light-blue card */
+.trun.tarcw { padding: 0; background: none; }
+.tarc { min-height: 120px; }
