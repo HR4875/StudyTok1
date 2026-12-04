@@ -1,0 +1,176 @@
+// TEXT 앱(public/text)의 window.claude.use("sample")를 받는 API. public/text/claude-shim.js가 부른다.
+// 요청: { input: string, images?: {type, data(base64)}[], modelTier?: "quick"|"default"|"complex", effort? }
+// 응답: NDJSON 한 줄씩 {t: 새 글자} … 마지막에 {done: true, truncated, model}. 도중 오류는 {error: {code, message}}.
+// 시작 전 오류는 JSON {code, message}와 알맞은 상태 코드. code는 claude.ai sample과 같은 이름을 쓴다 (not_granted, rate_limited …).
+import { AiError, callText, type Effort } from "@/lib/server/claude";
+import { clientIp } from "@/lib/server/http";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { findModel } from "@/lib/models";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+const MAX_INPUT_CHARS = 400_000;
+const MAX_IMAGES = 8;
+const MAX_IMAGE_BYTES = 5_000_000;
+// 사진 8장 × 5MB(base64로 약 1.37배) + 글. Vercel 함수는 실제로 요청 본문 약 4.5MB에서 먼저 막는다 (shim이 사진을 줄여 보낸다)
+const MAX_BODY_BYTES = 60_000_000;
+const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+const TIERS = {
+  quick: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "low" as Effort },
+  default: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
+  complex: { model: "claude-opus-5-5", think: true, maxTokens: 32000, effort: "medium" as Effort },
+};
+type Tier = keyof typeof TIERS;
+
+function fail(status: number, code: string, message: string): Response {
+  return Response.json({ code, message }, { status, headers: { "cache-control": "no-store" } });
+}
+
+/** lib/server/claude.ts의 AiError 코드 → claude.ai sample의 오류 코드 */
+function sampleCode(e: AiError): string {
+  switch (e.code) {
+    case "NO_KEY":
+    case "BAD_KEY":
+    case "NO_CREDIT":
+      return "not_granted";
+    case "BUSY":
+      return "rate_limited";
+    case "TOO_BIG":
+      return "prompt_too_large";
+    case "CANCELLED":
+      return "cancelled";
+    case "TIMEOUT":
+      return "timeout";
+    case "REFUSED":
+      return "refused";
+    default:
+      return "upstream_error";
+  }
+}
+
+interface Body {
+  input?: unknown;
+  images?: unknown;
+  modelTier?: unknown;
+  effort?: unknown;
+}
+
+const isMockMode = () => process.env.TEXT_SAMPLE_MOCK === "1";
+
+export async function POST(req: Request) {
+  const mock = isMockMode();
+  if (!process.env.ANTHROPIC_API_KEY && !mock) return fail(503, "not_granted", "AI 키가 아직 설정되지 않았어요");
+
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > MAX_BODY_BYTES) return fail(413, "prompt_too_large", "자료가 너무 커요. 범위를 줄여 주세요");
+  let body: Body;
+  try {
+    const raw = await req.text();
+    if (raw.length > MAX_BODY_BYTES) return fail(413, "prompt_too_large", "자료가 너무 커요. 범위를 줄여 주세요");
+    body = JSON.parse(raw) as Body;
+  } catch {
+    return fail(400, "bad_request", "요청 형식이 잘못됐어요");
+  }
+  if (typeof body?.input !== "string" || !body.input.trim()) return fail(400, "bad_request", "보낼 글이 비어 있어요");
+  const input = body.input;
+  if (input.length > MAX_INPUT_CHARS) return fail(413, "prompt_too_large", "자료가 너무 길어요. 범위를 줄여 주세요");
+
+  const images: { type: "image/jpeg" | "image/png" | "image/webp"; data: string }[] = [];
+  if (body.images != null) {
+    if (!Array.isArray(body.images)) return fail(400, "bad_request", "사진 형식이 잘못됐어요");
+    if (body.images.length > MAX_IMAGES) return fail(413, "image_rejected", `사진은 한 번에 ${MAX_IMAGES}장까지 보낼 수 있어요`);
+    for (const im of body.images as { type?: unknown; data?: unknown }[]) {
+      if (!im || typeof im.type !== "string" || typeof im.data !== "string" || !MEDIA.has(im.type)) {
+        return fail(400, "image_rejected", "보낼 수 없는 사진 형식이에요");
+      }
+      if (Math.floor((im.data.length * 3) / 4) > MAX_IMAGE_BYTES) return fail(413, "image_rejected", "사진 한 장이 너무 커요 (5MB까지)");
+      images.push({ type: im.type as "image/jpeg" | "image/png" | "image/webp", data: im.data });
+    }
+  }
+
+  const tierName: Tier = body.modelTier === "quick" || body.modelTier === "complex" ? body.modelTier : "default";
+  const tier = TIERS[tierName];
+  if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
+  const effort: Effort = body.effort === "low" || body.effort === "medium" || body.effort === "high" ? body.effort : tier.effort;
+
+  if (!mock) {
+    // lib/rateLimit.ts: IP당 하루 한도 (DAILY_LIMIT, 기본 150). 생각을 켜는 complex는 2회로 센다
+    const rl = checkRateLimit(clientIp(req), tierName === "complex" ? 2 : 1);
+    if (!rl.ok) return fail(429, "rate_limited", `오늘 쓸 수 있는 횟수(${rl.limit}회)를 다 썼어요. 내일 다시 해 주세요`);
+  }
+
+  const enc = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const write = (o: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(enc.encode(o === null ? "\n" : JSON.stringify(o) + "\n"));
+        } catch {
+          closed = true;
+        }
+      };
+      // 생각하는 동안 글자가 한동안 안 나와도 연결이 끊기지 않게 빈 줄을 보낸다
+      const beat = setInterval(() => write(null), 8000);
+      try {
+        if (mock) {
+          await mockReply(input, images.length, tierName, (t) => write({ t }), req.signal);
+          write({ done: true, truncated: false, model: "mock" });
+          return;
+        }
+        let sent = 0;
+        const res = await callText({
+          model: tier.model,
+          effort,
+          system: "",
+          user: input,
+          images,
+          think: tier.think,
+          maxTokens: tier.maxTokens,
+          deadlineMs: 285_000,
+          signal: req.signal,
+          tag: `text-${tierName}`,
+          onText: (seen) => {
+            if (seen.length > sent) {
+              write({ t: seen.slice(sent) });
+              sent = seen.length;
+            }
+          },
+        });
+        if (res.text.length > sent) write({ t: res.text.slice(sent) });
+        write({ done: true, truncated: res.truncated, model: res.model });
+      } catch (e) {
+        const err = e instanceof AiError ? e : null;
+        if (!err) console.error("[text/sample]", e);
+        write({ error: { code: err ? sampleCode(err) : "upstream_error", message: err?.message ?? "서버에서 오류가 났어요" } });
+      } finally {
+        clearInterval(beat);
+        closed = true;
+        try {
+          controller.close();
+        } catch {}
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": "application/x-ndjson; charset=utf-8",
+      "cache-control": "no-store, no-transform",
+      "x-accel-buffering": "no",
+    },
+  });
+}
+
+/** TEXT_SAMPLE_MOCK=1: 키 없이 스트림 경로를 끝까지 시험하는 정해진 JSON 답 (코드 펜스로 감싸 shim의 json 처리도 확인한다) */
+async function mockReply(input: string, images: number, tier: Tier, emit: (t: string) => void, signal: AbortSignal): Promise<void> {
+  const reply = "```json\n" + JSON.stringify({ ok: true, mock: true, tier, images, chars: input.length, echo: input.slice(0, 40), items: ["하나", "둘", "셋"] }, null, 1) + "\n```";
+  for (let i = 0; i < reply.length; i += 12) {
+    if (signal.aborted) throw new AiError("취소했어요", "CANCELLED", 499);
+    emit(reply.slice(i, i + 12));
+    await new Promise((r) => setTimeout(r, 15));
+  }
+}

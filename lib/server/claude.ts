@@ -252,7 +252,8 @@ export async function callText(c: TextCall): Promise<TextResult> {
       {
         model: m.id,
         max_tokens: c.maxTokens,
-        system: systemParam(c.system),
+        // 빈 지시문("")이면 system을 보내지 않는다 (TEXT 앱의 sample: 프롬프트 전체가 사용자 메시지에 있다)
+        ...(c.system === "" ? {} : { system: systemParam(c.system) }),
         messages: [{ role: "user", content }],
         output_config: { effort: c.effort ?? DEFAULT_EFFORT },
         ...(thinking ? { thinking } : {}),

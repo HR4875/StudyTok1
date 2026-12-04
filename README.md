@@ -171,6 +171,8 @@ npm run dev                  # http://localhost:3000
 | `AI_CARD_BUDGET_MS` | `170000` | 카드 한 장에 쓰는 최대 시간 (재시도 포함). 비교용 `/api/scene` 은 `AI_SCENE_BUDGET_MS` |
 | `AI_DEADLINE_MS` | `200000` | 개념 뽑기에 쓰는 최대 시간 |
 | `MOCK_AI` | 없음 | `1` 이면 AI 없이 고정 결과로 화면 흐름만 시험 (로컬 전용) |
+| `TEXT_AS_HOME` | 없음 | `1` 이면 `/`가 TEXT 앱(`/text/index.html`)을 보여 준다 |
+| `TEXT_SAMPLE_MOCK` | 없음 | `1` 이면 `/api/text/sample`이 AI 없이 정해진 JSON을 스트리밍 (로컬 전용) |
 
 키 없이 화면 흐름 점검 (Playwright 필요):
 
@@ -179,6 +181,18 @@ npm run build
 MOCK_AI=1 npx next start -p 3100 &
 npm run e2e -- http://localhost:3100 자료.pdf scripts/out text     # 모션 보기로 시작하려면 마지막을 motion 으로
 ```
+
+### TEXT 최신 앱 (`/text`)
+
+claude.ai 아티팩트로 만든 "StudyTok TEXT 최신" 빌드를 `public/text/`에 두고 `/text`에서 엽니다.
+
+- 빌드가 바뀌면: `npm run sync:text` (기본 원본은 작업 폴더의 `t1203/final`, 다른 곳이면 `-- --src <final 폴더>`) → `git add public/text` 후 커밋.
+  index.html을 문서로 감싸고 `<base href="/text/">`와 `claude-shim.js`를 맨 앞 스크립트로 넣습니다. `public/text/index.html`은 직접 고치지 마세요.
+- `public/text/claude-shim.js`가 아티팩트의 `window.claude.use("sample")`를 `POST /api/text/sample`(스트리밍 NDJSON)로 바꿔 줍니다. claude.ai 안에서는 아무것도 하지 않습니다.
+- 모델: `modelTier` quick·default → `claude-sonnet-5-5`(생각 끔, max_tokens 16000), complex → `claude-opus-5-5`(adaptive thinking, 32000). IP당 하루 한도는 `DAILY_LIMIT`를 같이 씁니다(complex는 2회).
+- 키가 없으면 만들기에서 오류 안내만 나오고 예시 덱은 그대로 동작합니다.
+- **TEXT를 첫 화면으로**: Vercel 환경변수 `TEXT_AS_HOME=1`을 넣고 다시 배포하면 `/`가 TEXT 앱이 됩니다(`next.config.mjs`의 rewrites 한 줄). 빼면 기존 홈으로 돌아갑니다.
+- 키 없이 스트림 점검: `TEXT_SAMPLE_MOCK=1 npx next start` → `/api/text/sample`이 정해진 JSON을 흘려보냅니다(로컬 전용).
 
 ---
 
