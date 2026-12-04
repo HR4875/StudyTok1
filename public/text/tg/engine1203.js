@@ -2160,10 +2160,33 @@
   }
   /* owner 12/4: every engine call asks for Opus; modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-opus-5-5';
+  /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
+     tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
+     Price per 1M tokens: Opus 5.5 $4 in / $20 out (Sonnet 5.5 $2 / $10). o.meter {calls,input,output,images,usd} accumulates. */
+  const PRICE = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] };
+  const estTok = (s) => { let a = 0, b = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) { if (s.charCodeAt(i) < 128) a++; else b++; } return Math.round(a / 4 + b * 0.8); };
+  function meterAdd(m, model, prompt, out, nImg) {
+    if (!m) return;
+    const pin = typeof prompt === 'string' ? prompt : arr(prompt).map((x) => (x && typeof x.content === 'string' ? x.content : '')).join('\n');
+    const inp = estTok(pin) + (nImg || 0) * 1600, outp = estTok(out);
+    const pr = PRICE[model] || PRICE[MODEL];
+    m.calls = (m.calls || 0) + 1; m.input = (m.input || 0) + inp; m.output = (m.output || 0) + outp; m.images = (m.images || 0) + (nImg || 0);
+    m.usd = Math.round(((m.usd || 0) + (inp * pr[0] + outp * pr[1]) / 1e6) * 1e6) / 1e6;
+    m.model = model; m.est = true;
+  }
   async function askJSON(sample, prompt, o) {
     o = Object.assign({ model: MODEL }, o || {});
-    if (typeof sample.json === 'function') return sample.json(prompt, o);
+    const meter = o.meter; delete o.meter;
+    const nImg = arr(o.images).length;
+    if (typeof sample.json === 'function') {
+      let v;
+      try { v = await sample.json(prompt, o); }
+      catch (e) { if (e && e.code === 'invalid_json' && e.text) meterAdd(meter, o.model, prompt, e.text, nImg); throw e; }
+      meterAdd(meter, o.model, prompt, JSON.stringify(v), nImg);
+      return v;
+    }
     const r = await sample(prompt, o);
+    meterAdd(meter, (r && r.modelApplied) || o.model, prompt, r && r.text, nImg);
     return parseJSONLoose(r && r.text);
   }
   function repeatedLines(pages) {
@@ -2489,6 +2512,7 @@
     const maxImg = lim && lim.images ? Math.max(1, lim.images.maxCount || 5) : 0;
     const maxBytes = (lim && lim.maxPromptBytes) || 262144;
     const notes = [];
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
     /* pages that go as photos: scans (no text layer) and figure pages (diagram / photo / table drawn as an image, little text).
        Same path as scans: up to maxImg photos ride with the plan; more than that → each page is read into text first
        (figure pages keep their own text and get the photo's labels, tables and captions added). */
@@ -2499,7 +2523,7 @@
         const grp = scans.slice(i, i + maxImg);
         if (o.onStatus) try { o.onStatus(`손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`); } catch (e) {}
         let res;
-        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob) }); }
+        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob), meter }); }
         catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
         arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { const got = String(it.text).slice(0, 9000); pg.text = pg.fig && pg.text.trim() ? (pg.text.trim() + '\n[사진에서 읽은 내용]\n' + got).slice(0, 12000) : got; pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
       }
@@ -2516,7 +2540,7 @@
     args.material = mat.text; args.trimmed = mat.cut.length > 0;
     if (mat.cut.length) notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
     if (skipped.length) notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-    const planOpts = { signal: o.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+    const planOpts = { meter, signal: o.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
     if (o.fresh) planOpts.cache = false;
     if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
     let raw;
@@ -2531,7 +2555,7 @@
     assignPages(plan, pages);
     plan.notes = notes.slice();
     if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}
-    return { plan, ctx: { sample, pages, rep, maxImg, maxBytes } };
+    return { plan, usage: meter, ctx: { sample, pages, rep, maxImg, maxBytes } };
   }
   async function batchPass(o) {
     o = o || {};
@@ -2564,7 +2588,8 @@
     const fixedB = utf8(P.batch(bargs));
     const m2 = material(usePages.length ? usePages : pages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => arr(c.pages)[0]).filter(Boolean), bargs.imagePages);
     bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
-    const bo = { signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default' };
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const bo = { meter, signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default' };
     if (o.fresh) bo.cache = false;
     if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
     let res;
@@ -2575,7 +2600,7 @@
     if (!deck.shorts.length) throw { code: 'invalid_json', message: '숏폼을 읽지 못했어요' };
     repairShorts(deck.shorts, concepts, plan);
     const have = new Set(deck.shorts.flatMap((sh) => sh.c));
-    return { shorts: deck.shorts, report, missing: concepts.filter((c) => !have.has(c.id)) };
+    return { shorts: deck.shorts, report, usage: meter, missing: concepts.filter((c) => !have.has(c.id)) };
   }
 
   /* ---------------- public API ---------------- */

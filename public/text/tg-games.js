@@ -286,10 +286,11 @@
       var maxW = W - 32, l1 = c.d ? '이런 뜻의 개념은?' : '이 개념을 주워요', l2 = c.d ? '“' + c.d + '”' : c.right;
       g.font = '800 15px ' + FB;
       var t2 = fit(g, l2, maxW - 28), w = Math.max(g.measureText(t2).width, 120) + 28;
-      g.fillStyle = '#FFFFFF'; rr(g, W / 2 - w / 2, 12, w, 52, 14); g.fill();
+      var by = env.toastOn && env.toastOn() ? 52 : 12; /* the HTML toast sits at the top: the clue steps below it */
+      g.fillStyle = '#FFFFFF'; rr(g, W / 2 - w / 2, by, w, 52, 14); g.fill();
       g.fillStyle = '#6B7684'; g.font = '600 12px ' + FB; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(l1, W / 2, 29);
-      g.fillStyle = '#0A5FC4'; g.font = '800 15px ' + FB; g.fillText(t2, W / 2, 48);
+      g.fillText(l1, W / 2, by + 17);
+      g.fillStyle = '#0A5FC4'; g.font = '800 15px ' + FB; g.fillText(t2, W / 2, by + 36);
     }
     self.reset();
     return self;
@@ -461,8 +462,10 @@
       var t = word.replace(/\s+/g, '');
       var n = t.length;
       if (n <= 4) return t.split('');
-      var size = Math.ceil(n / 4), out = [];
+      var size = Math.max(1, Math.min(2, Math.ceil(n / 4))), out = []; /* at most 2 letters fit one cell at 12px */
       for (var i = 0; i < n; i += size) out.push(t.slice(i, i + size));
+      out = out.slice(0, 6);
+      if (n > 12) out[5] = out[5].slice(0, 1) + '…';
       return out;
     }
     var self = {
@@ -578,7 +581,7 @@
         rr(g, sx + 1.5, sy + 1.5, cs - 3, cs - 3, i === 0 ? 9 : 7); g.fill();
         if (lab) {
           g.fillStyle = '#FFFFFF'; g.font = '800 ' + (lab.length > 1 ? 12 : 15) + 'px ' + FB;
-          g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, sx + cs / 2, sy + cs / 2 + 1);
+          g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(fit(g, lab, cs - 2), sx + cs / 2, sy + cs / 2 + 1);
         }
         if (i === 0) {
           var d = s.q.length && s.end < 0 ? s.dir : s.dir, cx = sx + cs / 2, cy = sy + cs / 2;
@@ -814,7 +817,8 @@
       toast: function (t, k) { me.toast(t, k); },
       burst: function (x, y, n) { me.burst(x, y, n); },
       float: function (x, y, t, c) { me.float(x, y, t, c); },
-      confetti: function () { me.confetti(); }
+      confetti: function () { me.confetti(); },
+      toastOn: function () { return performance.now() < (me.toastUntil || 0); }
     };
 
     var saved = store('studytok.game.last');
@@ -859,31 +863,46 @@
     this.on(this.cv, 'pointercancel', function () { ptr = null; me.rec().g.press('up'); });
     this.on(this.cv, 'contextmenu', function (e) { e.preventDefault(); });
     this.on(root, 'pointerdown', function () { current = me; });
-    this.on(this.$('.stg-btn'), 'click', function () { me.tryStart(me.rec(), true); me.cv.focus({ preventScroll: true }); });
-    this.on(this.$('.stg-rest'), 'click', function () {
+    /* a tap anywhere outside the game hands the keyboard back to the page */
+    this.on(document, 'pointerdown', function (e) { if (current === me && !root.contains(e.target)) current = null; }, true);
+    /* finger taps act on pointerup (a tap right after a canvas swipe sometimes gets no click); click stays for mouse and keyboard */
+    function tapOrClick(node, fn) {
+      var tapT = 0, downAt = null;
+      me.on(node, 'pointerdown', function (e) { downAt = e.pointerType !== 'mouse' ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; });
+      me.on(node, 'pointerup', function (e) {
+        if (!downAt || downAt.id !== e.pointerId || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 12) { downAt = null; return; }
+        downAt = null; tapT = performance.now(); fn(e);
+      });
+      me.on(node, 'click', function (e) { if (performance.now() - tapT < 400) return; fn(e); });
+    }
+    tapOrClick(this.$('.stg-btn'), function () { me.tryStart(me.rec(), true); try { me.cv.focus({ preventScroll: true }); } catch (x) { /* 무시 */ } });
+    tapOrClick(this.$('.stg-rest'), function () {
       var rec = me.rec();
       if (rec.st === 'play') me.pause(); else if (rec.st === 'pause') me.resume();
     });
-    if (this.opts.tabs !== false) this.on(this.$('.stg-tabs'), 'click', function (e) {
+    if (this.opts.tabs !== false) tapOrClick(this.$('.stg-tabs'), function (e) {
       var b = e.target.closest && e.target.closest('.stg-tab');
       if (b) { me.switchTo(b.getAttribute('data-g')); current = me; try { me.cv.focus({ preventScroll: true }); } catch (x) { /* 무시 */ } }
     });
     var KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
     this.on(window, 'keydown', function (e) {
-      if (current !== me || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || current !== me || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!me.shown()) return; /* covered (e.g. by the feed) or off screen: the keys belong to the page */
       var t = e.target;
       if (t && t !== document.body && t !== me.cv && /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName)) return;
       if (t && t.isContentEditable) return;
       var rec = me.rec(), k = e.key === ' ' || e.code === 'Space' ? ' ' : KEYS[e.key];
       if (!k) return;
-      e.preventDefault();
-      if (e.repeat) return;
       if (rec.st !== 'play') {
         if (k === ' ' || rec.g.fwdStart) {
+          e.preventDefault();
+          if (e.repeat) return;
           if (me.tryStart(rec) && rec.g.fwdStart) rec.g.press(k === ' ' ? 'key' : 'keydir', k === ' ' ? ' ' : k), rec.g.press('dir', k);
         }
         return;
       }
+      e.preventDefault();
+      if (e.repeat) return;
       if (k === ' ') rec.g.press('key', ' ');
       else { rec.g.press('dir', k); rec.g.press('keydir', k); }
     });
@@ -918,11 +937,29 @@
     if (mq.addEventListener) { mq.addEventListener('change', fn); (this.offs || (this.offs = [])).push(function () { mq.removeEventListener('change', fn); }); }
   };
   Inst.prototype.rec = function () { return this.recs[this.active]; };
+  /* is the canvas really on screen and not covered by something else (checked at most every 400 ms) */
+  Inst.prototype.shown = function () {
+    var now = performance.now();
+    if (this._shownAt && now - this._shownAt < 400) return this._shown;
+    this._shownAt = now;
+    var ok = false;
+    if (this.root.isConnected && this.root.offsetParent !== null && this.visible !== false && document.visibilityState !== 'hidden') {
+      var r = this.cv.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+      var x0 = Math.max(0, r.left), x1 = Math.min(vw, r.right), y0 = Math.max(0, r.top), y1 = Math.min(vh, r.bottom);
+      if (x1 - x0 > 8 && y1 - y0 > 8) {
+        var hit = document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2);
+        ok = !!hit && this.root.contains(hit);
+      }
+    }
+    this._shown = ok;
+    return ok;
+  };
   Inst.prototype.applyTheme = function () {
     var dark = this.theme === 'dark' || (this.theme === 'auto' && this.mqDark && this.mqDark.matches);
     this.pal = dark ? PAL.dark : PAL.light;
     this.root.setAttribute('data-theme', dark ? 'dark' : 'light');
     if (this.env) this.env.pal = this.pal;
+    this.dirty = true;
   };
   Inst.prototype.resize = function () {
     var r = this.cv.getBoundingClientRect();
@@ -932,6 +969,7 @@
     this.W = w; this.dpr = dpr;
     this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(H * dpr);
     if (this.env) this.env.W = w;
+    this.dirty = true;
   };
   Inst.prototype.switchTo = function (id) {
     if (!MAKERS[id]) return;
@@ -978,6 +1016,7 @@
   };
   Inst.prototype.ui = function () {
     var rec = this.rec(), g = rec.g, st = rec.st;
+    this.dirty = true; this.settleUntil = performance.now() + 1500; /* let end-of-state motion (crash, debris) finish drawing */
     this.$('.stg-name').textContent = g.name;
     this.$('.stg-score').textContent = g.score;
     this.$('.stg-best').textContent = rec.best;
@@ -1002,6 +1041,12 @@
     this.last = ts;
     if (!this.W) return;
     var rec = this.rec(), g = rec.g;
+    /* hidden or covered: no work at all (a running game pauses itself) */
+    if (!this.shown()) { if (rec.st === 'play') this.pause(true); this.last = 0; return; }
+    /* idle (ready / pause / over with nothing moving): draw once, then stop redrawing until something changes */
+    var busy = rec.st === 'play' || this.fx.parts.length || this.fx.floats.length || (rec.st === 'ready' && g.idle && !this.reduced) || ts < (this.settleUntil || 0) || this.toastOn();
+    if (!busy && !this.dirty) return;
+    this.dirty = false;
     if (rec.st === 'play' && dt > 0) {
       g.update(dt);
       if (g.score !== this.shownScore) { this.shownScore = g.score; this.$('.stg-score').textContent = g.score; }
@@ -1063,18 +1108,21 @@
     }
     g.globalAlpha = 1;
   };
+  Inst.prototype.toastOn = function () { return performance.now() < (this.toastUntil || 0); };
   Inst.prototype.toast = function (text, kind) {
     var t = this.$('.stg-toast');
     t.textContent = text;
     t.className = 'stg-toast show' + (kind ? ' ' + kind : '');
     clearTimeout(this.toastT);
     var me = this;
-    this.toastT = setTimeout(function () { t.className = 'stg-toast' + (kind ? ' ' + kind : ''); }, 1400);
+    this.toastUntil = performance.now() + 1400; this.dirty = true;
+    this.toastT = setTimeout(function () { t.className = 'stg-toast' + (kind ? ' ' + kind : ''); me.dirty = true; }, 1400);
   };
   /* 단어 */
   Inst.prototype.addWords = function (list) {
     var added = this.pool.add(list);
     if (!added.length) return added;
+    this.dirty = true;
     for (var id in this.recs) if (this.recs[id].g.onWords) this.recs[id].g.onWords(id === this.active ? added : []);
     this.toast('새 개념 도착 · ' + added.map(function (a) { return a.w; }).join(', '), 'new');
     if (this.opts.onEvent) this.opts.onEvent({ type: 'words', added: added.map(function (a) { return a.w; }), count: this.pool.items.length });
@@ -1082,6 +1130,7 @@
   };
   Inst.prototype.setWords = function (list) {
     this.pool.set(list);
+    this.dirty = true;
     for (var id in this.recs) if (this.recs[id].g.onSet) this.recs[id].g.onSet();
   };
   Inst.prototype.destroy = function () {

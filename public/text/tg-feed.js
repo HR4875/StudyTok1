@@ -414,7 +414,16 @@
       else el.style.transform = tf(p, settle);
       if (bg) { bg.style.transition = anim ? "opacity " + (reduce() ? 120 : dur) + "ms linear" : "none"; bg.style.opacity = String(clamp(p, 0, 1)); }
     }
-    function open(kd, info, how, op) {
+    /* keyboard opens put focus on the close button; finger/mouse opens focus the note itself (no ring at the screen edge) */
+    function focusNote(kbd) {
+      setTimeout(function () {
+        if (!el) return;
+        var t = kbd ? el.querySelector(".tgm-x") : el;
+        if (!kbd) el.setAttribute("tabindex", "-1");
+        if (t) try { t.focus({ preventScroll: true }); } catch (e) {}
+      }, 20);
+    }
+    function open(kd, info, how, op, kbd) {
       if (!info) return;
       if (state === "open" && kind === kd) return;
       if (state !== "closed") { close(true); }
@@ -425,7 +434,7 @@
       state = "open";
       setP(1, true, 320, "cubic-bezier(.2,1.25,.35,1)", true);
       if (how) expAdd(kd, how);
-      setTimeout(function () { var x = el && el.querySelector(".tgm-x"); if (x) try { x.focus({ preventScroll: true }); } catch (e) {} }, 20);
+      focusNote(how === "key" || !!kbd);
       pager._memoOpened(kd, how);
     }
     function close(now) {
@@ -467,7 +476,7 @@
         state = "open";
         setP(1, true, 320, "cubic-bezier(.2,1.25,.35,1)", true);
         expAdd(kd, "swipe");
-        setTimeout(function () { var x = el && el.querySelector(".tgm-x"); if (x) try { x.focus({ preventScroll: true }); } catch (e) {} }, 20);
+        focusNote(false);
         pager._memoOpened(kd, "swipe");
       } else { setP(0, true, 200, "ease-out"); var e0 = el; setTimeout(function () { if (el === e0) close(true); }, 210); }
     }
@@ -609,7 +618,7 @@
       coach = h("div", "tgcoach");
       coach.setAttribute("aria-hidden", "true");
       var html = "";
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + (g.top + g.h * 0.45).toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + (g.top + g.h * 0.45).toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + (g.top + g.h - 76).toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + (g.top + g.h - 76).toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.top + g.h + 2).toFixed(0) + "px;left:" + (g.railX + RAILW).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
       html += '<span class="tgc-up" style="top:' + (g.top + g.h - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px"><b>↑</b> 위로 넘기면 다음 장</span>';
       coach.innerHTML = html;
@@ -681,7 +690,7 @@
     var d = null, suppress = 0, lastTap = null;
     var IGN = "[data-nopager], input, textarea, select, .setwrap, .tgmemo, .tgmemo-bg, .tsheet, .tge-sheet";
     function scrollableIn(t, dy) {
-      for (var e = t; e && e !== sc; e = e.parentElement) {
+      for (var e = t; e && e !== sc && e !== wcol; e = e.parentElement) {
         if (e.scrollHeight > e.clientHeight + 2) {
           var oy = getComputedStyle(e).overflowY;
           if (oy === "auto" || oy === "scroll") { if (dy < 0 ? e.scrollTop + e.clientHeight < e.scrollHeight - 1 : e.scrollTop > 0) return e; }
@@ -710,8 +719,12 @@
       if (!d.ax) {
         if (Math.hypot(dx, dy) < 10) return;
         if (Math.abs(dy) >= Math.abs(dx)) {
-          if (d.hOnly || scrollableIn(d.t, dy)) { d = null; return; }
-          d.ax = "v";
+          var se = scrollableIn(d.t, dy);
+          if (se) {
+            /* a scroll box inside the page: the browser scrolls it unless touch-action is none, then we scroll it by hand */
+            if (e.pointerType === "mouse" || getComputedStyle(se).touchAction !== "none") { d = null; return; }
+            d.ax = "s"; d.se = se; d.st0 = se.scrollTop;
+          } else d.ax = "v";
         } else {
           var info = pageInfo(cur()), mode = memoMode();
           if (mode === "button" || !memoAllowed(info)) { d = null; return; }
@@ -727,6 +740,7 @@
         else if (top > max) { sc.scrollTop = max; setRubber(-Math.min(0.22 * Hh(), 0.35 * (top - max)), false); }
         else { if (rubber) setRubber(0, false); sc.scrollTop = top; }
       } else if (d.ax === "h") memo.dragMove(dx);
+      else if (d.ax === "s") d.se.scrollTop = d.st0 - (dy - d.dy0);
       if (e.cancelable) e.preventDefault();
     }
     function onUp(e) {
@@ -744,6 +758,7 @@
         to(target, dd.vy);
         return;
       }
+      if (dd.ax === "s") return;
       if (dd.ax === "h") { memo.dragEnd(dx, e.type === "pointercancel" ? 0 : dd.vx); return; }
       /* a tap: two taps within 300 ms, <= 12 px apart, not on a control → replay the card's entrance */
       if (dd.hOnly) return;
@@ -756,11 +771,12 @@
       } else lastTap = { t: now, x: e.clientX, y: e.clientY };
     }
     function onClickCap(e) { if (suppress && performance.now() - suppress < 400) { suppress = 0; e.stopPropagation(); e.preventDefault(); } }
-    sc.addEventListener("pointerdown", onDown);
-    sc.addEventListener("pointermove", onMove, { passive: false });
-    sc.addEventListener("pointerup", onUp);
-    sc.addEventListener("pointercancel", onUp);
-    sc.addEventListener("click", onClickCap, true);
+    /* on the column, not only the scroller: a swipe that starts on the action rail (or its empty strip) pages too */
+    wcol.addEventListener("pointerdown", onDown);
+    wcol.addEventListener("pointermove", onMove, { passive: false });
+    wcol.addEventListener("pointerup", onUp);
+    wcol.addEventListener("pointercancel", onUp);
+    wcol.addEventListener("click", onClickCap, true);
     /* native touch scrolling is off for the pager (touch-action: none); the drag above moves the page 1:1 */
 
     /* ---------- wheel: one flick = one page ---------- */
@@ -809,7 +825,7 @@
       var bt = e.target.closest(".tgr-b"); if (!bt) return;
       var info = pageInfo(cur()); if (!info) return;
       var act = bt.getAttribute("data-act");
-      if (act === "src" || act === "why") { memo.open(act, info, "btn", bt); return; }
+      if (act === "src" || act === "why") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
       if (act === "save" && info.kind === "card") {
         var on = toggleSaved(info);
         rail._html = ""; renderRail(info);
@@ -854,8 +870,8 @@
     var P = api();
     P.destroy = function () {
       alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf);
-      sc.removeEventListener("scroll", onScroll); sc.removeEventListener("pointerdown", onDown); sc.removeEventListener("pointermove", onMove);
-      sc.removeEventListener("pointerup", onUp); sc.removeEventListener("pointercancel", onUp); sc.removeEventListener("click", onClickCap, true);
+      sc.removeEventListener("scroll", onScroll); wcol.removeEventListener("pointerdown", onDown); wcol.removeEventListener("pointermove", onMove);
+      wcol.removeEventListener("pointerup", onUp); wcol.removeEventListener("pointercancel", onUp); wcol.removeEventListener("click", onClickCap, true);
       wcol.removeEventListener("wheel", onWheel); document.removeEventListener("keydown", onKey, true);
       W.removeEventListener("st-pref", onPref); W.removeEventListener("st-stat", onStat);
       if (ro) ro.disconnect(); mo.disconnect(); memo.destroy();

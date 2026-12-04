@@ -782,6 +782,117 @@
     { t: "읽어 주기", d: "보기 설정에서 켜면 카드 글을 기기 음성으로 읽어 줘요. 기본은 꺼짐이고, 글만으로도 이해되게 만들어요." }
   ];
 
+  /* ---------------- 사용 기록 (owner 12/4): files made on this device, shorts per file, Claude cost (추정) ----------------
+     Source: localStorage "film.made" = { series:[{id, kicker, planText, usd (plan pass), at, file?, start?, to?, pages, doc}],
+     shorts:{ "<sid>-<k>": {usd, model, at, pdfm:{script}} } }. Built-in examples never live there; decks flagged ex are skipped.
+     usd <= 0 means nothing was recorded (decks made before the 12/4 meter, or a host that reports nothing) → '기록 없음', never 0. */
+  var KRW = 1400;
+  function modelName(m) { m = String(m || ""); return /opus/i.test(m) ? "Opus" : /sonnet/i.test(m) ? "Sonnet" : /haiku/i.test(m) ? "Haiku" : m ? m : ""; }
+  ST.usage = function () {
+    var made = ls("film.made") || {}, series = Array.isArray(made.series) ? made.series : [], shorts = made.shorts && typeof made.shorts === "object" ? made.shorts : {};
+    var rows = series.filter(function (x) { return x && x.id; }).map(function (x) {
+      var title = ((String(x.planText || "").match(/^SERIES\s+(.+)$/m) || [])[1] || "").trim();
+      var ks = Object.keys(shorts).filter(function (k) { return k.indexOf(x.id + "-") === 0 && /^\d+$/.test(k.slice(x.id.length + 1)); })
+        .filter(function (k) { var sc = shorts[k] && shorts[k].pdfm && shorts[k].pdfm.script; return !(sc && sc.ex); })
+        .sort(function (a, b) { return +a.slice(x.id.length + 1) - +b.slice(x.id.length + 1); });
+      var tx = x.doc ? ST.getText(x.doc) : null, basic = !!(tx && tx.plan && tx.plan.basic);
+      var planUsd = +x.usd > 0 ? +x.usd : null;
+      var eps = ks.map(function (k) { var r = shorts[k] || {}; return { k: +k.slice(x.id.length + 1), usd: +r.usd > 0 ? +r.usd : null, model: r.model || "", at: r.at || 0 }; });
+      var known = (planUsd || 0) + eps.reduce(function (a, e) { return a + (e.usd || 0); }, 0);
+      var missing = eps.filter(function (e) { return e.usd == null; }).length + (planUsd == null && !basic ? 1 : 0);
+      var models = {}; eps.forEach(function (e) { var n = modelName(e.model); if (n) models[n] = 1; });
+      var range = x.file ? "p." + (x.start || 1) + "–" + (x.to || x.last || "") : x.pages ? x.pages + "쪽" : "";
+      return { id: x.id, title: title || "이름 없는 시리즈", file: x.file || String(x.kicker || "").replace(/^내 자료 · /, ""), at: x.at || (eps[0] && eps[0].at) || 0, range: range,
+        shorts: eps.length, planUsd: planUsd, planNone: basic, eps: eps, usd: Math.round(known * 1e6) / 1e6, missing: missing, models: Object.keys(models) };
+    }).sort(function (a, b) { return b.at - a.at; });
+    var tot = rows.reduce(function (a, r) { a.shorts += r.shorts; a.usd += r.usd; a.missing += r.missing; r.models.forEach(function (m) { a.models[m] = 1; }); return a; }, { shorts: 0, usd: 0, missing: 0, models: {} });
+    return { rows: rows, files: rows.length, shorts: tot.shorts, usd: Math.round(tot.usd * 1e6) / 1e6, krw: Math.round(tot.usd * KRW), missing: tot.missing, models: Object.keys(tot.models), rate: KRW };
+  };
+  var won = function (usd) { return Math.round(usd * KRW).toLocaleString("ko-KR") + "원"; };
+  var dol = function (usd) { return "$" + usd.toFixed(usd >= 1 ? 2 : 4); };
+  var day = function (t) { if (!t) return ""; var d = new Date(t); return d.getFullYear() + "." + (d.getMonth() + 1) + "." + d.getDate(); };
+  function costText(usd, missing, any) { return !any ? "기록 없음" : dol(usd) + " · 약 " + won(usd) + (missing ? " (기록 없음 " + missing + "개 빼고)" : ""); }
+  /* 내 시리즈 header: '숏폼 N편 · 약 X원' (cost only when something was recorded) */
+  ST.usageLine = function () {
+    var u = ST.usage(); if (!u.files) return "";
+    return "숏폼 " + u.shorts + "편" + (u.usd > 0 ? " · 약 " + won(u.usd) : "");
+  };
+  ST.usageText = function () {
+    var u = ST.usage(), out = ["StudyTok 사용 기록 (" + day(Date.now()) + " · 이 기기)", "자료 " + u.files + "개 · 숏폼 " + u.shorts + "편 · Claude 비용 " + costText(u.usd, u.missing, u.usd > 0), "비용은 추정이에요: 글자 수로 센 토큰 × Opus 5.5 요금($4/$20 per 1M), 1달러 = " + KRW.toLocaleString("ko-KR") + "원", ""];
+    u.rows.forEach(function (r, i) {
+      out.push((i + 1) + ". " + r.title + (r.file ? " (" + r.file + (r.range ? " " + r.range : "") + ")" : r.range ? " (" + r.range + ")" : ""));
+      out.push("   " + day(r.at) + " · 숏폼 " + r.shorts + "편 · " + (r.models.join("/") || "모델 기록 없음") + " · " + costText(r.usd, r.missing, r.usd > 0));
+      out.push("   설계 " + (r.planNone ? "호출 없음" : r.planUsd != null ? dol(r.planUsd) : "기록 없음") + " · " + r.eps.map(function (e) { return e.k + "편 " + (e.usd != null ? dol(e.usd) : "기록 없음"); }).join(" · "));
+    });
+    return out.join("\n");
+  };
+  /* Shown as a bottom tab pinned to each debug panel (owner 12/4 rev: '디버그창 안에 하단 탭 형식으로 따로 펼쳐서').
+     The tab sticks to the bottom of the panel's scroll area; tapping it opens a drawer upward (≤70% of the panel).
+     Open/closed is remembered per device in localStorage "st.usageOpen". */
+  var useSeq = 0;
+  ST.mountUsage = function (el) {
+    if (!el) return function () {};
+    var note = "", sig = "", id = "tgu-d" + (++useSeq);
+    el.innerHTML = '<div class="tgu-drawer" id="' + id + '" role="region" aria-label="사용 기록">' +
+      '<div class="tgu-dh"><h3>사용 기록</h3><button type="button" class="tgu-x" data-g="close" aria-label="사용 기록 닫기"><span aria-hidden="true">▼</span></button></div>' +
+      '<div class="tgu-body"></div></div>' +
+      '<button type="button" class="tgu-tab" aria-expanded="false" aria-controls="' + id + '"><b>사용 기록</b><span class="tgu-sum"></span><span class="tgu-chev" aria-hidden="true">▲</span></button>';
+    var body = el.querySelector(".tgu-body"), tab = el.querySelector(".tgu-tab"), sum = el.querySelector(".tgu-sum"), drawer = el.querySelector(".tgu-drawer");
+    var panel = el.parentElement;
+    function fit() {
+      /* 70% of the panel: the in-app box grows to its max-height (70vh), the desktop aside has a fixed height */
+      var h = panel ? panel.clientHeight : 0, mh = panel ? parseFloat(getComputedStyle(panel).maxHeight) : NaN;
+      if (isFinite(mh) && mh > h) h = mh;
+      el.style.setProperty("--tgu-max", Math.max(160, Math.round((h || W.innerHeight * 0.7) * 0.7)) + "px");
+    }
+    function setOpen(o, save) {
+      fit();
+      el.toggleAttribute("data-open", o); tab.setAttribute("aria-expanded", o ? "true" : "false");
+      drawer.toggleAttribute("inert", !o);
+      if (save) { try { localStorage.setItem("st.usageOpen", o ? "1" : "0"); } catch (e) {} }
+    }
+    var open0 = false; try { open0 = localStorage.getItem("st.usageOpen") === "1"; } catch (e) {}
+    setOpen(open0, false);
+    var ro = null; try { if (W.ResizeObserver && panel) { ro = new ResizeObserver(fit); ro.observe(panel); } } catch (e) {}
+    function draw() {
+      var u = ST.usage(), sg = JSON.stringify(u) + note;
+      if (sg === sig) return; sig = sg;
+      sum.textContent = u.files ? ST.usageLine() : "아직 없어요";
+      var rows = u.rows.map(function (r) {
+        var eps = r.eps.map(function (e) { return "<li><span>" + e.k + "편</span><span>" + (e.usd != null ? dol(e.usd) : '<em class="tgu-none">기록 없음</em>') + "</span></li>"; }).join("");
+        return '<li class="tgu-row"><b>' + esc(r.title) + '</b><span class="tgu-m">' + esc([r.file, r.range, day(r.at)].filter(Boolean).join(" · ")) + "</span>" +
+          '<span class="tgu-m">숏폼 ' + r.shorts + "편 · " + esc(r.models.join("/") || "모델 기록 없음") + "</span>" +
+          '<span class="tgu-c">' + (r.usd > 0 ? dol(r.usd) + " · 약 " + won(r.usd) + (r.missing ? ' <em class="tgu-none">기록 없음 ' + r.missing + "개</em>" : "") : '<em class="tgu-none">기록 없음</em>') + "</span>" +
+          '<details><summary>편마다 보기</summary><ul class="tgu-eps"><li><span>설계</span><span>' + (r.planNone ? "호출 없음" : r.planUsd != null ? dol(r.planUsd) : '<em class="tgu-none">기록 없음</em>') + "</span></li>" + eps + "</ul></details></li>";
+      }).join("");
+      body.innerHTML = (u.files ?
+        '<dl class="tgdbg-n tgu-tot"><dt>자료</dt><dd data-u="files">' + u.files + "개</dd><dt>숏폼</dt><dd data-u=\"shorts\">" + u.shorts + "편</dd><dt>Claude 비용</dt><dd data-u=\"cost\">" + (u.usd > 0 ? dol(u.usd) + " · 약 " + won(u.usd) : '<em class="tgu-none">기록 없음</em>') + "</dd><dt>모델</dt><dd>" + esc(u.models.join(", ") || "기록 없음") + "</dd></dl>" +
+        (u.missing ? '<p class="tgu-p">비용 기록이 없는 항목 ' + u.missing + "개는 합계에서 빠졌어요. 12/4 전에 만든 편은 비용을 남기지 않았어요.</p>" : "") +
+        '<ol class="tgu-list">' + rows + "</ol>" : '<p class="tgu-p">이 기기에서 만든 시리즈가 아직 없어요. 예시는 세지 않아요.</p>') +
+        '<div class="tgdbg-row"><button type="button" class="tgdbg-chip" data-g="copy">기록 복사</button>' + (note ? '<span class="tgu-note" role="status">' + esc(note) + "</span>" : "") + "</div>" +
+        '<p class="tgu-p">비용은 추정이에요. 글자 수로 센 토큰에 Opus 5.5 요금($4 / $20, 100만 토큰)을 곱했고, 1달러 = ' + KRW.toLocaleString("ko-KR") + "원으로 바꿨어요. 실제로는 보는 사람의 Claude 사용량에서 빠져요.</p>";
+    }
+    function copy() {
+      var t = ST.usageText();
+      var done = function (ok) { note = ok ? "복사했어요" : "복사하지 못했어요"; draw(); setTimeout(function () { note = ""; draw(); }, 1800); };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { done(true); }, function () { done(fallback(t)); });
+        else done(fallback(t));
+      } catch (e) { done(fallback(t)); }
+    }
+    function fallback(t) { try { var ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;opacity:0;top:0"; document.body.appendChild(ta); ta.select(); var ok = document.execCommand("copy"); ta.remove(); return ok; } catch (e) { return false; } }
+    el.addEventListener("click", function (ev) {
+      if (ev.target.closest('[data-g="copy"]')) copy();
+      else if (ev.target.closest(".tgu-tab")) setOpen(!el.hasAttribute("data-open"), true);
+      else if (ev.target.closest('[data-g="close"]')) { setOpen(false, true); tab.focus(); }
+    });
+    var onSt = function (ev) { if (!ev || !ev.key || ev.key === "film.made") draw(); };
+    W.addEventListener("storage", onSt);
+    var iv = setInterval(draw, 4000);
+    draw();
+    return function () { W.removeEventListener("storage", onSt); clearInterval(iv); if (ro) ro.disconnect(); el.innerHTML = ""; };
+  };
+
   /* side demo tabs show on phones only with ?demo=1 or ?debug=1 */
   try { if (qs.get("demo") === "1" || qs.get("debug") === "1") document.documentElement.classList.add("st-demo"); } catch (e) {}
 })();

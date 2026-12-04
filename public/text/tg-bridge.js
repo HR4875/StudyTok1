@@ -375,7 +375,7 @@
     say("개념 " + plan.concepts.length + "개 · " + eps.length + "편으로 나눴어요");
     TG._planFailed = false;
     var after = plan.material && plan.material.goal ? clip(flat(plan.material.goal), 80) : plan.concepts.length ? clip(plan.concepts.slice(0, 3).map(function (c) { return c.name; }).join(", ") + (plan.concepts.length > 3 ? " 등 " + plan.concepts.length + "개" : "") + " 개념을 한 줄로 말하기", 80) : "";
-    return { sets: sets, titles: eps.slice(0, 6).map(function (x) { return x.title; }), concepts: plan.concepts.length, usd: 0, meta: meta, title: clip(flat(plan.title || ""), 30), after: after };
+    return { sets: sets, titles: eps.slice(0, 6).map(function (x) { return x.title; }), concepts: plan.concepts.length, usd: (r.usage && r.usage.usd) || 0, meta: meta, title: clip(flat(plan.title || ""), 30), after: after };
   };
   var MEM = {};
   var FAILED = {};
@@ -395,11 +395,12 @@
     var say = o.onMsg || function () {};
     var meta = (o.plan && o.plan.plan ? o.plan : null) || (MEM.last && o.doc && MEM.byDoc && MEM.byDoc[o.doc]) || null;
     if (!meta && MEM.last && LIVE && LIVE.pid === MEM.last.pid) meta = MEM.last;
-    var k = (o.ctx && +o.ctx.k) || 0;
+    var k = (o.ctx && +o.ctx.k) || 0, usd0 = 0;
     try {
       if (!meta || !meta.plan || !meta.plan.concepts || !meta.plan.concepts.length) {
         say("이 쪽을 다시 읽고 설계하는 중");
         var rp = await E.planPass({ pages: o.pdfPages, title: "", signal: o.signal });
+        usd0 = (rp.usage && rp.usage.usd) || 0; /* a re-plan here is paid by this episode */
         var pid0 = "p" + Date.now().toString(36);
         CTX[pid0] = rp.ctx;
         meta = { tge: E.version, pid: pid0, plan: compactPlan(rp.plan), eps: [{ ids: rp.plan.concepts.slice(0, 3).map(function (c) { return c.id; }), pages: o.pages, title: "" }] };
@@ -422,6 +423,7 @@
       say("카드 순서와 글자 크기를 맞추는 중");
       var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid });
       deck.model = "claude-opus-5-5"; /* owner 12/4: the engine asks for Opus on every call */
+      deck.usd = Math.round((usd0 + ((res.usage && res.usage.usd) || 0)) * 1e6) / 1e6; /* 추정 (engine meter) */
       if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
       gameWords(concepts);
       return deck;
