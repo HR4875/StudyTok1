@@ -18,9 +18,10 @@ const MAX_IMAGE_BYTES = 5_000_000;
 const MAX_BODY_BYTES = 60_000_000;
 const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+// 숏폼 엔진은 모든 단계에서 Opus를 쓴다 (12/4 결정)
 const TIERS = {
-  quick: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "low" as Effort },
-  default: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
+  quick: { model: "claude-opus-5-5", think: false, maxTokens: 16000, effort: "low" as Effort },
+  default: { model: "claude-opus-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
   complex: { model: "claude-opus-5-5", think: true, maxTokens: 32000, effort: "medium" as Effort },
 };
 type Tier = keyof typeof TIERS;
