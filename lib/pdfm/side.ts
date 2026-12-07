@@ -1,9 +1,11 @@
 // 원문 나란히 보기 (12/7): 원본 PDF 쪽을 화면 위쪽에 통째로 두고, 아래쪽에 그 쪽 글을 블록마다 따와 쉬운 설명을 붙인다.
 // "AI가 원문에서 놓친 데가 있지 않을까" 하는 걱정을 덜려고, 쪽의 글 블록은 코드가 나누고 코드가 하나도 빠짐없이 화면에 올린다.
-// AI(Sonnet 한 번)는 블록 번호를 묶어 설명만 쓴다. AI가 빠뜨린 블록은 "원문 그대로" 카드로 들어간다.
+// AI(Sonnet)는 블록마다 "PDF 낱말 = 쉬운 말" 항목을 쓴다. 앱이 블록마다 항목이 붙었는지 검사하고, 빠진 블록만 모아 한 번 더 묻는다(싼 두 번째 호출).
+// 그래도 빠지면 블록 글을 그대로 올린다. 원문 칸은 따로 두지 않는다 (위 쪽이 원문이다).
 // 이 파일은 서버(경로)와 기기(만들기·재생) 양쪽에서 쓴다: pdf.js·DOM을 부르지 않는다.
 import type { Pages, PageData, Word } from "./types";
 
+export type Box = [number, number, number, number];
 /** 쪽 글 블록 하나: 번호는 자료 전체에서 1부터 (쪽을 넘어도 이어진다) */
 export interface SBlock {
   id: number;
@@ -15,18 +17,62 @@ export interface SBlock {
   text: string;
   /** 제목 줄 (본문보다 글자가 1.25배 넘게 큼) */
   head?: boolean;
+  /** 그림(쪽 그림에서 글자 아닌 잉크 자리) · 식 · 표: 그림과 식은 AI에 이미지로도 보낸다 */
+  kind?: "fig" | "eq" | "tab";
+  /** 블록 자리 (쪽 좌표) */
+  box?: Box;
+  /** 곁글(날개 주석·사이드바) 블록: 쪽 본문 다음에 읽는다 */
+  aside?: boolean;
 }
-/** 설명 카드: 한 쪽 안의 블록 묶음과 쉬운 설명. say가 비면 "원문 그대로" (AI가 빠뜨렸거나 설명할 게 없는 블록) */
+/** 설명 항목: PDF에 있는 낱말·구절(t, 원문 그대로)과 쉬운 말(s). 재생할 때 t 자리가 쪽에서 아래로 날아와 "t = s"가 된다 */
+export interface SideItem {
+  t: string;
+  s: string;
+  /** t를 찾은 블록 (못 찾으면 없음: 날아오지 않고 글자로만 뜬다) */
+  b?: number;
+  /** t를 찾은 단어 번호 (쪽 words) */
+  w?: number[];
+  /** 첫 단어 안에서 t가 시작하는 자리, 끝 단어 안에서 t가 끝나는 자리 (글자 비율 0~1): 칩을 낱말만큼만 자른다 */
+  cut?: [number, number];
+  /** AI가 끝내 안 다뤄 앱이 블록 글을 그대로 올린 항목 */
+  filled?: boolean;
+  /** 핵심 (시험에 나올 정의·식·결론): 크게 보이고 끝 화면 복습에 오른다 */
+  k?: 1;
+  /** 숫자 대조 실패 (풀이의 숫자가 원문에 없음): 검수가 다시 본다 */
+  chk?: 1;
+}
+/** 한눈에 그림 (AI는 종류와 글자만 고르고, 그림·움직임은 앱이 그린다) */
+export type Viz =
+  | { k: "table"; head: string[]; rows: string[][] }
+  | { k: "flow"; steps: string[] }
+  | { k: "vs"; a: { t: string; pts: string[] }; b: { t: string; pts: string[] } }
+  | { k: "bars"; unit?: string; items: { l: string; v: number }[] }
+  | { k: "formula"; expr: string; parts: { sym: string; mean: string }[] }
+  | { k: "analogy"; icon: string; text: string };
+/** 카드: 한 쪽 안의 이어진 블록 묶음과 그 항목들, 필요하면 한눈에 그림 하나 */
 export interface SideCard {
   p: number;
   b: number[];
-  say: string;
-  /** AI가 다루지 않아 코드가 채운 카드 */
-  filled?: boolean;
+  items: SideItem[];
+  v?: Viz;
 }
 export interface SideScript {
   title: string;
   cards: SideCard[];
+  /** AI가 꾸밈 글(머리말·꼬리말·쪽 표시)로 본 블록: 쪽에서만 짚고 항목은 없다 (40자 이하만 받는다) */
+  skip?: number[];
+  /** 첫 장 한 줄: 이걸 왜 알아야 하는지 (재밌게) */
+  hook?: string;
+  /** 쪽마다 OX 한 문제 (자료 내용으로만) */
+  ox?: OX[];
+}
+export interface OX {
+  p: number;
+  /** 근거 블록 (이 블록 풀이가 나온 장 뒤에 낸다) */
+  b?: number;
+  q: string;
+  a: boolean;
+  why: string;
 }
 /** 저장하는 것: 블록(코드가 나눈 것)과 카드 */
 export interface SideData {
@@ -74,12 +120,23 @@ function linesOf(ws: Word[]): number[][] {
 /** 줄 글자: 단어 사이가 글자 높이의 0.12배보다 넓을 때만 띄운다 */
 export function textOf(ws: Word[], ids: number[]): string {
   let t = "";
+  // 위·아래첨자 판정: 앞의 보통 글자(ref)보다 작고(0.92배 미만) 위로 또는 아래로 비켜 선 짧은 영숫자 낱말
+  const base = med(ids.map((i) => hOf(ws[i])));
+  let ref: Word | null = null;
   ids.forEach((i, k) => {
+    const w = ws[i];
+    const h = hOf(w);
+    const rh = ref ? hOf(ref) : 0;
+    const small = !!ref && h < rh * 0.92 && /^[0-9A-Za-z+\-−*,.()′'ʹ=]{1,8}$/.test(w[4]) && Math.abs(w[0] - ref[2]) < rh * 0.6;
+    const sup = small && w[3] < ref![3] - rh * 0.2;
+    const sub = small && !sup && w[1] > ref![1] + rh * 0.2;
     if (k) {
       const pv = ws[ids[k - 1]];
-      if (ws[i][0] - pv[2] > Math.min(hOf(ws[i]), hOf(pv)) * 0.12 || ws[i][1] > pv[3]) t += " ";
+      if (!sup && !sub && (w[0] - pv[2] > Math.min(h, hOf(pv)) * 0.12 || w[1] > pv[3])) t += " ";
     }
-    t += ws[i][4];
+    // 위첨자는 ^, 아래첨자는 _ 로 남긴다 ((1+r)^n, FV_n): 지수가 사라져 "(1.08)5"로 읽히지 않게
+    t += sup ? "^" + w[4] : sub ? "_" + w[4] : w[4];
+    if (!sup && !sub && h >= base * 0.85 && h <= base * 1.6) ref = w;
   });
   return t.trim();
 }
@@ -96,48 +153,286 @@ const lineOf = (ws: Word[], ids: number[]): Line => {
 /** 쪽 번호만 있는 줄 ("12", "- 12 -", "12 / 40", "p.12"): 쪽 위·아래 끝 8% 안에서만 뺀다 */
 const PAGE_NO = /^[-–—\s]*(p\.?\s*)?\d{1,4}(\s*[/|]\s*\d{1,4})?[-–—\s]*$/i;
 /** 한 블록 글자 상한: 넘으면 줄 경계에서 나눈다 (화면 아래 칸 2~3장 분량) */
-const BLOCK_MAX = 260;
+const BLOCK_MAX = 160;
+/** 표 블록 글자 상한: 넘으면 행 경계에서 나눈다 */
+const TAB_MAX = 520;
+const HANGUL = /[가-힣]/g;
+const hangulRatio = (t: string) => (t.match(HANGUL) || []).length / Math.max(1, t.replace(/\s/g, "").length);
 
-/** 쪽 하나 → 글 블록 (번호는 start부터). 빼는 것은 쪽 번호 줄뿐이고 dropped에 남긴다 */
+/** 쪽 회색조 화소 (read.ts Gray와 같은 모양) */
+export interface GrayPx {
+  d: Uint8Array | Uint8ClampedArray;
+  w: number;
+  h: number;
+}
+/** 그림 자리 찾기 (앱 규칙, AI 아님): 쪽 그림에서 배경색과 다른 잉크 중 글자 상자 밖에 있는 것을 모아 덩어리로 묶는다.
+ *  너무 작은 것·쪽 전체 테두리·가로 띠(머리말 장식)·글이 40단어 넘게 든 것(표·글 상자)·색칠한 글 상자는 뺀다. 최대 6개, 쪽 좌표 */
+export function figBoxes(g: GrayPx, ws: Word[], pw: number, ph: number): Box[] {
+  const s = g.w / pw;
+  const C = 8;
+  const cw = Math.ceil(g.w / C);
+  const ch = Math.ceil(g.h / C);
+  const hist = new Uint32Array(256);
+  for (let y = 0; y < g.h; y += 4) for (let x = 0; x < g.w; x += 4) hist[g.d[y * g.w + x]]++;
+  let bg = 255;
+  let best = 0;
+  for (let v = 0; v < 256; v++) if (hist[v] > best) (best = hist[v]), (bg = v);
+  const ink = new Uint8Array(cw * ch);
+  for (let y = 0; y < g.h; y += 2) {
+    const row = ((y / C) | 0) * cw;
+    for (let x = 0; x < g.w; x += 2) if (Math.abs(g.d[y * g.w + x] - bg) > 48 && ink[row + ((x / C) | 0)] < 255) ink[row + ((x / C) | 0)]++;
+  }
+  const on = new Uint8Array(cw * ch);
+  for (let i = 0; i < on.length; i++) on[i] = ink[i] >= 2 ? 1 : 0;
+  const cellOf = (v: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor((v * s) / C)));
+  for (const w of ws) {
+    const hh = w[3] - w[1];
+    const x0 = cellOf(w[0] - hh * 0.25, cw);
+    const x1 = cellOf(w[2] + hh * 0.25, cw);
+    const y0 = cellOf(w[1] - hh * 0.2, ch);
+    const y1 = cellOf(w[3] + hh * 0.2, ch);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) on[y * cw + x] = 0;
+  }
+  // 가까운 잉크끼리 잇기 (2칸 = 16px)
+  const R = 2;
+  const dil = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++)
+    for (let x = 0; x < cw; x++)
+      if (on[y * cw + x])
+        for (let yy = Math.max(0, y - R); yy <= Math.min(ch - 1, y + R); yy++) for (let xx = Math.max(0, x - R); xx <= Math.min(cw - 1, x + R); xx++) dil[yy * cw + xx] = 1;
+  const seen = new Uint8Array(cw * ch);
+  const found: { b: Box; n: number }[] = [];
+  const q: number[] = [];
+  for (let i0 = 0; i0 < dil.length; i0++) {
+    if (!dil[i0] || seen[i0]) continue;
+    seen[i0] = 1;
+    q.length = 0;
+    q.push(i0);
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, n = 0;
+    while (q.length) {
+      const i = q.pop()!;
+      const x = i % cw;
+      const y = (i / cw) | 0;
+      if (on[i]) {
+        n++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+      for (const j of [x > 0 ? i - 1 : -1, x < cw - 1 ? i + 1 : -1, y > 0 ? i - cw : -1, y < ch - 1 ? i + cw : -1]) if (j >= 0 && dil[j] && !seen[j]) (seen[j] = 1), q.push(j);
+    }
+    if (n < 20 || x1 < 0) continue;
+    const b: Box = [(x0 * C) / s, (y0 * C) / s, ((x1 + 1) * C) / s, ((y1 + 1) * C) / s];
+    const bw = b[2] - b[0];
+    const bh = b[3] - b[1];
+    if (bw < pw * 0.1 || bh < ph * 0.07) continue;
+    if (bw > pw * 0.9 && bh > ph * 0.85) continue; // 쪽 테두리·배경
+    if (bw > pw * 0.8 && bh < ph * 0.2) continue; // 가로 띠 (머리말·꼬리말 장식)
+    const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (n / area < 0.03) continue;
+    const inside = ws.filter((w) => (w[0] + w[2]) / 2 > b[0] && (w[0] + w[2]) / 2 < b[2] && (w[1] + w[3]) / 2 > b[1] && (w[1] + w[3]) / 2 < b[3]).length;
+    if (inside > 40) continue; // 표·글 상자
+    if (inside >= 12 && n / area > 0.5) continue; // 색칠한 글 상자
+    found.push({ b, n });
+  }
+  // 겹치는 것 합치기, 큰 것부터 6개
+  const out: Box[] = [];
+  for (const f of found.sort((a, b) => (b.b[2] - b.b[0]) * (b.b[3] - b.b[1]) - (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]))) {
+    const o = out.find((x) => !(f.b[0] > x[2] || f.b[2] < x[0] || f.b[1] > x[3] || f.b[3] < x[1]));
+    if (o) {
+      o[0] = Math.min(o[0], f.b[0]);
+      o[1] = Math.min(o[1], f.b[1]);
+      o[2] = Math.max(o[2], f.b[2]);
+      o[3] = Math.max(o[3], f.b[3]);
+    } else if (out.length < 6) out.push([...f.b] as Box);
+  }
+  const px = pw * 0.012;
+  const py = ph * 0.012;
+  return out.map((b) => [Math.max(0, b[0] - px), Math.max(0, b[1] - py), Math.min(pw, b[2] + px), Math.min(ph, b[3] + py)] as Box);
+}
+
+const boxOfIds = (ws: Word[], ids: number[]): Box => [Math.min(...ids.map((i) => ws[i][0])), Math.min(...ids.map((i) => ws[i][1])), Math.max(...ids.map((i) => ws[i][2])), Math.max(...ids.map((i) => ws[i][3]))];
+
+/** 쪽 하나 → 글 블록 (번호는 start부터). 빼는 것은 쪽 번호 줄뿐이고 dropped에 남긴다.
+ *  그림 자리(pd.figs) 안의 낱말은 그림 블록 하나로, 여러 칸이 줄지어 선 곳은 표 블록 하나로, 식 줄은 식 블록으로 묶는다.
+ *  블록 차례는 읽는 차례 (위→아래, 두 단이면 왼쪽 단 먼저, 곁글은 쪽 끝에) */
 export function pageBlocks(pd: PageData, p: number, start: number, dropped?: string[]): SBlock[] {
   const ws = pd.words;
-  if (!ws.length) return [];
-  const lines = linesOf(ws).map((ids) => lineOf(ws, ids));
-  const H = med(lines.map((l) => l.h)) || 10;
+  const figs = pd.figs || [];
+  if (!ws.length && !figs.length) return [];
+  const figOf = (w: Word) => figs.findIndex((f) => (w[0] + w[2]) / 2 > f[0] && (w[0] + w[2]) / 2 < f[2] && (w[1] + w[3]) / 2 > f[1] && (w[1] + w[3]) / 2 < f[3]);
+  const inFig = ws.map(figOf);
+  const free = ws.map((_, i) => i).filter((i) => inFig[i] < 0);
+  const all = linesOf(free.map((i) => ws[i])).map((ids) => lineOf(ws, ids.map((k) => free[k])));
+  const H = med(all.map((l) => l.h)) || 10;
+  const eqIds = new Set((pd.concepts || []).filter((c) => c.kind === "equation").flatMap((c) => c.ids));
+  const sideIds = new Set(pd.side || []);
+  const lines: Line[] = [];
+  for (const l of all) {
+    const edge = l.y1 < pd.h * 0.08 || l.y0 > pd.h * 0.92;
+    if (edge && PAGE_NO.test(l.t)) dropped?.push(l.t);
+    else lines.push(l);
+  }
+  // 표 찾기: 같은 높이에 칸이 여럿 선 줄(띠)이 3번 넘게 이어지면 표 (두 단 본문처럼 긴 줄 둘은 표가 아니다)
+  const bands: Line[][] = [];
+  const asideLine = (l: Line) => l.ids.filter((i) => sideIds.has(i)).length * 2 > l.ids.length;
+  for (const l of [...lines].filter((x) => !asideLine(x)).sort((a, b) => a.y0 - b.y0)) {
+    const bd = bands[bands.length - 1];
+    const y0 = bd ? Math.min(...bd.map((x) => x.y0)) : 0;
+    const y1 = bd ? Math.max(...bd.map((x) => x.y1)) : 0;
+    if (bd && Math.min(y1, l.y1) - Math.max(y0, l.y0) > Math.min(l.h, y1 - y0) * 0.5) bd.push(l);
+    else bands.push([l]);
+  }
+  const tabBand = (bd: Line[]) => {
+    if (bd.length < 2) return false;
+    const cells = [...bd].sort((a, b) => a.x0 - b.x0);
+    const lens = cells.map((c) => c.t.length).sort((a, b) => a - b);
+    const wide = cells.some((c) => c.x1 - c.x0 > pd.w * 0.42);
+    return !wide && (cells.length >= 3 || lens[lens.length >> 1] <= 24);
+  };
+  const tabOf = new Map<Line, number>();
+  const tabs: Line[][][] = [];
+  for (let i = 0; i < bands.length; ) {
+    if (!tabBand(bands[i])) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < bands.length) {
+      const gap = Math.min(...bands[j].map((x) => x.y0)) - Math.max(...bands[j - 1].map((x) => x.y1));
+      if (gap > H * 3) break;
+      if (tabBand(bands[j])) j++;
+      // 칸 안에서 줄바꿈한 행 (한 줄짜리 띠) 하나는 사이에 들어도 된다
+      else if (j + 1 < bands.length && tabBand(bands[j + 1]) && bands[j][0].x1 - bands[j][0].x0 < pd.w * 0.42) j += 2;
+      else break;
+    }
+    const run = bands.slice(i, j);
+    if (run.filter(tabBand).length >= 3 || (run.length >= 2 && run.every((b) => b.length >= 3))) {
+      const t = tabs.length;
+      tabs.push(run);
+      run.forEach((bd) => bd.forEach((l) => tabOf.set(l, t)));
+    }
+    i = j;
+  }
+  const isEq = (l: Line) => (l.ids.filter((i) => eqIds.has(i)).length * 2 >= l.ids.length && l.ids.length > 0) || (/[=＝≤≥<>]/.test(l.t) && hangulRatio(l.t) < 0.25 && l.t.length <= 90 && /[A-Za-zΣσμ∑√]/.test(l.t));
   const out: SBlock[] = [];
+  const mk = (ids: number[], lns: number[][], text: string, extra: Partial<SBlock> = {}) => {
+    if (!text.trim() && extra.kind !== "fig") return;
+    const b: SBlock = { id: 0, p, ids, lines: lns, text: text.replace(/\s+/g, " ").trim(), box: extra.box || boxOfIds(ws, ids), ...extra };
+    if (ids.length && ids.filter((i) => sideIds.has(i)).length * 2 > ids.length) b.aside = true;
+    out.push(b);
+  };
+  // 표 블록 (행은 " / ", 칸은 " | ")
+  tabs.forEach((run) => {
+    let rows: Line[][] = [];
+    let len = 0;
+    const flushTab = () => {
+      if (!rows.length) return;
+      const ls = rows.flat();
+      const text = rows.map((r) => [...r].sort((a, b) => a.x0 - b.x0).map((l) => l.t).join(" | ")).join(" / ");
+      // 분수·여러 줄 식이 칸처럼 늘어선 것: 표가 아니라 식 (= 가 든 행이 둘 이상, 한글이 적음)
+      const eqRows = rows.filter((r) => r.some((l) => /[=＝]/.test(l.t))).length;
+      const kind = eqRows >= 1 && eqRows * 2 >= rows.length && hangulRatio(text) < 0.3 ? "eq" : "tab";
+      mk(ls.flatMap((l) => l.ids), ls.map((l) => l.ids), kind === "eq" ? ls.map((l) => l.t).join(" ") : text, { kind });
+      rows = [];
+      len = 0;
+    };
+    for (const bd of run) {
+      const t = bd.reduce((s2, l) => s2 + l.t.length + 3, 0);
+      if (rows.length && len + t > TAB_MAX) flushTab();
+      rows.push(bd);
+      len += t;
+    }
+    flushTab();
+  });
+  // 글 블록
   let cur: Line[] = [];
+  let curEq = false;
   const flush = () => {
     if (!cur.length) return;
-    const text = cur.map((l) => l.t).join(" ").replace(/\s+/g, " ").trim();
-    if (text) {
-      const b: SBlock = { id: 0, p, ids: cur.flatMap((l) => l.ids), lines: cur.map((l) => l.ids), text };
-      if (cur.every((l) => l.h > H * 1.25)) b.head = true;
-      out.push(b);
-    }
+    const text = cur.map((l) => l.t).join(" ");
+    const extra: Partial<SBlock> = {};
+    if (curEq) extra.kind = "eq";
+    else if (cur.every((l) => l.h > H * 1.25)) extra.head = true;
+    mk(cur.flatMap((l) => l.ids), cur.map((l) => l.ids), text, extra);
     cur = [];
   };
   for (const l of lines) {
-    const edge = l.y1 < pd.h * 0.08 || l.y0 > pd.h * 0.92;
-    if (edge && PAGE_NO.test(l.t)) {
-      dropped?.push(l.t);
-      continue;
-    }
+    if (tabOf.has(l)) continue;
     const pv = cur[cur.length - 1];
+    // 식 줄: 위·아래 첨자처럼 짧은 한글 없는 줄은 앞 식에 붙인다
+    const eq: boolean = isEq(l) || (curEq && !!pv && l.t.length <= 40 && hangulRatio(l.t) === 0 && l.y0 - Math.max(...cur.map((x) => x.y1)) < H * 1.2 && l.y1 > Math.min(...cur.map((x) => x.y0)) - H * 1.2);
     if (pv) {
       const gap = l.y0 - pv.y1;
       const big = l.h > H * 1.25 !== pv.h > H * 1.25; // 제목 ↔ 본문
       const sizeJump = Math.max(l.h, pv.h) / Math.max(1, Math.min(l.h, pv.h)) > 1.3;
       const back = l.y1 < pv.y0; // 위로 되돌아감 (다음 단·상자)
       const far = gap > Math.max(l.h, pv.h) * 0.9;
-      const shift = Math.abs(l.x0 - pv.x0) > H * 6 && Math.abs(l.x1 - pv.x1) > H * 6; // 다른 칸 (표·옆 상자)
+      const shift = Math.abs(l.x0 - pv.x0) > H * 6 && Math.abs(l.x1 - pv.x1) > H * 6; // 다른 칸 (옆 상자)
       const bullet = /^[■□●○◆◇▶▷•▪◦➢➤✓√※]/.test(l.t) || (/^([①-⑳]|\d{1,2}[.)]\s|[-–]\s)/.test(l.t) && /[.다요음함됨)]$/.test(pv.t));
-      const long = cur.reduce((s, x) => s + x.t.length, 0) + l.t.length > BLOCK_MAX;
-      if (big || sizeJump || back || far || shift || bullet || long) flush();
+      const long = cur.reduce((s2, x) => s2 + x.t.length, 0) + l.t.length > BLOCK_MAX;
+      // 기호·용어 정의 줄 ("Q : 대량 또는…", "D: 단위 시간당 수요")은 따로: 하나라도 빠지면 안 된다
+      const defn = /^[^\s:：]{1,15}\s?[:：]\s/.test(l.t);
+      const eqEdge = eq !== curEq;
+      // 식 줄끼리는 잇는다: 위·아래로 붙어 있거나(분수, Σ 위아래 범위) 같은 높이에 나란히 선 조각 ("PVA =" | Σ | 분수)
+      const cy0 = Math.min(...cur.map((x) => x.y0));
+      const cy1 = Math.max(...cur.map((x) => x.y1));
+      const near = l.y0 - cy1 < H * 1.2 && l.y1 > cy0 - H * 1.2;
+      if (eq && curEq && (near || (!far && !back))) {
+        /* 식 줄끼리는 잇는다 */
+      } else if (big || (sizeJump && !(eq && curEq)) || back || far || shift || bullet || long || defn || eqEdge) flush();
     }
+    if (!cur.length) curEq = eq;
     cur.push(l);
   }
   flush();
-  out.forEach((b, k) => (b.id = start + k));
+  // 그림 블록: 그림 속 낱말(축 이름·꼬리표)을 묶는다. 낱말이 없어도 블록이 된다 (이미지로 AI가 읽는다)
+  figs.forEach((f, fi) => {
+    const ids = ws
+      .map((_, i) => i)
+      .filter((i) => inFig[i] === fi)
+      .sort((a, b) => ws[a][1] - ws[b][1] || ws[a][0] - ws[b][0]);
+    const lns = ids.length ? linesOf(ids.map((i) => ws[i])).map((x) => x.map((k) => ids[k])) : [];
+    mk(ids, lns, ids.length ? lns.map((l) => textOf(ws, l)).join(" / ") : "", { kind: "fig", box: f });
+  });
+  const ordered = readOrder(out, pd.w);
+  ordered.forEach((b, k) => (b.id = start + k));
+  return ordered;
+}
+
+/** 읽는 차례: 위→아래. 쪽 너비 절반 안에 든 블록이 양쪽에 다 있으면 두 단으로 보고, 가로로 걸친 블록 사이마다 왼쪽 단 먼저.
+ *  곁글(사이드바·날개 주석)은 쪽 끝에 */
+function readOrder(bs: SBlock[], pw: number): SBlock[] {
+  const main = bs.filter((b) => !b.aside);
+  const aside = bs.filter((b) => b.aside);
+  const col = (b: SBlock) => (b.box![2] <= pw * 0.56 ? 0 : b.box![0] >= pw * 0.44 ? 1 : -1);
+  const byY = (a: SBlock, b: SBlock) => a.box![1] - b.box![1] || a.box![0] - b.box![0];
+  const out: SBlock[] = [];
+  let seg: SBlock[] = [];
+  const flushSeg = () => {
+    const L = seg.filter((b) => col(b) === 0);
+    const R = seg.filter((b) => col(b) === 1);
+    // 한쪽 단만 있으면 그냥 위→아래
+    if (!L.length || !R.length) out.push(...seg.sort(byY));
+    else out.push(...L.sort(byY), ...R.sort(byY));
+    seg = [];
+  };
+  for (const b of [...main].sort(byY)) {
+    if (col(b) === -1) {
+      flushSeg();
+      out.push(b);
+    } else seg.push(b);
+  }
+  flushSeg();
+  // 곁글은 세로 자리가 가장 가까운 본문 블록 바로 뒤에 (본문이 그 용어를 처음 쓰는 근처에서 정의가 보이게)
+  for (const a of aside.sort(byY)) {
+    let at = -1;
+    out.forEach((b, i) => {
+      if (!b.aside && b.box![1] <= a.box![1] + 2) at = i;
+    });
+    out.splice(at + 1, 0, a);
+  }
   return out;
 }
 
@@ -154,8 +449,17 @@ export function blocksOf(pages: Pages, picked: number[], dropped?: Record<string
   return out;
 }
 
-/** AI에 보내는 자료: 쪽마다 블록 번호와 글자. 제목 블록은 # 표시 */
-export function sideInput(blocks: SBlock[]): string {
+const KIND: Record<string, string> = { fig: "그림", eq: "식", tab: "표" };
+/** 블록 머리표: [번호] 뒤에 # 제목, 〈그림·이미지 2〉 같은 꼬리표 */
+const tagOf = (b: SBlock, img?: Map<number, number>) => {
+  const n = img?.get(b.id);
+  const k = b.kind ? `〈${KIND[b.kind]}${n ? `·이미지 ${n}` : ""}〉` : "";
+  return `[${b.id}]${b.head ? "#" : ""}${k}${b.aside ? "〈곁글〉" : ""}`;
+};
+const bodyOf = (b: SBlock) => (b.kind === "fig" ? (b.text ? "그림 속 글자: " + b.text : "(글자 없음: 이미지를 봐라)") : b.text);
+
+/** AI에 보내는 자료: 쪽마다 블록 번호와 글자. img = 블록 번호 → 이미지 차례 (1부터) */
+export function sideInput(blocks: SBlock[], img?: Map<number, number>): string {
   let p = -1;
   const out: string[] = [];
   for (const b of blocks) {
@@ -163,219 +467,610 @@ export function sideInput(blocks: SBlock[]): string {
       p = b.p;
       out.push(`## p${p}`);
     }
-    out.push(`[${b.id}]${b.head ? "#" : ""} ${b.text}`);
+    out.push(`${tagOf(b, img)} ${bodyOf(b)}`);
   }
   return out.join("\n");
 }
 
-export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 한눈에 정리해 주는 요약 장인이다.
-자료는 PDF 쪽의 글을 블록으로 나눈 것이다. 줄 머리 [번호]가 블록 번호, #가 붙은 블록은 제목이다.
-화면 위쪽에 원본 쪽이 그대로 보이고, 아래쪽에 블록 원문과 네 요약이 차례로 뜬다.
+export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 한눈에 정리해 주는 요약 장인이다. 학생은 이 풀이만 보고 기말고사를 본다.
+자료는 PDF 쪽을 블록으로 나눈 것이다. [번호] = 블록 번호, # = 제목, 〈곁글〉 = 쪽 옆 상자.
+〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리를 잘라 온 것이다. 글자가 깨졌으면 이미지를 믿어라.
+〈표〉 블록은 행을 " / ", 칸을 " | "로 이은 것이다.
+화면 위쪽에 원본 쪽이 그대로 보이고, 네가 고른 낱말이 쪽에서 아래로 날아와 "낱말 = 쉬운 말" 한 줄이 된다. 식 블록은 원본 식 그림이 아래에 크게 같이 뜬다.
 
-할 일: 블록을 앞에서부터 차례대로 묶어 카드를 만들고, 카드마다 아주 짧은 요약을 쓴다.
-- 모든 블록 번호가 정확히 한 카드에 들어가야 한다. 건너뛰지 마라. 번호는 늘 커지는 차례로.
-- 한 카드는 한 쪽 안의 이어진 블록 묶음. 제목·짧은 라벨·번호 블록은 바로 뒤 본문과 묶는다. 한 쪽에 카드는 2~6장 (읽을 장 수를 줄인다).
-- say: 최대한 짧게. 기본은 한 줄, 20자 안팎. 많아도 2줄 (줄 사이는 \\n). 읽을 거리를 늘리지 마라.
-  · 메모하듯 요약형: 관계는 기호로 "A = B", "A → B", "A ↑ → B ↓", "A vs B".
-  · 끝은 명사형: "~함", "~음", "~됨", "~임" (존댓말·"~입니다"·"~해요" 금지).
-  · 예: "공정성 의심 = 권위 손상" / "교육장 = 방해 없이 교육받을 수 있음" / "주문 자주 → 배송비 폭탄"
-  · 문장형 풀이는 요약만으론 이해가 안 되는 곳(낯선 개념의 뜻, 왜 그런지, 식의 기호)에만, 한 문장으로 짧게.
-  · 쉽고 직관적인 말, 가끔 MZ 말투 한 스푼 ("국룰", "찐" 정도, 과하지 않게). 핵심 용어 하나는 **굵게**.
-- 정의 블록은 용어의 뜻을 꼭 남긴다 ("기초자산 = 파생상품 값의 기준이 되는 자산"). 식은 기호 뜻을, 표·목록은 무엇끼리 비교하는지.
-- 숫자는 자료에 있는 것만. 자료에 없는 사실을 지어내지 마라.
-- 쪽 머리말·꼬리말·출처처럼 요약할 게 없는 블록은 say를 ""로 둔다 (원문만 보여 준다).
-- title: 자료 전체를 한 줄로 (20자 이내).
+할 일: 블록을 앞에서부터 차례대로 카드로 묶고, 카드마다 항목(items)을 쓴다.
+- 카드 = 한 쪽 안의 이어진 블록 묶음. 모든 블록 번호가 정확히 한 카드에, 늘 커지는 차례로.
+- 항목 {"t":"…","s":"…"}: t = 그 카드 블록 글에 있는 낱말·구절을 글자 그대로 복사 (15자 이내, 띄어쓰기도 원문대로, 낱말 중간에서 자르지 마라). 식 블록은 t = 기호나 식 이름(등호 왼쪽), s = 바른 식 한 줄 ("= FV_n / (1 + r)^n", 분모는 괄호로). 그림 속 글자가 이미지에만 있으면 이미지에 보이는 글자 그대로.
+  s = 그 t가 있는 바로 그 블록의 내용만 풀이 (다른 블록·다른 식 내용 섞지 마라).
+- 빠짐 금지 (가장 중요): 모든 블록마다 그 블록에서 t를 딴 항목이 1개 이상. 정의·기호 줄("Q : …")은 줄마다 항목 하나.
+  식은 기호마다 뜻 (^는 위첨자, _는 아래첨자. 첨자·Σ 범위까지 이미지대로), 목록은 항목마다, 표는 행마다(연도·단위 같은 머리 칸도, 칸 내용은 이미지에서 같은 칸인지 확인), 그림은 축·곡선·화살표와 그림 속 글자 꼬리표 하나하나 전부(8개면 8개), 숫자·조건·예외·출처(법 조항 번호 등)는 원문 그대로.
+- 정의는 원문 뜻을 바꾸지 마라. 영어 원문은 낱말 하나하나 정확히 옮겨라 (title = 명칭, position = 직위처럼 헷갈리는 말 주의). 대비(A는 ~, B는 ~)가 있으면 대비째로.
+- s 말투: 최대한 짧게 요약형. "= 뜻", "→ 결과", "A↑ → B↓", "vs". 끝은 명사형(~함·~음·~됨·~임), 존댓말 금지.
+  예: {"t":"로트","s":"= 한 번에 만들거나 사는 양"} {"t":"공정성에 대한 의심","s":"= 권위 손상"}
+  문장형은 요약만으론 이해 안 되는 곳(낯선 개념, 왜 그런지)에만 한 문장. 같은 말 되풀이 금지. MZ 말투는 가끔만 ("국룰", "찐").
+- "k":1 = 시험에 꼭 나올 핵심 (정의·식·결론·판정 규칙). 카드마다 1~2개만.
+- 숫자·기호·조항 번호는 자료(이미지 포함)에 있는 것만, 한 글자도 바꾸지 마라.
+- skip: 쪽 머리말·꼬리말·쪽 표시·저작권·강의자 이름처럼 공부할 게 없는 짧은 블록 번호만. 표·그림·식 안은 skip 금지.
+- v (선택, 카드 3장에 1장꼴): 그림 하나로 보면 훨씬 빨리 이해될 때만. 그림은 앱이 그린다. 너는 종류와 짧은 글자만:
+  {"k":"table","head":["구분","A","B"],"rows":[["…","…","…"]]} 비교·분류 (행 8개, 열 4개까지)
+  {"k":"flow","steps":["…","…"]} 원문에 순서·과정·인과가 있을 때만 (2~5단계)
+  {"k":"vs","a":{"t":"…","pts":["…"]},"b":{"t":"…","pts":["…"]}} 두 개념 맞대결
+  {"k":"bars","unit":"%","items":[{"l":"…","v":40}]} 자료에 있는 숫자 비교만
+  {"k":"formula","expr":"EOQ = √(2DS/H)","parts":[{"sym":"D","mean":"연간 수요"}]} 식을 이미지대로 바르게
+  {"k":"analogy","icon":"🍕","text":"…"} 일상 비유 한 줄 (재밌게, 쪽마다 1개 넘게)
+  칸당 12자 안팎. 빈 칸 금지.
+- title: 자료 전체를 한 줄로 (20자 이내, 자료에 실제로 있는 내용으로). hook: 첫 화면 한 줄 질문 (궁금하게, 30자 이내, 예: "주문을 자주 할까, 왕창 할까?").
+- ox: 쪽마다 OX 한 문제, 블록 15개 넘는 쪽은 2문제 {"p":쪽,"b":근거 블록 번호,"q":"…","a":true,"why":"짧은 이유"}. 헷갈리기 쉬운 대비·조건·계산으로 (같은 말 되풀이 문제 금지, 자료 내용만).
 
-출력은 JSON 하나만: {"title":"…","cards":[{"b":[1,2],"say":"A = B\\nC → D"},{"b":[3],"say":"…"}]}`;
+출력은 JSON 하나만: {"title":"…","hook":"…","skip":[3],"cards":[{"b":[1,2],"items":[{"t":"로트","s":"= 한 번에 만들거나 사는 양","k":1},{"t":"Q","s":"= 한 번 주문량"}],"v":{"k":"analogy","icon":"🛒","text":"코스트코 대량 구매 = 큰 로트"}}],"ox":[{"p":1,"q":"로트가 크면 주문 횟수도 늘어난다","a":false,"why":"한 번에 많이 사니 횟수는 줆"}]}`;
 
-/** 출력 토큰 어림 상한: 블록 수에 맞춘다 (카드당 설명 ~70토큰 + 틀) */
-export const sideOutMax = (n: number) => Math.min(3000, 300 + n * 35);
+/** 빠짐·오류 검수 (두 번째 호출, 늘 한다): 블록 원문과 지금 붙은 풀이를 나란히 받아, 빠진 내용은 더하고 틀린 풀이는 고친다 */
+export const FILL_PROMPT = `너는 빠짐·오류 검수 담당이다. 학생은 이 풀이만 보고 시험을 본다. 원문에 있는데 풀이에 없거나, 풀이가 원문과 다르면 학생이 틀린다.
+자료: 블록마다 [번호] 원문, 그 아래 "→" 줄이 지금 붙은 풀이 ("→ t s"). "→ (없음)"이면 풀이가 하나도 없다. "⚠"는 풀이의 숫자가 원문에서 안 보인다는 표시.
+〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리다. 글자가 깨졌으면 이미지를 믿어라.
 
-/** AI 출력 → 검사한 카드. 모르는 번호·겹친 번호는 버리고, 쪽을 넘는 묶음은 쪽마다 나누고, 빠진 블록은 원문 그대로 카드로 채운다 */
-export function parseSide(text: string, blocks: SBlock[]): { script: SideScript; filled: number; aiCards: number } {
-  let raw: unknown = null;
+할 일 1 (빠짐): 블록마다 원문(과 이미지)을 처음부터 끝까지 읽고, 풀이가 다루지 않은 내용을 모두 항목으로 더하라.
+- 빠짐으로 본다: 용어·기호 정의(기호 하나도), 식의 기호·첨자(^ 위, _ 아래)·범위, 숫자·조건·예외·출처, 목록의 각 항목, 표의 각 행과 머리 칸, 그림의 축·곡선과 이미지 속 글자 꼬리표 하나하나, 비교의 각 축, 원인·결과, 예시, 정의의 핵심 구절.
+- 이미 다룬 내용은 다시 쓰지 마라. "→ (없음)" 블록은 반드시 1개 이상 (쪽 번호·머리말처럼 공부할 게 없는 짧은 블록이면 "skip"에 번호만).
+할 일 2 (오류): 풀이가 원문과 다르면(숫자·조항·기호·방향·주체·시대가 틀림, 뜻이 바뀐 번역, 표의 다른 칸·다른 블록 내용을 섞음, 지어낸 말) "fix"에 고친 풀이. 지워야 하면 s를 ""로.
+- 항목 {"b":블록번호,"t":"…","s":"…"}: t = 그 블록 원문의 낱말·구절 글자 그대로 (15자 이내, fix는 고칠 항목의 t 그대로). s = 최대한 짧게 요약형 ("= 뜻", "→ 결과", 끝은 ~함·~음·~됨·~임, 존댓말 금지).
+- 숫자는 자료에 있는 것만. 지어내지 마라.
+출력은 JSON 하나만: {"items":[{"b":7,"t":"Q","s":"= 한 번 주문량"}],"fix":[{"b":9,"t":"H","s":"= 단위당 연간 재고유지비"}],"skip":[]}`;
+
+/** 출력 토큰 상한: 블록 수에 맞춘다 (블록당 항목 1~2개 ~40토큰 + 틀 + OX) */
+export const sideOutMax = (n: number) => Math.min(2800, 500 + n * 55);
+export const fillOutMax = (n: number) => Math.min(1200, 250 + n * 25);
+/** 편당 비용 상한 (두 호출 합, 재시도 포함) */
+export const SIDE_MAX_USD = 0.08;
+/** 이미지 토큰 어림 (가로×세로/750) */
+export const imgTok = (w: number, h: number) => Math.ceil((w * h) / 750);
+/** 한 호출에 붙이는 이미지 토큰 상한 */
+export const IMG_TOK_MAX = 2000;
+
+function jsonOf(text: string): unknown {
   const s = text.indexOf("{");
   const e = text.lastIndexOf("}");
   if (s >= 0 && e > s) {
     try {
-      raw = JSON.parse(text.slice(s, e + 1));
+      return JSON.parse(text.slice(s, e + 1));
     } catch {
-      raw = null;
+      /* 잘린 출력 */
     }
   }
-  // 잘린 출력(출력 상한): 끝까지 닫힌 카드만 건진다
-  if (!raw) {
-    const cards = [...text.matchAll(/\{\s*"b"\s*:\s*\[([\d,\s]*)\]\s*,\s*"say"\s*:\s*"((?:[^"\\]|\\.)*)"\s*\}/g)].map((m) => {
-      let say = "";
+  // 잘린 출력(출력 상한): 끝까지 닫힌 항목만 건진다. 카드 경계는 잃으므로 항목을 찾은 블록으로 다시 묶는다
+  const items = [...text.matchAll(/\{\s*(?:"b"\s*:\s*(\d+)\s*,\s*)?"t"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"s"\s*:\s*"((?:[^"\\]|\\.)*)"\s*(?:,\s*"k"\s*:\s*(\d))?\s*\}/g)].map((m) => {
+    const un = (x: string) => {
       try {
-        say = JSON.parse('"' + m[2] + '"');
+        return JSON.parse('"' + x + '"') as string;
       } catch {
-        say = m[2];
+        return x;
       }
-      return { b: m[1].split(",").map((x) => parseInt(x, 10)).filter((x) => !isNaN(x)), say };
-    });
-    const t = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
-    raw = { title: t ? t[1] : "", cards };
+    };
+    return { b: m[1] ? +m[1] : undefined, t: un(m[2]), s: un(m[3]), ...(m[4] === "1" ? { k: 1 } : {}) };
+  });
+  const t = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+  return { title: t ? t[1] : "", items };
+}
+
+const str = (x: unknown, n = 40) => (typeof x === "string" ? x.trim().slice(0, n) : "");
+const strs = (x: unknown, m: number, n = 40) => (Array.isArray(x) ? x.map((y) => str(y, n)).filter(Boolean).slice(0, m) : []);
+/** 그림 검사: 모양이 맞고 비지 않은 것만. 막대 숫자는 카드 원문에 있는 숫자만 받는다 */
+export function vizOf(x: unknown, src: string): Viz | undefined {
+  const o = (x || {}) as Record<string, unknown>;
+  switch (o.k) {
+    case "table": {
+      const head = strs(o.head, 4, 24);
+      // 빈 칸이 있는 행은 받지 않는다 (머리 칸 수와 맞춘다)
+      const rows = (Array.isArray(o.rows) ? o.rows : [])
+        .map((r) => (Array.isArray(r) ? r.map((c) => str(c, 40)) : []).slice(0, Math.max(2, head.length)))
+        .filter((r) => r.length >= 2 && r.every(Boolean))
+        .slice(0, 8);
+      return head.length >= 2 && rows.length ? { k: "table", head, rows } : undefined;
+    }
+    case "flow": {
+      const steps = strs(o.steps, 6, 40);
+      return steps.length >= 2 ? { k: "flow", steps } : undefined;
+    }
+    case "vs": {
+      const side = (y: unknown) => {
+        const q = (y || {}) as Record<string, unknown>;
+        return { t: str(q.t, 24), pts: strs(q.pts, 4, 40) };
+      };
+      const a = side(o.a);
+      const b = side(o.b);
+      return a.t && b.t && a.pts.length && b.pts.length ? { k: "vs", a, b } : undefined;
+    }
+    case "bars": {
+      const digits = src.replace(/[,\s]/g, "");
+      const items = (Array.isArray(o.items) ? o.items : [])
+        .map((y) => (y || {}) as Record<string, unknown>)
+        .map((y) => ({ l: str(y.l, 20), v: typeof y.v === "number" ? y.v : parseFloat(String(y.v)) }))
+        .filter((y) => y.l && isFinite(y.v) && digits.includes(String(y.v)))
+        .slice(0, 6);
+      return items.length >= 2 ? { k: "bars", unit: str(o.unit, 8) || undefined, items } : undefined;
+    }
+    case "formula": {
+      const expr = str(o.expr, 60);
+      const parts = (Array.isArray(o.parts) ? o.parts : [])
+        .map((y) => (y || {}) as Record<string, unknown>)
+        .map((y) => ({ sym: str(y.sym, 16), mean: str(y.mean, 40) }))
+        .filter((y) => y.sym && y.mean)
+        .slice(0, 6);
+      return expr && parts.length ? { k: "formula", expr, parts } : undefined;
+    }
+    case "analogy": {
+      const text = str(o.text, 80);
+      return text ? { k: "analogy", icon: str(o.icon, 4) || "💡", text } : undefined;
+    }
   }
-  const r = (raw && typeof raw === "object" ? raw : {}) as { title?: unknown; cards?: unknown };
+  return undefined;
+}
+
+/** 글자 맞추기용: 띄어쓰기를 지우고 영문은 소문자로 */
+const nz = (t: string) => t.replace(/[\s^_]+/g, "").toLowerCase();
+const ALNUM = /[0-9a-z]/;
+
+/** t를 블록 단어에서 찾는다: 이어 붙인 글자에서 찾고, 걸친 단어 번호를 돌려준다.
+ *  영문·숫자로 시작하거나 끝나는 t는 낱말 경계에서만 (숫자 "3"이 "4-3"·"2023" 속에서 잡히지 않게) */
+function findIn(ws: Word[], ids: number[], t: string): { w: number[]; cut: [number, number] } | null {
+  const want = nz(t);
+  if (!want) return null;
+  // 기호 하나(Q, D)는 낱말 전체로 서 있는 자리를 먼저 찾는다
+  if (want.length <= 2) {
+    const solo = ids.find((i) => nz(ws[i]?.[4] || "").replace(/[:：,.()=]/g, "") === want);
+    if (solo != null) return { w: [solo], cut: [0, 1] };
+  }
+  let all = "";
+  const owner: number[] = [];
+  const first: boolean[] = [];
+  for (const i of ids) {
+    const x = nz(ws[i]?.[4] || "");
+    for (let k = 0; k < x.length; k++) {
+      owner.push(i);
+      first.push(k === 0);
+    }
+    all += x;
+  }
+  const edgeL = ALNUM.test(want[0]);
+  const edgeR = ALNUM.test(want[want.length - 1]);
+  let at = -1;
+  for (let from = 0; ; ) {
+    const k = all.indexOf(want, from);
+    if (k < 0) break;
+    const okL = !edgeL || first[k] || !ALNUM.test(all[k - 1] || "");
+    const e = k + want.length;
+    const okR = !edgeR || e >= all.length || first[e] || !ALNUM.test(all[e] || "");
+    // 숫자는 단어 경계여도 숫자·소수점이 바로 붙으면 안 된다 ("3"이 "3.5"의 앞 조각이 아니게)
+    const numR = /\d/.test(want[want.length - 1]) && /[\d.,]/.test(all[e] || "") && /\d/.test(all[e + 1] || all[e] || "");
+    const numL = /\d/.test(want[0]) && /\d/.test(all[k - 1] || "");
+    if (okL && okR && !numR && !numL) {
+      at = k;
+      break;
+    }
+    from = k + 1;
+  }
+  if (at < 0) return null;
+  const w = [...new Set(owner.slice(at, at + want.length))];
+  const startOf = (i: number) => owner.indexOf(i);
+  const lenOf = (i: number) => nz(ws[i]?.[4] || "").length || 1;
+  const a = (at - startOf(w[0])) / lenOf(w[0]);
+  const b = (at + want.length - startOf(w[w.length - 1])) / lenOf(w[w.length - 1]);
+  return { w, cut: [Math.max(0, a), Math.min(1, b)] };
+}
+
+/** 항목을 블록에 붙인다: 카드 블록에서 먼저. 쪽 전체로 넓히는 것은 숫자가 아닌 3자 넘는 t만 (엉뚱한 자리에 붙지 않게).
+ *  그림·식 블록이 든 카드에서 못 찾은 t (이미지에만 있는 글자, 깨진 식)는 그 블록에 붙인다 (날아오지 않음) */
+/** 식 낱말(t에 = 가 든 것)은 칩에 등호 왼쪽 이름만 남긴다: PDF에서 뽑은 식 글자는 분수·지수가 납작해져("Q 2", "FV_n (1 + r)^n")
+ *  틀린 식처럼 보인다. 식 자체는 원본 식 그림과 풀이(s)가 보여 준다. 왼쪽이 비거나 길면 "식" */
+export const labelOf = (t: string) => {
+  if (!/[=＝]/.test(t)) return t;
+  const l = t.split(/[=＝]/)[0].trim();
+  return l && l.length <= 24 ? l : "식";
+};
+export function anchor(it: SideItem, cardBlocks: SBlock[], pageBlocks: SBlock[], pages: Pages): SideItem {
+  const r = anchor0(it, cardBlocks, pageBlocks, pages);
+  const t = labelOf(r.t);
+  if (t === r.t) return r;
+  // 식 풀이가 "= …"로 시작하지 않으면 식 이름과 이어지게
+  return { ...r, t, s: /^[=→]/.test(r.s.trim()) ? r.s : "= " + r.s };
+}
+function anchor0(it: SideItem, cardBlocks: SBlock[], pageBlocks: SBlock[], pages: Pages): SideItem {
+  const base: SideItem = { t: it.t, s: it.s, ...(it.k ? { k: 1 as const } : {}), ...(it.filled ? { filled: true } : {}) };
+  for (const b of cardBlocks) {
+    const f = findIn(pages[b.p]?.words || [], b.ids, it.t);
+    if (f) return { ...base, b: b.id, w: f.w, cut: f.cut };
+  }
+  const img = cardBlocks.find((b) => b.kind === "fig") || cardBlocks.find((b) => b.kind === "eq");
+  if (img) return { ...base, b: img.id };
+  if (nz(it.t).length >= 3 && !/^[\d.,%]+$/.test(nz(it.t)))
+    for (const b of pageBlocks) {
+      if (cardBlocks.includes(b)) continue;
+      const f = findIn(pages[b.p]?.words || [], b.ids, it.t);
+      if (f) return { ...base, b: b.id, w: f.w, cut: f.cut };
+    }
+  return base;
+}
+
+/** 숫자 대조 (앱 규칙): 풀이 s의 숫자가 원문(카드 블록 글)에 없으면 표시한다. 한 자리 수는 서수·단계로 흔해 넘긴다 */
+export function numCheck(s: string, src: string): boolean {
+  const have = src.replace(/[,\s]/g, "");
+  const nums = (s.replace(/,(?=\d{3})/g, "").match(/\d+(?:\.\d+)?/g) || []).filter((x) => x.length >= 2);
+  return nums.every((x) => have.includes(x));
+}
+
+const SKIP_MAX = 40;
+/** 항목이 안 붙은 블록 (꾸밈 글로 받은 skip은 뺀다) */
+export function missingOf(blocks: SBlock[], script: SideScript): SBlock[] {
+  const got = new Set<number>();
+  for (const c of script.cards) for (const it of c.items) if (it.b != null) got.add(it.b);
+  const skip = new Set(script.skip || []);
+  return blocks.filter((b) => !got.has(b.id) && !skip.has(b.id));
+}
+/** skip으로 받는 블록: 40자 이하, 표·그림·식이 아닌 것 */
+/** skip으로 받는 블록: 40자 이하, 표·그림·식이 아니고, 쪽 위·아래 끝(머리말·꼬리말 자리)에 있거나 아주 짧은 것.
+ *  본문 한가운데의 짧은 블록("※ 시산표의 …", "않는다.")은 문장 조각일 수 있어 넘기지 않는다 */
+const skippable = (b: SBlock | undefined, pages?: Pages) => {
+  if (!b || b.kind || b.text.length > SKIP_MAX) return false;
+  const ph = pages?.[b.p]?.h;
+  if (!ph || !b.box) return b.text.length <= 12;
+  return b.box[1] < ph * 0.12 || b.box[3] > ph * 0.9 || (b.text.length <= 12 && !/[다음함됨임.]$/.test(b.text));
+};
+
+const itemsOf = (x: unknown): SideItem[] =>
+  (Array.isArray(x) ? x : [])
+    .map((o) => (o || {}) as { t?: unknown; s?: unknown; b?: unknown; k?: unknown })
+    .filter((o) => typeof o.t === "string" && o.t.trim() && typeof o.s === "string" && o.s.trim())
+    .map((o) => ({ t: String(o.t).trim().slice(0, 40), s: String(o.s).trim().slice(0, 160), ...(typeof o.b === "number" ? { b: o.b } : {}), ...(o.k === 1 || o.k === true ? { k: 1 as const } : {}) }));
+
+/** 첫 호출 출력 → 카드 (항목을 블록에 붙여서). 카드 밖 블록은 앞 카드에 넣거나 새 카드로 */
+export function parseSide(text: string, blocks: SBlock[], pages: Pages): { script: SideScript; aiItems: number } {
+  const r = (jsonOf(text) || {}) as { title?: unknown; hook?: unknown; skip?: unknown; cards?: unknown; items?: unknown; ox?: unknown };
   const byId = new Map(blocks.map((b) => [b.id, b]));
   const used = new Set<number>();
   const cards: SideCard[] = [];
-  let aiCards = 0;
+  let aiItems = 0;
   for (const c of Array.isArray(r.cards) ? r.cards : []) {
-    const o = (c || {}) as { b?: unknown; say?: unknown };
-    const ids = (Array.isArray(o.b) ? o.b : [o.b])
+    const o = (c || {}) as { b?: unknown; items?: unknown; v?: unknown };
+    const ids = (Array.isArray(o.b) ? o.b : [])
       .map((x) => (typeof x === "string" ? parseInt(x, 10) : x))
       .filter((x): x is number => typeof x === "number" && byId.has(x) && !used.has(x))
       .sort((a, b) => a - b);
+    const items = itemsOf(o.items);
+    aiItems += items.length;
     if (!ids.length) continue;
-    const say = typeof o.say === "string" ? o.say.trim().slice(0, 240) : "";
-    // 쪽마다 나눈다 (설명은 첫 쪽 조각에)
     let first = true;
     for (const p of [...new Set(ids.map((i) => byId.get(i)!.p))]) {
       const part = ids.filter((i) => byId.get(i)!.p === p);
       part.forEach((i) => used.add(i));
-      cards.push({ p, b: part, say: first ? say : "" });
+      const cb = part.map((i) => byId.get(i)!);
+      const pb = blocks.filter((b) => b.p === p);
+      const v = first ? vizOf(o.v, cb.map((b) => b.text).join(" ")) : undefined;
       first = false;
+      cards.push({ p, b: part, items: items.map((it) => anchor(it, cb, pb, pages)).filter((it) => it.b == null || byId.get(it.b)!.p === p), ...(v ? { v } : {}) });
     }
-    aiCards++;
   }
-  let filled = 0;
-  for (const b of blocks)
-    if (!used.has(b.id)) {
-      cards.push({ p: b.p, b: [b.id], say: "", filled: true });
-      filled++;
+  // 잘린 출력: 카드 없이 항목만 → 블록마다 카드
+  if (!cards.length && Array.isArray(r.items)) {
+    const items = itemsOf(r.items);
+    aiItems = items.length;
+    for (const b of blocks) {
+      used.add(b.id);
+      cards.push({ p: b.p, b: [b.id], items: [] });
     }
+    for (const it of items) {
+      const own = it.b && byId.get(it.b) ? [byId.get(it.b)!] : [];
+      const a = anchor(it, own, blocks, pages);
+      if (a.b != null) cards.find((c) => c.b.includes(a.b!))!.items.push(a);
+    }
+  }
+  // 카드에 안 든 블록: 같은 쪽 바로 앞 카드에 붙이고, 없으면 새 카드
+  for (const b of blocks) {
+    if (used.has(b.id)) continue;
+    const prev = [...cards].reverse().find((c) => c.p === b.p && c.b[c.b.length - 1] < b.id);
+    if (prev) prev.b.push(b.id);
+    else cards.push({ p: b.p, b: [b.id], items: [] });
+    used.add(b.id);
+  }
   cards.sort((a, b) => a.b[0] - b.b[0]);
+  for (const c of cards) c.b.sort((x, y) => x - y);
+  const skip: number[] = (Array.isArray(r.skip) ? r.skip : []).filter((x): x is number => typeof x === "number" && skippable(byId.get(x), pages));
   const title = typeof r.title === "string" && r.title.trim() ? r.title.trim().slice(0, 40) : "";
-  return { script: { title, cards }, filled, aiCards };
+  const hook = str(r.hook, 60);
+  const pagesIn = new Set(blocks.map((b) => b.p));
+  const ox: OX[] = (Array.isArray(r.ox) ? r.ox : [])
+    .map((x) => (x || {}) as Record<string, unknown>)
+    .map((x) => ({ p: Number(x.p), q: str(x.q, 80), a: x.a === true || x.a === "O" || x.a === "o", why: str(x.why, 80), ...(typeof x.b === "number" ? { b: x.b } : {}) }))
+    .filter((x) => pagesIn.has(x.p) && x.q && x.why);
+  // 앱 규칙: 앞 쪽과 같은 글자의 머리 블록(슬라이드마다 되풀이되는 제목)은 넘기고 그 항목도 뺀다. 식·표 번호만인 항목 ("(4-2)")도 뺀다
+  for (const b of blocks) {
+    const ph = pages[b.p]?.h || 0;
+    if (b.kind || b.text.length > 80 || !b.box || b.box[1] > ph * 0.2) continue;
+    if (blocks.some((x) => x.p < b.p && nz(x.text) === nz(b.text))) skip.push(b.id);
+  }
+  // 앱 규칙: 제목·영문 이름·곁글 이름을 되풀이만 하는 풀이 ("= 4.1절 주제", "= 영문명", "= 곁글 제목")는 짧은 블록·제목 블록에서 뺀다 (블록은 쪽에서만 짚음)
+  const empty = /^[=\s]*(\S+\s)?(장|절|부|곁글|슬라이드|표|그림|예제)?\s*(제목|주제|영문\s?명|영문\s?제목|이름|목표|소제목|부\s?제목)[\s,.)]*(임|임\.)?$|^(=\s*)?(장|절|예제)\s?[\d.-]+\s?(의)?\s?(제목|주제)?$/;
+  for (const c of cards) {
+    const keep = c.items.filter((it) => {
+      const b = it.b != null ? byId.get(it.b) : undefined;
+      return !(b && (b.head || b.text.length <= 40) && empty.test(it.s.trim()));
+    });
+    for (const it of c.items) if (!keep.includes(it) && it.b != null && !keep.some((y) => y.b === it.b)) skip.push(it.b);
+    c.items = keep;
+  }
+  const skipSet = new Set(skip);
+  for (const c of cards) c.items = c.items.filter((it) => !(it.b != null && skipSet.has(it.b)) && !/^[(（[]?\d{1,2}[-–.]\d{1,2}[)）\]]?$/.test(it.t.trim()));
+  const script: SideScript = { title, cards, skip: [...skipSet], ...(hook ? { hook } : {}), ...(ox.length ? { ox: ox.filter((x, i) => ox.slice(0, i).filter((y) => y.p === x.p).length < 2) } : {}) };
+  checkNums(script, blocks);
+  return { script, aiItems };
+}
+
+/** 카드마다 숫자 대조 */
+export function checkNums(script: SideScript, blocks: SBlock[]): number {
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  let n = 0;
+  for (const c of script.cards) {
+    const src = c.b.map((id) => byId.get(id)?.text || "").join(" ");
+    for (const it of c.items) {
+      if (it.filled) continue;
+      if (numCheck(it.s, src)) delete it.chk;
+      else (it.chk = 1), n++;
+    }
+  }
+  return n;
+}
+
+/** 검수 호출 입력: 모든 블록 원문 + 지금 붙은 풀이 */
+export function fillInput(blocks: SBlock[], script: SideScript, img?: Map<number, number>): string {
+  const by = new Map<number, SideItem[]>();
+  for (const c of script.cards) for (const it of c.items) if (it.b != null) by.set(it.b, [...(by.get(it.b) || []), it]);
+  const skip = new Set(script.skip || []);
+  let p = -1;
+  const out: string[] = [];
+  for (const b of blocks) {
+    if (b.p !== p) {
+      p = b.p;
+      out.push(`## p${p}`);
+    }
+    out.push(`${tagOf(b, img)} ${bodyOf(b)}`);
+    const its = by.get(b.id) || [];
+    out.push(skip.has(b.id) ? "→ (꾸밈 글로 넘김)" : its.length ? its.map((it) => `→ ${it.chk ? "⚠" : ""}${it.t} ${it.s}`).join("\n") : "→ (없음)");
+  }
+  return out.join("\n");
+}
+
+/** 두 번째 호출 출력을 카드에 넣는다: 더할 항목(items)은 블록이 든 카드에, 고칠 항목(fix)은 같은 블록·같은 t를 고치거나 지운다 */
+export function mergeFill(script: SideScript, text: string, blocks: SBlock[], pages: Pages): { added: number; fixed: number } {
+  const r = (jsonOf(text) || {}) as { items?: unknown; skip?: unknown; fix?: unknown };
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  const sk = (Array.isArray(r.skip) ? r.skip : []).filter((x): x is number => typeof x === "number" && skippable(byId.get(x), pages));
+  if (sk.length) script.skip = [...new Set([...(script.skip || []), ...sk])];
+  let fixed = 0;
+  for (const o of Array.isArray(r.fix) ? r.fix : []) {
+    const x = (o || {}) as { b?: unknown; t?: unknown; s?: unknown };
+    if (typeof x.t !== "string" || typeof x.s !== "string") continue;
+    const card = script.cards.find((c) => c.b.includes(Number(x.b)));
+    const at = card ? card.items.findIndex((y) => y.b === Number(x.b) && (nz(y.t) === nz(String(x.t)) || nz(y.t) === nz(labelOf(String(x.t))))) : -1;
+    if (!card || at < 0) continue;
+    if (x.s.trim()) card.items[at] = { ...card.items[at], s: x.s.trim().slice(0, 160) };
+    else card.items.splice(at, 1);
+    fixed++;
+  }
+  let added = 0;
+  for (const o of Array.isArray(r.items) ? r.items : []) {
+    const x = (o || {}) as { b?: unknown; t?: unknown; s?: unknown; k?: unknown };
+    if (typeof x.t !== "string" || !x.t.trim() || typeof x.s !== "string" || !x.s.trim()) continue;
+    const bid = typeof x.b === "number" ? x.b : parseInt(String(x.b), 10);
+    const card = script.cards.find((c) => c.b.includes(bid));
+    if (!card || !byId.has(bid)) continue;
+    const a = anchor({ t: x.t.trim().slice(0, 40), s: x.s.trim().slice(0, 160), ...(x.k === 1 ? { k: 1 as const } : {}) }, [byId.get(bid)!], blocks.filter((b) => b.p === card.p), pages);
+    if (a.b == null) a.b = bid; // 검수가 번호를 짚었으면 그 블록 풀이로 친다 (날아오지 않음)
+    if (card.items.some((y) => y.b === a.b && nz(y.t) === nz(a.t) && nz(y.s) === nz(a.s))) continue;
+    card.items.push(a);
+    added++;
+  }
+  checkNums(script, blocks);
+  sortItems(script, blocks, pages);
+  return { added, fixed };
+}
+
+/** 끝까지 빠진 블록: 블록 글을 그대로 항목으로 (낱말은 블록 첫 줄) */
+export function fillRaw(script: SideScript, blocks: SBlock[]): number {
+  const miss = missingOf(blocks, script);
+  for (const b of miss) {
+    const card = script.cards.find((c) => c.b.includes(b.id));
+    if (!card) continue;
+    card.items.push({ t: (b.text || KIND[b.kind || ""] || "").slice(0, 400), s: "", b: b.id, ...(b.lines[0] ? { w: b.lines[0] } : {}), filled: true });
+  }
+  return miss.length;
+}
+
+/** 카드 안 항목 차례 = 쪽에서 읽는 차례 (블록 번호, 같은 블록이면 단어 번호). 같은 t·같은 s는 하나만 */
+export function sortItems(script: SideScript, _blocks: SBlock[], _pages: Pages): void {
+  for (const c of script.cards) {
+    const seen = new Set<string>();
+    c.items = c.items.filter((it) => {
+      const k = nz(it.t) + "|" + nz(it.s);
+      const k2 = (it.b ?? "") + "|" + nz(it.s);
+      if (seen.has(k) || (it.s && seen.has(k2))) return false;
+      seen.add(k);
+      seen.add(k2);
+      return true;
+    });
+    c.items.sort((a, b) => (a.b ?? 1e9) - (b.b ?? 1e9) || (a.w?.[0] ?? 0) - (b.w?.[0] ?? 0));
+  }
 }
 
 // ---------- 화면 아래 칸에 나눠 담기 ----------
-/** 아래 칸 한 장: 칠할 줄(단어 번호 목록들), 원문 조각, 설명 조각 */
+/** 아래 칸 한 장. kind: items(낱말 = 쉬운 말), viz(한눈에 그림), hook(첫 장 한 줄), ox(쪽 끝 OX) */
 export interface Panel {
+  kind: "items" | "viz" | "hook" | "ox";
   p: number;
-  card: number;
-  /** 이 카드의 몇 번째 장 / 장 수 */
-  part: number;
-  parts: number;
-  hl: number[][];
-  /** 이 장까지 다 본 블록 번호 (위 쪽에 "본 자리"로 옅게 칠한다) */
+  items: SideItem[];
+  /** 지금 장이 다루는 블록 (위 쪽에 옅은 노랑) */
+  hb: number[];
+  /** 이 장까지 다 본 블록 번호 (위 쪽에 옅은 초록) */
   blocks: number[];
-  /** 요약할 게 없어 원문을 아래에 따오지 않고 위 쪽에서만 짚는 블록의 줄 (머리말·꼬리말·지은이) */
-  quiet: number[][];
-  quote: string;
-  say: string;
-  head: boolean;
-  filled: boolean;
+  viz?: Viz;
+  ox?: OX;
+  /** 원본 식 그림을 같이 보일 식 블록 (그 식의 첫 항목이 든 장에서 한 번) */
+  eq?: number[];
+  /** 크게 보일 그림·표 블록 */
+  fig?: number;
+  /** 이 쪽의 첫 장 (위 쪽을 통째로 보인다) */
+  first?: boolean;
 }
-/** 아래 칸 높이를 글자 수로 어림하는 틀: 원문 한 줄 qPer자, 설명 한 줄 sPer자, 줄 높이(px), 칸 높이(px) */
+/** 아래 칸 높이 어림 (핵심 항목 크기): 낱말 줄 높이(chip), 쉬운 말 한 줄 sPer자 · sLine px, 칸 높이 room, 항목 사이 gap.
+ *  핵심이 아닌 항목은 0.8배로 작게 */
 export interface Fit {
-  qPer: number;
+  chip: number;
   sPer: number;
-  qLine: number;
   sLine: number;
+  gap: number;
   room: number;
 }
-/** 설명 조각: 요약 줄(\n) 단위, 줄이 없으면 문장 단위 */
-const sentences = (t: string) => (t.includes("\n") ? t.split(/\n+/).map((x) => x.trim()).filter(Boolean) : t.match(/[^.!?。]+[.!?。]?["'”’)]?\s*/g)?.map((x) => x.trim()).filter(Boolean) || (t ? [t] : []));
+export const SMALL = 0.8;
+/** 원문 그대로 올린 항목 (filled) 한 줄 글자 수 비율 */
+const RAW_PER = 1.35;
+/** 항목 높이 어림: 쉬운 말은 칩 옆에 붙어 줄바꿈한다 (칩이 넓으면 칩 아래로) */
+export const itemH = (it: SideItem, fit: Fit) => {
+  const z = it.k ? 1 : SMALL;
+  const chip = fit.chip * z;
+  const sLine = fit.sLine * z;
+  const sPer = fit.sPer / z;
+  if (it.filled) return Math.ceil(it.t.length / (sPer * RAW_PER)) * sLine * 0.85 + 16 + fit.gap * z;
+  const chipW = Math.min(640, 40 + it.t.length * 38 * z);
+  const wide = chipW > 420;
+  const chipLines = wide ? Math.ceil((it.t.length * 38 * z + 40) / 1000) : 1;
+  const per = wide ? sPer : Math.max(6, Math.floor(sPer * ((1000 - chipW - 18) / 1000)));
+  const sh = it.s ? Math.max(1, Math.ceil(it.s.length / per)) * sLine : 0;
+  return (wide ? chip * chipLines + 10 + sh : Math.max(chip, sh)) + fit.gap * z;
+};
+/** 원본 식 그림 높이 (가로 980 안, 세로 150 안) */
+export const eqH = (b: SBlock) => (b.box ? Math.min(150, ((b.box[3] - b.box[1]) / Math.max(1, b.box[2] - b.box[0])) * 980) : 0);
+/** 한 장 항목 상한 (단어장처럼 길게 늘어지지 않게) */
+const PANEL_MAX = 5;
+/** 그림·표 크게 보기에 남겨 두는 높이 */
+const FIG_ROOM = 300;
 
-/** 카드 → 아래 칸 장들. 한 장에 안 들어가면 원문을 줄 경계에서, 설명을 문장 경계에서 나눠 여러 장으로 */
-export function panelsOf(blocks: SBlock[], script: SideScript, pages: Pages, fit: Fit): Panel[] {
+/** 카드 → 장들. 한 쪽 안에서는 카드를 넘어 항목을 이어 담는다 (장 수를 줄인다). 한눈에 그림은 그 카드 항목 다음 장.
+ *  맨 앞에 hook 장, 쪽마다 끝에 OX 장 */
+export function panelsOf(blocks: SBlock[], script: SideScript, fit: Fit): Panel[] {
   const byId = new Map(blocks.map((b) => [b.id, b]));
   const out: Panel[] = [];
-  const seen: number[] = [];
-  // AI가 "요약할 게 없음"(say "")으로 둔 카드는 장을 따로 만들지 않고 같은 쪽 다음 카드(없으면 앞 카드)에 조용히 붙인다:
-  // 위 쪽에서는 짚고(초록) 아래에는 따오지 않는다. AI가 아예 빠뜨린 블록(filled)은 원문을 그대로 보인다
-  const quietOf = new Map<number, number[]>();
-  const cards = script.cards.filter((c, ci) => {
-    if (c.say || c.filled) return true;
-    const same = (d: SideCard) => d.p === c.p && (d.say || d.filled);
-    let to = script.cards.findIndex((d, di) => di > ci && same(d));
-    if (to < 0) for (let di = ci - 1; di >= 0; di--) if (same(script.cards[di])) { to = di; break; }
-    if (to < 0) return true;
-    quietOf.set(to, [...(quietOf.get(to) || []), ...c.b]);
-    return false;
-  });
-  const hQ = (t: string) => (t ? Math.ceil(t.length / fit.qPer) * fit.qLine : 0);
-  const hS = (t: string) => (t ? t.split(/\n/).reduce((s, x) => s + Math.max(1, Math.ceil(x.length / fit.sPer)) * fit.sLine, 0) : 0);
-  cards.forEach((c) => {
-    const ci = script.cards.indexOf(c);
-    const ws = pages[c.p]?.words || [];
-    const quiet = (quietOf.get(ci) || []).flatMap((id) => byId.get(id)?.lines || []);
-    for (const id of quietOf.get(ci) || []) if (!seen.includes(id)) seen.push(id);
-    // 원문 줄 (블록 사이는 빈 줄 대신 줄 바꿈)
-    const lines: { ids: number[]; t: string; bid: number }[] = [];
-    for (const id of c.b) for (const l of byId.get(id)?.lines || []) lines.push({ ids: l, t: textOf(ws, l), bid: id });
-    const say = sentences(c.say);
-    // 한 장에 다 들어가나
-    const qAll = lines.map((l) => l.t).join(" ");
-    const head = c.b.every((id) => byId.get(id)?.head);
-    const groups: { lines: typeof lines; say: string[] }[] = [];
-    if (hQ(qAll) + hS(c.say) <= fit.room) groups.push({ lines, say });
-    else {
-      // 원문을 줄 단위로 채우되, 설명 몫을 남긴다: 설명 문장은 장 수에 고르게 나눈다
-      const sayH = hS(c.say);
-      const qRoom = Math.max(fit.qLine * 3, fit.room - Math.min(sayH, fit.room * 0.45));
-      let cur: typeof lines = [];
-      const flushQ = () => {
-        if (cur.length) groups.push({ lines: cur, say: [] });
-        cur = [];
-      };
-      for (const l of lines) {
-        if (cur.length && hQ([...cur, l].map((x) => x.t).join(" ")) > qRoom) flushQ();
-        cur.push(l);
+  const seen = new Set<number>(script.skip || []);
+  const pages = [...new Set(script.cards.map((c) => c.p))];
+  if (script.hook && pages.length) out.push({ kind: "hook", p: pages[0], items: [], hb: [], blocks: [...seen], first: true });
+  const eqShown = new Set<number>();
+  for (const p of pages) {
+    const cards = script.cards.filter((c) => c.p === p);
+    const firstAt = out.length;
+    let cur: SideItem[] = [];
+    let hb: number[] = [];
+    let eq: number[] = [];
+    let fig: number | undefined;
+    let h = 0;
+    const push = () => {
+      if (!cur.length) return;
+      const upto = Math.max(...cur.map((it) => it.b ?? 0));
+      for (const b of blocks) if (b.p === p && b.id <= upto) seen.add(b.id);
+      out.push({ kind: "items", p, items: cur, hb: [...new Set(hb)], blocks: [...seen], ...(eq.length ? { eq } : {}), ...(fig != null ? { fig } : {}) });
+      cur = [];
+      hb = [];
+      eq = [];
+      fig = undefined;
+      h = 0;
+    };
+    for (const c of cards) {
+      for (const it of c.items) {
+        const b = it.b != null ? byId.get(it.b) : undefined;
+        let ih = itemH(it, fit);
+        const newEq = b?.kind === "eq" && !eqShown.has(b.id);
+        if (newEq) ih += eqH(b!) + 24;
+        const newFig = (b?.kind === "fig" || b?.kind === "tab") && fig == null && !c.v;
+        if (newFig) ih += FIG_ROOM;
+        if (cur.length && (h + ih > fit.room || cur.length >= PANEL_MAX)) {
+          push();
+        }
+        cur.push(it);
+        hb.push(...c.b);
+        if (newEq) eq.push(b!.id), eqShown.add(b!.id);
+        if (newFig) fig = b!.id;
+        h += ih;
       }
-      flushQ();
-      if (!groups.length) groups.push({ lines: [], say: [] });
-      // 설명 문장 배분: 장마다 남은 자리에 앞에서부터, 넘치면 설명만 있는 장을 덧붙인다
-      let k = 0;
-      for (const g of groups) {
-        const left = fit.room - hQ(g.lines.map((x) => x.t).join(" "));
-        while (k < say.length && hS([...g.say, say[k]].join("\n")) <= left) g.say.push(say[k++]);
-      }
-      while (k < say.length) {
-        const g = { lines: [] as typeof lines, say: [] as string[] };
-        while (k < say.length && (g.say.length === 0 || hS([...g.say, say[k]].join("\n")) <= fit.room)) g.say.push(say[k++]);
-        groups.push(g);
-      }
+      // 카드가 끝나면 그 카드 블록은 다 본 것
+      if (c.v) {
+        push();
+        c.b.forEach((id) => seen.add(id));
+        out.push({ kind: "viz", p, items: [], hb: [...c.b], blocks: [...seen], viz: c.v });
+      } else c.b.forEach((id) => seen.add(id));
     }
-    groups.forEach((g, gi) => {
-      for (const l of g.lines) if (!seen.includes(l.bid)) seen.push(l.bid);
-      // 원문이 없는 설명만의 장은 그 카드 전체 자리를 칠해 둔다
-      const hl = g.lines.length ? g.lines.map((l) => l.ids) : lines.map((l) => l.ids);
-      out.push({
-        p: c.p,
-        card: ci,
-        part: gi + 1,
-        parts: groups.length,
-        hl,
-        quiet: gi === 0 ? quiet : [],
-        blocks: [...seen],
-        quote: g.lines.map((l) => l.t).join(" ").replace(/\s+/g, " ").trim(),
-        say: g.say.join("\n"),
-        head,
-        filled: !!c.filled,
-      });
+    push();
+    for (const b of blocks) if (b.p === p) seen.add(b.id);
+    if (out.length > firstAt) {
+      out[firstAt].first = true;
+      // 쪽 마지막 장은 쪽 블록 전부를 본 것으로
+      out[out.length - 1].blocks = [...seen];
+    }
+    // OX: 근거가 나온 장 바로 뒤에 (배운 다음에 묻는다). 근거 블록을 모르면 문제·해설 낱말이 가장 많이 겹치는 장 뒤, 그것도 없으면 쪽 끝
+    const oxs = (script.ox || []).filter((x) => x.p === p).slice(0, 2);
+    const toks = (t: string) => new Set((t.match(/[가-힣A-Za-z0-9]{2,}/g) || []).map((x) => x.toLowerCase()));
+    const places = oxs.map((ox) => {
+      let at = -1;
+      for (let j = firstAt; j < out.length; j++) {
+        const q = out[j];
+        if (ox.b != null && (q.items.some((it) => it.b === ox.b) || (q.viz && q.hb.includes(ox.b)))) at = j;
+      }
+      if (at < 0) {
+        const want = toks(ox.q + " " + ox.why);
+        let best = 0;
+        for (let j = firstAt; j < out.length; j++) {
+          const have = toks(out[j].items.map((it) => it.t + " " + it.s).join(" ") + (out[j].viz ? JSON.stringify(out[j].viz) : ""));
+          const n = [...want].filter((w) => have.has(w)).length;
+          if (n >= 2 && n >= best) (best = n), (at = j);
+        }
+      }
+      return { ox, at: at < 0 ? out.length - 1 : at };
     });
-  });
+    for (const { ox, at } of places.sort((a, b) => b.at - a.at)) {
+      out.splice(at + 1, 0, { kind: "ox", p, items: [], hb: [], blocks: [...out[Math.max(firstAt, at)].blocks], ox });
+    }
+  }
   return out;
 }
 
 /** 쪽 단어 번호들을 감싸는 상자들: 줄마다 하나 (쪽 좌표) */
-export function boxesOf(pd: PageData, lines: number[][]): [number, number, number, number][] {
+export function boxesOf(pd: PageData, lines: number[][]): Box[] {
   return lines
     .filter((l) => l.length)
     .map((l) => {
       const ws = l.map((i) => pd.words[i]).filter(Boolean);
-      return [Math.min(...ws.map((w) => w[0])), Math.min(...ws.map((w) => w[1])), Math.max(...ws.map((w) => w[2])), Math.max(...ws.map((w) => w[3]))] as [number, number, number, number];
+      return [Math.min(...ws.map((w) => w[0])), Math.min(...ws.map((w) => w[1])), Math.max(...ws.map((w) => w[2])), Math.max(...ws.map((w) => w[3]))] as Box;
     });
 }
+/** 블록 자리 상자들: 글 블록은 줄마다, 그림 블록은 그림 자리 하나 */
+export function blockBoxes(pd: PageData, b: SBlock): Box[] {
+  return b.kind === "fig" && b.box ? [b.box] : boxesOf(pd, b.lines);
+}
 
-/** 장 하나를 읽는 데 드는 초: 설명 1자 0.11초, 원문 1자 0.035초, 최소 3.5초 */
-export const panelSec = (pn: Panel) => Math.min(14, Math.max(3.5, 1.6 + pn.say.length * 0.11 + pn.quote.length * 0.035));
+/** 낱말이 하나씩 날아오는 간격(초)과 날아오는 시간 */
+export const FLY_GAP = 0.6;
+export const FLY_DUR = 0.55;
+const vizN = (v: Viz) => (v.k === "table" ? v.rows.length + 1 : v.k === "flow" ? v.steps.length : v.k === "vs" ? 2 + v.a.pts.length + v.b.pts.length : v.k === "bars" ? v.items.length : v.k === "formula" ? v.parts.length + 1 : 2);
+/** OX 장: 답을 안 누르면 이 초에 정답을 보인다 */
+export const OX_REVEAL = 5;
+/** 장 하나를 보는 초: 날아오기 + 쉬운 말 1자 0.085초 (+ 원본 식 1.5초), 최소 3.5초 최대 18초 */
+export const panelSec = (pn: Panel) =>
+  pn.kind === "hook"
+    ? 3.5
+    : pn.kind === "ox"
+      ? OX_REVEAL + 3.5
+      : pn.viz
+        ? Math.min(14, 3 + vizN(pn.viz) * 1.1)
+        : Math.min(18, Math.max(3.5, 1.2 + pn.items.length * FLY_GAP + pn.items.reduce((s2, it) => s2 + (it.filled ? it.t.length * 0.06 : it.s.length * 0.085), 0) + (pn.eq?.length || 0) * 1.5));
 
 /** 자료 글자 바이트 상한 (입력 비용 상한): 이보다 크면 뒤 쪽은 다음에 */
-export const SIDE_MAX_BYTES = 26_000;
+export const SIDE_MAX_BYTES = 15_000;
 /** 한 번에 넣는 쪽 상한 */
 export const SIDE_MAX_PAGES = 6;
+/** 한 편 블록 상한: 블록마다 풀이를 다 받으려면 출력이 블록 수에 비례한다 ($0.08 안 출력 ≈ 2,000토큰 ≈ 블록 45개). 넘는 뒤 쪽은 다음 편 */
+export const SIDE_MAX_BLOCKS = 45;

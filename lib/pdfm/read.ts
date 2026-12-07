@@ -1,6 +1,7 @@
 "use client";
 // 원본 PDF 모션그래픽 만들기, 기기 쪽 (1202_C app.js에서 옮김): PDF를 기기에서 열어 쪽마다 단어 위치를 읽고,
 // 공식 기호가 가장 몰린 연속 1~3쪽을 앱이 고른다 (사용자에게 쪽 범위를 묻지 않는다). AI는 단어 목록만 받는다.
+import { figBoxes } from "./side";
 import { getPdfJs, openPdf } from "@/lib/pdf";
 import { SEC, SEC_END, SEC_GOAL } from "./prompt";
 import { listed, secMap, type Concept, type ConceptKind, type PageData, type Pages, type Word } from "./types";
@@ -413,6 +414,11 @@ export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages>
       });
       const cs = conceptsOf(d, sty, ctx);
       if (cs.length) d.concepts = cs;
+      // 원문 나란히: 그림 자리 (글자 아닌 잉크가 모인 곳)
+      if (gray) {
+        const fg = figBoxes(gray, ws, v.width, v.height);
+        if (fg.length) d.figs = fg;
+      }
       for (const c of cs) {
         if (c.kind === "term") ctx.terms.add(normT(c.label));
         if (c.kind === "goal") ctx.goal += " " + textOf(ws, c.ids);

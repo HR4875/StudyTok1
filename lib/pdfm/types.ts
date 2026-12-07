@@ -11,6 +11,8 @@ export interface PageData {
   side?: number[];
   /** 개념 지도 (앱이 정해진 규칙으로 찾음, AI 아님): 학생이 놓치면 안 되는 굵은 용어·식·표·그림·예제·학습목표·제목·곁글 상자 */
   concepts?: Concept[];
+  /** 그림 자리 (쪽 좌표 [x0,y0,x1,y1]): 쪽 그림에서 글자 아닌 잉크가 모인 곳 (원문 나란히가 그림을 AI에 이미지로 보낸다) */
+  figs?: [number, number, number, number][];
 }
 /** rule = 판정 규칙 문장 ("NPV > 0이면 채택", "~할수록 ~"): read.ts가 늘 ★로 낸다 */
 export type ConceptKind = "term" | "equation" | "table" | "figure" | "example" | "goal" | "heading" | "box" | "point" | "rule";
@@ -179,7 +181,7 @@ export interface Video {
   done?: boolean;
   /** 원문 나란히 보기 (12/7): 있으면 script는 비어 있고 이것으로 재생한다 (lib/pdfm/side.ts) */
   side?: import("./side").SideData;
-  sideStats?: { usd: number; ms: number; model: string; blocks: number; filled: number; aiCards: number; pages: number[]; mock?: boolean };
+  sideStats?: { usd: number; ms: number; model: string; blocks: number; filled: number; aiCards: number; pages: number[]; mock?: boolean; miss1?: number; fillN?: number; fixN?: number; imgs?: number };
 }
 /** 토큰 어림 (보수적): 한글 음절·그 밖 비ASCII 1토큰, 단어 번호 [n] 3토큰, 나머지 ASCII 3자 1토큰, ×1.15 여유. 비용 상한 계산에만 쓴다 */
 export function estTok(s: string): number {
