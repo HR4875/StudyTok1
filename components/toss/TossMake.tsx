@@ -18,6 +18,7 @@ import RollingNumber from "./RollingNumber";
 import Toast from "./Toast";
 import PdfmWaiting from "@/components/pdfm/PdfmWaiting";
 import { makeFromPdf } from "@/lib/pdfm/make";
+import { makeSideFromPdf } from "@/lib/pdfm/sideMake";
 import { SET_PAGES, pagesLabel, setsFor, shortsFor } from "@/lib/film/sets";
 import { SetNotice } from "@/components/film/NextSet";
 import RangeSheet from "./RangeSheet";
@@ -29,8 +30,16 @@ async function keepPdf(fs: FileList | File[]) {
   const f = Array.from(fs).find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name));
   lastPdf = f ? { buf: await f.arrayBuffer(), name: f.name } : null;
 }
+/** 원문 나란히 보기 (12/7): 위 원본 쪽 고정 + 아래 요약. PDF는 이 방식이 기본 */
+let sideWant: number[] | null = null;
 function startPdfm() {
-  if (lastPdf) void makeFromPdf(lastPdf.buf.slice(0), lastPdf.name, lastPdf.fixed);
+  if (!lastPdf) return;
+  if (sideWant) void makeSideFromPdf(lastPdf.buf.slice(0), lastPdf.name, sideWant);
+  else void makeFromPdf(lastPdf.buf.slice(0), lastPdf.name, lastPdf.fixed);
+}
+function startSide(want: number[]) {
+  sideWant = want;
+  startPdfm();
 }
 /** 발표·처음 써 보는 사람용: 9강 PDF로 바로 만들기 (공식 쪽 17~19 고정) */
 async function tryExample() {
@@ -38,6 +47,7 @@ async function tryExample() {
     const r = await fetch("/pdfm/scm9.pdf");
     if (!r.ok) throw new Error(String(r.status));
     lastPdf = { buf: await r.arrayBuffer(), name: "공급사슬관리 9강.pdf", fixed: [17, 18, 19] };
+    sideWant = null;
     startPdfm();
   } catch {
     setDraft({ err: "예시 PDF를 받지 못했어요. 인터넷 연결을 확인해 주세요." });
@@ -206,6 +216,7 @@ export default function TossMake() {
   const [over, setOver] = useState(false);
   const [topicOpen, setTopicOpen] = useState(() => !!d.topic.trim() && !d.pages);
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [mode, setMode] = useState<"side" | "series">("side");
 
   const run = gen.v2;
   if (job) return <PdfmWaiting onRetry={startPdfm} />;
@@ -226,7 +237,12 @@ export default function TossMake() {
   const big = !!(d.kinds && d.doc && d.pages) && all > SET_PAGES;
   const want = pagesIn(d.range);
   const rangeText = want.size ? pagesLabel(Math.min(...want), Math.max(...want)) : "";
-  const go = () => {
+  const sideOn = isPdf && mode === "side";
+  const go = (range?: string) => {
+    if (sideOn) {
+      const w = pagesIn(range ?? d.range);
+      return startSide(w.size ? [...w].sort((a, b) => a - b) : []);
+    }
     if (!topicOpen && d.topic && d.pages) setDraft({ topic: "" });
     void submit(v2);
   };
@@ -293,7 +309,13 @@ export default function TossMake() {
             <b>
               <RollingNumber value={pages} suffix="쪽" />
             </b>
-            {isPdf && pages > SET_PAGES ? (
+            {sideOn ? (
+              <>
+                {" 자료예요 · 앞쪽부터 "}
+                <b>원문 나란히</b>
+                {"로 만들어요"}
+              </>
+            ) : isPdf && pages > SET_PAGES ? (
               <>
                 {" 자료예요 · 숏폼 6편씩 "}
                 <b>{`${setsFor(pages)}세트`}</b>
@@ -320,6 +342,18 @@ export default function TossMake() {
                 바꾸기
               </button>
             </p>
+          ) : null}
+          {isPdf ? (
+            <div className="tmode" role="radiogroup" aria-label="만들 방식">
+              <button type="button" role="radio" aria-checked={mode === "side"} className={mode === "side" ? "on" : ""} onClick={() => setMode("side")}>
+                <b>원문 나란히</b>
+                <span>위에 원본 PDF, 아래 짧은 요약</span>
+              </button>
+              <button type="button" role="radio" aria-checked={mode === "series"} className={mode === "series" ? "on" : ""} onClick={() => setMode("series")}>
+                <b>모션그래픽 시리즈</b>
+                <span>핵심을 골라 움직이는 숏폼</span>
+              </button>
+            </div>
           ) : null}
           <DebugCost text={COPY.makeCost(pages, krw)} />
         </div>
@@ -388,7 +422,7 @@ export default function TossMake() {
           onPick={(range) => {
             setRangeOpen(false);
             setDraft({ range, err: "" });
-            go();
+            go(range);
           }}
         />
       ) : null}

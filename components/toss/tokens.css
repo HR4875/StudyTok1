@@ -438,3 +438,9 @@ html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
 .toss .film .thome.fresh .thvid { max-height: calc(var(--fh, 100dvh) - 540px); }
 /* 저작권 고지: 업로드 상자 아래 회색 한 줄 */
 .toss .townuse { margin: 8px 4px 0; color: var(--g500); font-size: 12px; line-height: 1.5; }
+/* 만들 방식 고르기 (12/7): 원문 나란히 / 모션그래픽 시리즈 */
+.toss .tmode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.toss .tmode button { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--g200, #E5E8EB); background: var(--g50, #F9FAFB); color: inherit; cursor: pointer; font: inherit; }
+.toss .tmode button b { font-size: 15px; }
+.toss .tmode button span { font-size: 12px; line-height: 1.4; color: var(--g500, #8B95A1); }
+.toss .tmode button.on { border-color: var(--b500); background: var(--b50); }

@@ -241,3 +241,52 @@
 .pdfm .tcell .tv { display: block; font: 800 42px/1.38 var(--F); color: var(--ink); letter-spacing: -.02em; }
 /* 4라운드 ⑥ 가지 조각이 너무 작을 때: 가지 설명 칩 */
 .pdfm .tcard .tsay { flex: 1; min-width: 0; margin: 0 26px 0 24px; font: 700 36px/1.3 var(--F); color: var(--ink); letter-spacing: -.02em; }
+
+/* 원문 나란히 보기 (12/7, SideView): 위 원본 쪽 고정 · 아래 칸만 넘어간다 */
+.pdfm.side .pchip.sidecount { cursor: default; font-variant-numeric: tabular-nums; }
+.pdfm .sidechip { position: absolute; right: 44px; top: 24px; z-index: 6; font: 800 26px/1 var(--F); color: #fff; background: #00A661; padding: 10px 18px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.pdfm.side .tag { right: 300px; }
+.pdfm .sidewin { width: 1000px; background: #fff; }
+.pdfm .sidepg { position: absolute; animation: spg .35s ease-out both; }
+.pdfm .sidepg img { width: 100%; height: 100%; display: block; }
+.pdfm .sdone { position: absolute; background: rgba(0,166,97,.13); border-radius: 3px; mix-blend-mode: multiply; }
+.pdfm .scur { position: absolute; background: rgba(255,214,64,.55); box-shadow: 0 0 0 2px rgba(10,95,196,.55); border-radius: 3px; mix-blend-mode: multiply; transform-origin: 0 50%; animation: shl .45s cubic-bezier(.2,.8,.2,1) both; }
+.pdfm .sidebot { position: absolute; left: 40px; width: 1000px; overflow: hidden; }
+.pdfm .spanel { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; gap: 34px; }
+.pdfm .spanel.fwd { animation: sin .42s cubic-bezier(.2,.8,.2,1) both; }
+.pdfm .spanel.back { animation: sinb .42s cubic-bezier(.2,.8,.2,1) both; }
+.pdfm .squote { position: relative; font: 500 36px/1.5 var(--F); color: var(--sub); background: #F2F4F6; border-left: 8px solid #FFD43B; border-radius: 18px; padding: 22px 28px 24px; letter-spacing: -.01em; }
+.pdfm .squote.head { font-weight: 800; color: var(--ink); font-size: 38px; }
+.pdfm .squote .slbl { display: block; margin-bottom: 8px; font: 800 22px/1 var(--F); color: var(--mute); letter-spacing: .02em; }
+.pdfm .ssay { margin: 0; padding: 0 4px; list-style: none; display: flex; flex-direction: column; gap: 18px; }
+.pdfm .ssay li { font: 800 58px/1.42 var(--F); color: var(--ink); letter-spacing: -.03em; }
+.pdfm .ssay li b { color: var(--blue); }
+.pdfm .sraw { margin: 0; font: 600 30px/1 var(--F); color: var(--mute); }
+.pdfm .send { align-items: center; text-align: center; gap: 22px; padding-top: 30px; }
+.pdfm .sbig { margin: 0; font: 800 64px/1.3 var(--F); color: var(--ink); }
+.pdfm .sline { margin: 0; font: 600 38px/1.45 var(--F); color: var(--ink); } .pdfm .sline b { color: #00A661; }
+.pdfm .sline.sub { font-size: 30px; color: var(--sub); }
+.pdfm .snext { display: flex; flex-direction: column; align-items: center; gap: 18px; margin-top: 16px; }
+.pdfm .sbtn { margin-top: 10px; height: 104px; padding: 0 56px; border: 0; border-radius: 28px; background: var(--blue); color: #fff; font: 800 40px/1 var(--F); cursor: pointer; }
+.pdfm .sbtn.ghost { background: #F2F4F6; color: var(--ink); }
+.pdfm .sdots { position: absolute; left: 40px; right: 40px; top: 1840px; height: 10px; border-radius: 999px; background: #E5E8EB; overflow: hidden; }
+.pdfm .sdots i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--blue); border-radius: 999px; transition: width .3s; }
+.pdfm .shint { position: absolute; left: 0; right: 0; top: 1868px; margin: 0; text-align: center; font: 600 28px/1 var(--F); color: var(--mute); }
+.pdfm .sflash { position: absolute; left: 50%; top: 40%; width: 180px; height: 180px; margin: -90px 0 0 -90px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; font: 800 64px/1 var(--F); opacity: 0; transition: opacity .25s; pointer-events: none; }
+@keyframes sin { from { opacity: 0; transform: translateY(120px); } to { opacity: 1; transform: none; } }
+@keyframes sinb { from { opacity: 0; transform: translateY(-120px); } to { opacity: 1; transform: none; } }
+@keyframes shl { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes spg { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pdfm .spanel, .pdfm .scur, .pdfm .sidepg { animation: none; } }
+
+/* 그림·표 모션 (앱이 정함): 그림은 살짝 확대되며 천천히 훑고, 표는 위에서 아래로 줄줄이 드러난다 */
+.pdfm .sfig { position: relative; align-self: center; border-radius: 20px; overflow: hidden; background: #fff; box-shadow: 0 10px 30px rgba(0,23,51,.16); border: 1px solid #E5E8EB; }
+.pdfm .sfigin { position: absolute; inset: 0; background-repeat: no-repeat; transform-origin: 50% 50%; }
+.pdfm .sfig.fig { animation: sfpop .5s .25s cubic-bezier(.2,.8,.2,1) both; }
+.pdfm .sfig.fig .sfigin { animation: sfken 7s .5s ease-in-out both; }
+.pdfm .sfig.table .sfigin { animation: sfrow 1.6s .3s steps(8, end) both; }
+.pdfm .sfiglbl { position: absolute; left: 16px; top: 14px; font: 800 24px/1 var(--F); color: #fff; background: rgba(25,31,40,.72); padding: 8px 14px; border-radius: 999px; }
+@keyframes sfpop { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes sfken { 0% { transform: scale(1); } 100% { transform: scale(1.18) translate(-4%, -3%); } }
+@keyframes sfrow { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) { .pdfm .sfig, .pdfm .sfigin { animation: none !important; } }

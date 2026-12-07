@@ -177,6 +177,9 @@ export interface Video {
   /** 마지막으로 본 결과: 퀴즈 맞힌 수 / 낸 수 */
   quiz?: { right: number; total: number };
   done?: boolean;
+  /** 원문 나란히 보기 (12/7): 있으면 script는 비어 있고 이것으로 재생한다 (lib/pdfm/side.ts) */
+  side?: import("./side").SideData;
+  sideStats?: { usd: number; ms: number; model: string; blocks: number; filled: number; aiCards: number; pages: number[]; mock?: boolean };
 }
 /** 토큰 어림 (보수적): 한글 음절·그 밖 비ASCII 1토큰, 단어 번호 [n] 3토큰, 나머지 ASCII 3자 1토큰, ×1.15 여유. 비용 상한 계산에만 쓴다 */
 export function estTok(s: string): number {

@@ -10,6 +10,7 @@ import { getVideo, loadExamplePages, markResult, setDebug } from "@/lib/pdfm/sto
 import { covOf, doneOf, listed, type Concept, type Cov, type CovBy, type Pages, type PdfmScript } from "@/lib/pdfm/types";
 import { filteredOf, filterLine, pagesOfScene, srcLabel, type Filtered } from "@/lib/film/store";
 import { looseSid, recordLoose } from "@/lib/film/study";
+import SideView, { type SideLoaded } from "./SideView";
 import "./pdfm.css";
 
 interface Loaded {
@@ -53,6 +54,7 @@ const freshKey = (id: string) => "st.pdfm.made." + id;
 export default function PdfmView({ id }: { id: string }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [err, setErr] = useState("");
+  const [side, setSide] = useState<SideLoaded | null>(null);
   useEffect(() => {
     let live = true;
     (async () => {
@@ -66,6 +68,10 @@ export default function PdfmView({ id }: { id: string }) {
         if (!live) return;
         if (!v) {
           setErr("이 숏폼을 이 기기에서 찾지 못했어요.");
+          return;
+        }
+        if (v.side) {
+          setSide({ id, file: v.file, title: v.script.title || v.side.script.title || v.file, pages: v.pages, side: v.side });
           return;
         }
         if (v.stats) setDebug({ stats: v.stats, script: v.script, note: "" });
@@ -94,6 +100,7 @@ export default function PdfmView({ id }: { id: string }) {
     };
   }, []);
 
+  if (side) return <SideView data={side} />;
   return (
     <div className="pdfm" role="dialog" aria-modal="true" aria-label={data?.title || "숏폼"}>
       {data ? (
