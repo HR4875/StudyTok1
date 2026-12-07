@@ -2165,8 +2165,15 @@
      Price per 1M tokens: Opus 5.5 $4 in / $20 out (Sonnet 5.5 $2 / $10). o.meter {calls,input,output,images,usd} accumulates. */
   const PRICE = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] };
   const estTok = (s) => { let a = 0, b = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) { if (s.charCodeAt(i) < 128) a++; else b++; } return Math.round(a / 4 + b * 0.8); };
-  function meterAdd(m, model, prompt, out, nImg) {
+  function meterAdd(m, model, prompt, out, nImg, real) {
     if (!m) return;
+    if (real && typeof real.usd === 'number') {
+      /* Vercel 서버가 돌려준 실제 사용량 (Anthropic 청구 기준). 추정이 아니다 */
+      m.calls = (m.calls || 0) + 1; m.input = (m.input || 0) + (real.input || 0) + (real.cacheRead || 0) + (real.cacheWrite || 0); m.output = (m.output || 0) + (real.output || 0); m.images = (m.images || 0) + (nImg || 0);
+      m.usd = Math.round(((m.usd || 0) + real.usd) * 1e6) / 1e6;
+      m.model = model; m.real = (m.real || 0) + 1;
+      return;
+    }
     const pin = typeof prompt === 'string' ? prompt : arr(prompt).map((x) => (x && typeof x.content === 'string' ? x.content : '')).join('\n');
     const inp = estTok(pin) + (nImg || 0) * 1600, outp = estTok(out);
     const pr = PRICE[model] || PRICE[MODEL];
@@ -2178,15 +2185,17 @@
     o = Object.assign({ model: MODEL }, o || {});
     const meter = o.meter; delete o.meter;
     const nImg = arr(o.images).length;
+    let real = null, realModel = '';
+    o.onUsage = (u, mdl) => { real = u; realModel = mdl || ''; };
     if (typeof sample.json === 'function') {
       let v;
       try { v = await sample.json(prompt, o); }
-      catch (e) { if (e && e.code === 'invalid_json' && e.text) meterAdd(meter, o.model, prompt, e.text, nImg); throw e; }
-      meterAdd(meter, o.model, prompt, JSON.stringify(v), nImg);
+      catch (e) { if (e && (real || (e.code === 'invalid_json' && e.text))) meterAdd(meter, realModel || o.model, prompt, e.text || '', nImg, real); throw e; }
+      meterAdd(meter, realModel || o.model, prompt, JSON.stringify(v), nImg, real);
       return v;
     }
     const r = await sample(prompt, o);
-    meterAdd(meter, (r && r.modelApplied) || o.model, prompt, r && r.text, nImg);
+    meterAdd(meter, realModel || (r && r.modelApplied) || o.model, prompt, r && r.text, nImg, real || (r && r.usage));
     return parseJSONLoose(r && r.text);
   }
   function repeatedLines(pages) {
@@ -2372,7 +2381,7 @@
       if (mat.cut.length) S.notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
       if (skipped.length) S.notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
       S.planPrompt = P.plan(args);
-      const planOpts = { signal: ctl.signal, model: MODEL, modelTier: o.planTier || 'default', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+      const planOpts = { signal: ctl.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
       if (o.fresh) planOpts.cache = false;
       if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
       let raw;
@@ -2540,7 +2549,7 @@
     args.material = mat.text; args.trimmed = mat.cut.length > 0;
     if (mat.cut.length) notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
     if (skipped.length) notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-    const planOpts = { meter, signal: o.signal, model: MODEL, modelTier: o.planTier || 'default', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+    const planOpts = { meter, signal: o.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
     if (o.fresh) planOpts.cache = false;
     if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
     let raw;

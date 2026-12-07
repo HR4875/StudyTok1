@@ -11,6 +11,7 @@
   if (typeof window === "undefined" || window.claude) return;
 
   var ENDPOINT = "/api/text/sample";
+  var QS = new URLSearchParams(location.search);
   var nativeFetch = window.fetch.bind(window); // app.js가 나중에 window.fetch를 감싸므로 지금 잡아 둔다
   var MAX_COUNT = 8;
   var MAX_BYTES = 5000000; // 사진 한 장 (서버 검사와 같음)
@@ -92,6 +93,9 @@
     var onText = typeof opts.onText === "function" ? opts.onText : null;
     return packImages(opts.images).then(function (images) {
       var body = { input: input, modelTier: opts.modelTier || "default" };
+      // 시험용: 주소에 ?plan=haiku|sonnet (설계), ?make=haiku|sonnet (제작) — 서버는 Sonnet·Haiku만 받는다
+      var pick = (body.modelTier === "complex" ? QS.get("plan") : QS.get("make")) || "";
+      if (/^(haiku|sonnet)$/.test(pick)) body.model = "claude-" + pick + "-5-5";
       if (opts.effort) body.effort = opts.effort;
       if (images) body.images = images;
       return nativeFetch(ENDPOINT, {
@@ -146,7 +150,8 @@
       if (signal && signal.aborted) throw cancelled();
       if (st.error) throw err(st.error.code || "upstream_error", st.error.message || "AI 서버 오류");
       if (!st.done) throw err("network_error", "답이 끝나기 전에 연결이 끊겼어요", { text: st.text });
-      return { text: st.text, truncated: !!st.done.truncated, modelApplied: st.done.model };
+      if (st.done.usage && typeof opts.onUsage === "function") try { opts.onUsage(st.done.usage, st.done.model); } catch (e) {}
+      return { text: st.text, truncated: !!st.done.truncated, modelApplied: st.done.model, usage: st.done.usage || null };
     }
   }
 

@@ -20,10 +20,14 @@ const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 // 숏폼 엔진은 모든 단계에서 Sonnet을 쓴다 (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
 // 생각(thinking)은 모든 단계에서 끈다. 생각 토큰도 출력 요금이고 시간이 오래 걸린다
+// Vercel 환경변수로 단계별 모델을 바꿀 수 있다: TEXT_MODEL_PLAN(설계 = complex), TEXT_MODEL_MAKE(제작·옮겨 적기 = default·quick)
+// 앱 주소의 ?plan=haiku / ?make=haiku 로 한 번만 바꿔 시험할 수도 있다 (Sonnet·Haiku만 허용, Opus는 막는다)
+const CHEAP = new Set(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+const envModel = (v: string | undefined) => (v && CHEAP.has(v) ? v : "claude-sonnet-5-5");
 const TIERS = {
-  quick: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "low" as Effort },
-  default: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
-  complex: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
+  quick: { model: envModel(process.env.TEXT_MODEL_MAKE), think: false, maxTokens: 16000, effort: "low" as Effort },
+  default: { model: envModel(process.env.TEXT_MODEL_MAKE), think: false, maxTokens: 16000, effort: "medium" as Effort },
+  complex: { model: envModel(process.env.TEXT_MODEL_PLAN), think: false, maxTokens: 16000, effort: "medium" as Effort },
 };
 type Tier = keyof typeof TIERS;
 
@@ -58,6 +62,7 @@ interface Body {
   images?: unknown;
   modelTier?: unknown;
   effort?: unknown;
+  model?: unknown;
 }
 
 const isMockMode = () => process.env.TEXT_SAMPLE_MOCK === "1";
@@ -94,7 +99,7 @@ export async function POST(req: Request) {
   }
 
   const tierName: Tier = body.modelTier === "quick" || body.modelTier === "complex" ? body.modelTier : "default";
-  const tier = TIERS[tierName];
+  const tier = typeof body.model === "string" && CHEAP.has(body.model) ? { ...TIERS[tierName], model: body.model } : TIERS[tierName];
   if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
   const effort: Effort = body.effort === "low" || body.effort === "medium" || body.effort === "high" ? body.effort : tier.effort;
 
@@ -144,7 +149,8 @@ export async function POST(req: Request) {
           },
         });
         if (res.text.length > sent) write({ t: res.text.slice(sent) });
-        write({ done: true, truncated: res.truncated, model: res.model });
+        // usage: Anthropic이 돌려준 실제 토큰과 그 값으로 센 달러 (Claude Console 청구와 같은 기준)
+        write({ done: true, truncated: res.truncated, model: res.model, usage: res.usage });
       } catch (e) {
         const err = e instanceof AiError ? e : null;
         if (!err) console.error("[text/sample]", e);
