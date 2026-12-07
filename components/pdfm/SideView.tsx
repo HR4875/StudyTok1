@@ -608,9 +608,9 @@ export default function SideView({ data }: { data: SideLoaded }) {
                     {pagesList.length > 1 ? `~${pagesList[pagesList.length - 1]}` : ""}의 글·그림·표 블록 <b>{side.blocks.length}개</b>를 위 쪽에서 모두 짚었음{rest.length ? " (이번 편 범위)" : ""}
                   </p>
                   <p className="sline sub">
-                    풀이 {all.length - raw}개{raw ? ` · 풀이를 못 붙여 원문 그대로 보인 블록 ${raw}개` : ""}
-                    {skipN ? ` · 머리말·쪽 표시 ${skipN}개` : ""}
-                    {oxDone.length ? ` · OX ${oxDone.filter(Boolean).length}/${oxDone.length} 맞힘` : ""}
+                    {oxDone.length ? `OX ${oxDone.filter(Boolean).length}/${oxDone.length} 맞힘` : ""}
+                    {raw ? `${oxDone.length ? " · " : ""}풀이 없이 원문 그대로 보인 블록 ${raw}개` : ""}
+                    {skipN ? `${oxDone.length || raw ? " · " : ""}머리말·쪽 표시 ${skipN}개는 쪽에서만 짚음` : ""}
                   </p>
                   {keys.length ? (
                     <div className="skeys">

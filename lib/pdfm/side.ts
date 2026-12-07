@@ -506,7 +506,7 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 
 /** 빠짐·오류 검수 (두 번째 호출, 늘 한다): 블록 원문과 지금 붙은 풀이를 나란히 받아, 빠진 내용은 더하고 틀린 풀이는 고친다 */
 export const FILL_PROMPT = `너는 빠짐·오류 검수 담당이다. 학생은 이 풀이만 보고 시험을 본다. 원문에 있는데 풀이에 없거나, 풀이가 원문과 다르면 학생이 틀린다.
-자료: 블록마다 [번호] 원문, 그 아래 "→" 줄이 지금 붙은 풀이 ("→ t s"). "→ (없음)"이면 풀이가 하나도 없다. "⚠"는 풀이의 숫자가 원문에서 안 보인다는 표시.
+자료: 블록마다 [번호] 원문, 그 아래 "→" 줄이 지금 붙은 풀이다 ("→ t s"). "→ (없음)"이면 풀이가 하나도 없다. "→ ⚠"는 풀이의 숫자가 원문에서 안 보인다는 표시. "⚠ 풀이에 안 보임:" 줄은 앱이 찾은, 원문에 있는데 풀이에 안 나온 숫자·원어·표 칸·꼬리표다 (시험에 필요한 것은 꼭 항목으로).
 〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리다. 글자가 깨졌으면 이미지를 믿어라.
 
 할 일 1 (빠짐): 블록마다 원문(과 이미지)을 처음부터 끝까지 읽고, 풀이가 다루지 않은 내용을 모두 항목으로 더하라.
@@ -519,7 +519,7 @@ export const FILL_PROMPT = `너는 빠짐·오류 검수 담당이다. 학생은
 
 /** 출력 토큰 상한: 블록 수에 맞춘다 (블록당 항목 1~2개 ~40토큰 + 틀 + OX) */
 export const sideOutMax = (n: number) => Math.min(2800, 500 + n * 55);
-export const fillOutMax = (n: number) => Math.min(1200, 250 + n * 25);
+export const fillOutMax = (n: number) => Math.min(1500, 300 + n * 30);
 /** 편당 비용 상한 (두 호출 합, 재시도 포함) */
 export const SIDE_MAX_USD = 0.08;
 /** 이미지 토큰 어림 (가로×세로/750) */
@@ -712,6 +712,8 @@ export function missingOf(blocks: SBlock[], script: SideScript): SBlock[] {
 const skippable = (b: SBlock | undefined, pages?: Pages) => {
   if (!b || b.kind || b.text.length > SKIP_MAX) return false;
   const ph = pages?.[b.p]?.h;
+  // 장·절 제목, 표·그림 번호 줄은 넘기지 않는다
+  if (/^(chapter|part|제?\s?\d+\s?[장절부]|\d+(\.\d+)+\s|\[?(표|그림|table|figure)\s?\d)/i.test(b.text.trim())) return false;
   if (!ph || !b.box) return b.text.length <= 12;
   return b.box[1] < ph * 0.12 || b.box[3] > ph * 0.9 || (b.text.length <= 12 && !/[다음함됨임.]$/.test(b.text));
 };
@@ -819,6 +821,24 @@ export function checkNums(script: SideScript, blocks: SBlock[]): number {
   return n;
 }
 
+/** 블록 원문에서 풀이(t·s)에 안 보이는 조각: 두 자리 넘는 숫자, 괄호 속 영어 원어, 표 칸·그림 꼬리표 (최대 12개) */
+export function gapsOf(b: SBlock, its: SideItem[]): string[] {
+  const have = nz(its.map((it) => it.t + " " + it.s).join(" ")).replace(/,/g, "");
+  const out: string[] = [];
+  const add = (x: string) => {
+    const k = nz(x).replace(/,/g, "");
+    if (k.length >= 2 && !have.includes(k) && !out.includes(x)) out.push(x);
+  };
+  for (const m of b.text.matchAll(/\d[\d,]*(?:\.\d+)?/g)) if (m[0].replace(/\D/g, "").length >= 3) add(m[0]);
+  for (const m of b.text.matchAll(/\(([A-Za-z][A-Za-z .'-]{2,40})\)/g)) add(m[1].trim());
+  if (b.kind === "tab" || b.kind === "fig")
+    for (const c of b.text.split(/\s*[|/]\s*/)) {
+      const t = c.replace(/^[①-⑳\d.)\s]+/, "").trim();
+      if (t.length >= 2 && t.length <= 24 && /[가-힣A-Za-z]/.test(t)) add(t);
+    }
+  return out.slice(0, 12);
+}
+
 /** 검수 호출 입력: 모든 블록 원문 + 지금 붙은 풀이 */
 export function fillInput(blocks: SBlock[], script: SideScript, img?: Map<number, number>): string {
   const by = new Map<number, SideItem[]>();
@@ -834,6 +854,11 @@ export function fillInput(blocks: SBlock[], script: SideScript, img?: Map<number
     out.push(`${tagOf(b, img)} ${bodyOf(b)}`);
     const its = by.get(b.id) || [];
     out.push(skip.has(b.id) ? "→ (꾸밈 글로 넘김)" : its.length ? its.map((it) => `→ ${it.chk ? "⚠" : ""}${it.t} ${it.s}`).join("\n") : "→ (없음)");
+    // 앱 대조 (AI 아님): 원문의 숫자·괄호 속 원어·표 칸·그림 꼬리표 가운데 풀이 어디에도 없는 것을 검수에 짚어 준다
+    if (!skip.has(b.id) && its.length) {
+      const miss = gapsOf(b, its);
+      if (miss.length) out.push(`⚠ 풀이에 안 보임: ${miss.join(" · ")}`);
+    }
   }
   return out.join("\n");
 }
