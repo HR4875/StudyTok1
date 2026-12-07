@@ -18,17 +18,17 @@ const MAX_IMAGE_BYTES = 5_000_000;
 const MAX_BODY_BYTES = 60_000_000;
 const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-// 숏폼 엔진은 모든 단계에서 Haiku를 쓴다 (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
+// 숏폼 엔진: 설계 Sonnet, 제작 Haiku (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
 // 생각(thinking)은 모든 단계에서 끈다. 생각 토큰도 출력 요금이고 시간이 오래 걸린다
 // Vercel 환경변수로 단계별 모델을 바꿀 수 있다: TEXT_MODEL_PLAN(설계 = complex), TEXT_MODEL_MAKE(제작·옮겨 적기 = default·quick)
 // 앱 주소의 ?plan=haiku / ?make=haiku 로 한 번만 바꿔 시험할 수도 있다 (Sonnet·Haiku만 허용, Opus는 막는다)
 const CHEAP = new Set(["claude-sonnet-5-5", "claude-haiku-5-5"]);
-// 12/7: 기본은 모든 단계 Haiku (환경변수로 Sonnet으로 되돌릴 수 있다)
-const envModel = (v: string | undefined) => (v && CHEAP.has(v) ? v : "claude-haiku-5-5");
+// 12/7 결정: 설계는 Sonnet, 제작·옮겨 적기는 Haiku, 노력(effort)은 모두 medium
+const envModel = (v: string | undefined, d: string) => (v && CHEAP.has(v) ? v : d);
 const TIERS = {
-  quick: { model: envModel(process.env.TEXT_MODEL_MAKE), think: false, maxTokens: 16000, effort: "low" as Effort },
-  default: { model: envModel(process.env.TEXT_MODEL_MAKE), think: false, maxTokens: 16000, effort: "medium" as Effort },
-  complex: { model: envModel(process.env.TEXT_MODEL_PLAN), think: false, maxTokens: 16000, effort: "medium" as Effort },
+  quick: { model: envModel(process.env.TEXT_MODEL_MAKE, "claude-haiku-5-5"), think: false, maxTokens: 16000, effort: "medium" as Effort },
+  default: { model: envModel(process.env.TEXT_MODEL_MAKE, "claude-haiku-5-5"), think: false, maxTokens: 16000, effort: "medium" as Effort },
+  complex: { model: envModel(process.env.TEXT_MODEL_PLAN, "claude-sonnet-5-5"), think: false, maxTokens: 16000, effort: "medium" as Effort },
 };
 type Tier = keyof typeof TIERS;
 
@@ -111,7 +111,8 @@ export async function POST(req: Request) {
   // Haiku는 한 호출 입력이 커지면 단가가 크게 오른다: 추정 9만 토큰을 넘으면 그 호출만 Sonnet으로
   if (tier.model === "claude-haiku-5-5" && estTokens(input) + images.length * 1600 > 90_000) tier = { ...tier, model: "claude-sonnet-5-5" };
   if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
-  const effort: Effort = body.effort === "low" || body.effort === "medium" || body.effort === "high" ? body.effort : tier.effort;
+  // 12/7: 노력은 항상 medium (앱이 보낸 effort는 쓰지 않는다)
+  const effort: Effort = tier.effort;
 
   if (!mock) {
     // lib/rateLimit.ts: IP당 하루 한도 (DAILY_LIMIT, 기본 150). 생각을 켜는 complex는 2회로 센다

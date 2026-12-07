@@ -2160,6 +2160,7 @@
   }
   /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-haiku-5-5';
+  const PLAN_MODEL = 'claude-sonnet-5-5'; /* owner 12/7: 설계는 Sonnet, 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
      Price per 1M tokens: Opus 5.5 $4 in / $20 out (Sonnet 5.5 $2 / $10). o.meter {calls,input,output,images,usd} accumulates. */
@@ -2381,7 +2382,7 @@
       if (mat.cut.length) S.notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
       if (skipped.length) S.notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
       S.planPrompt = P.plan(args);
-      const planOpts = { signal: ctl.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+      const planOpts = { signal: ctl.signal, model: PLAN_MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { S.planText = text; if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
       if (o.fresh) planOpts.cache = false;
       if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
       let raw;
@@ -2549,7 +2550,7 @@
     args.material = mat.text; args.trimmed = mat.cut.length > 0;
     if (mat.cut.length) notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
     if (skipped.length) notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-    const planOpts = { meter, signal: o.signal, model: MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
+    const planOpts = { meter, signal: o.signal, model: PLAN_MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
     if (o.fresh) planOpts.cache = false;
     if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
     let raw;

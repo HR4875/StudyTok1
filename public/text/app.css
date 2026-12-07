@@ -1886,3 +1886,6 @@ html[data-theme="dark"] .toss .film .stagebox { box-shadow: 0 0 0 1px #2C3036; }
   #phone { width: 417px; height: 876px; transform: scale(var(--ps, 1)); transform-origin: center center; }
   #app[data-fixed-frame] .film .thvid { max-height: none; width: 100%; }
 }
+
+/* 12/7: 아이폰 안의 작은 디버그(stdbg)는 숨긴다. 같은 내용(리셋·사용 기록)은 바깥 디버그 창(#dbg)에 있다 */
+.stdbg { display: none !important; }
