@@ -31,6 +31,13 @@ const TIERS = {
 };
 type Tier = keyof typeof TIERS;
 
+/** 글자 수로 센 대략의 토큰 (엔진의 추정과 같은 식: ASCII/4 + 그 밖의 글자 × 0.8) */
+function estTokens(t: string): number {
+  let a = 0, b = 0;
+  for (let i = 0; i < t.length; i++) (t.charCodeAt(i) < 128 ? a++ : b++);
+  return Math.round(a / 4 + b * 0.8);
+}
+
 function fail(status: number, code: string, message: string): Response {
   return Response.json({ code, message }, { status, headers: { "cache-control": "no-store" } });
 }
@@ -99,7 +106,9 @@ export async function POST(req: Request) {
   }
 
   const tierName: Tier = body.modelTier === "quick" || body.modelTier === "complex" ? body.modelTier : "default";
-  const tier = typeof body.model === "string" && CHEAP.has(body.model) ? { ...TIERS[tierName], model: body.model } : TIERS[tierName];
+  let tier = typeof body.model === "string" && CHEAP.has(body.model) ? { ...TIERS[tierName], model: body.model } : TIERS[tierName];
+  // Haiku는 한 호출 입력이 커지면 단가가 크게 오른다: 추정 9만 토큰을 넘으면 그 호출만 Sonnet으로
+  if (tier.model === "claude-haiku-5-5" && estTokens(input) + images.length * 1600 > 90_000) tier = { ...tier, model: "claude-sonnet-5-5" };
   if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
   const effort: Effort = body.effort === "low" || body.effort === "medium" || body.effort === "high" ? body.effort : tier.effort;
 
