@@ -2158,12 +2158,12 @@
     const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) {} }
     throw { code: 'invalid_json', text: t };
   }
-  /* owner 12/7: every engine call asks for Sonnet (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
-  const MODEL = 'claude-sonnet-5-5';
+  /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
+  const MODEL = 'claude-haiku-5-5';
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
      Price per 1M tokens: Opus 5.5 $4 in / $20 out (Sonnet 5.5 $2 / $10). o.meter {calls,input,output,images,usd} accumulates. */
-  const PRICE = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] };
+  const PRICE = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] };
   const estTok = (s) => { let a = 0, b = 0; s = String(s || ''); for (let i = 0; i < s.length; i++) { if (s.charCodeAt(i) < 128) a++; else b++; } return Math.round(a / 4 + b * 0.8); };
   function meterAdd(m, model, prompt, out, nImg, real) {
     if (!m) return;

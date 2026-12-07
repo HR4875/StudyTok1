@@ -18,12 +18,13 @@ const MAX_IMAGE_BYTES = 5_000_000;
 const MAX_BODY_BYTES = 60_000_000;
 const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-// 숏폼 엔진은 모든 단계에서 Sonnet을 쓴다 (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
+// 숏폼 엔진은 모든 단계에서 Haiku를 쓴다 (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
 // 생각(thinking)은 모든 단계에서 끈다. 생각 토큰도 출력 요금이고 시간이 오래 걸린다
 // Vercel 환경변수로 단계별 모델을 바꿀 수 있다: TEXT_MODEL_PLAN(설계 = complex), TEXT_MODEL_MAKE(제작·옮겨 적기 = default·quick)
 // 앱 주소의 ?plan=haiku / ?make=haiku 로 한 번만 바꿔 시험할 수도 있다 (Sonnet·Haiku만 허용, Opus는 막는다)
 const CHEAP = new Set(["claude-sonnet-5-5", "claude-haiku-5-5"]);
-const envModel = (v: string | undefined) => (v && CHEAP.has(v) ? v : "claude-sonnet-5-5");
+// 12/7: 기본은 모든 단계 Haiku (환경변수로 Sonnet으로 되돌릴 수 있다)
+const envModel = (v: string | undefined) => (v && CHEAP.has(v) ? v : "claude-haiku-5-5");
 const TIERS = {
   quick: { model: envModel(process.env.TEXT_MODEL_MAKE), think: false, maxTokens: 16000, effort: "low" as Effort },
   default: { model: envModel(process.env.TEXT_MODEL_MAKE), think: false, maxTokens: 16000, effort: "medium" as Effort },
