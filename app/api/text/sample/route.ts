@@ -18,11 +18,12 @@ const MAX_IMAGE_BYTES = 5_000_000;
 const MAX_BODY_BYTES = 60_000_000;
 const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-// 숏폼 엔진은 모든 단계에서 Opus를 쓴다 (12/4 결정)
+// 숏폼 엔진은 모든 단계에서 Sonnet을 쓴다 (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
+// 생각(thinking)은 모든 단계에서 끈다. 생각 토큰도 출력 요금이고 시간이 오래 걸린다
 const TIERS = {
-  quick: { model: "claude-opus-5-5", think: false, maxTokens: 16000, effort: "low" as Effort },
-  default: { model: "claude-opus-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
-  complex: { model: "claude-opus-5-5", think: true, maxTokens: 32000, effort: "medium" as Effort },
+  quick: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "low" as Effort },
+  default: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
+  complex: { model: "claude-sonnet-5-5", think: false, maxTokens: 16000, effort: "medium" as Effort },
 };
 type Tier = keyof typeof TIERS;
 

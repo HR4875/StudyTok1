@@ -422,7 +422,7 @@
       delete FAILED[fk];
       say("카드 순서와 글자 크기를 맞추는 중");
       var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid });
-      deck.model = "claude-opus-5-5"; /* owner 12/4: the engine asks for Opus on every call */
+      deck.model = "claude-sonnet-5-5"; /* owner 12/7: the engine asks for Sonnet on every call */
       deck.usd = Math.round((usd0 + ((res.usage && res.usage.usd) || 0)) * 1e6) / 1e6; /* 추정 (engine meter) */
       if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
       gameWords(concepts);

@@ -818,7 +818,7 @@
     return "숏폼 " + u.shorts + "편" + (u.usd > 0 ? " · 약 " + won(u.usd) : "");
   };
   ST.usageText = function () {
-    var u = ST.usage(), out = ["StudyTok 사용 기록 (" + day(Date.now()) + " · 이 기기)", "자료 " + u.files + "개 · 숏폼 " + u.shorts + "편 · Claude 비용 " + costText(u.usd, u.missing, u.usd > 0), "비용은 추정이에요: 글자 수로 센 토큰 × Opus 5.5 요금($4/$20 per 1M), 1달러 = " + KRW.toLocaleString("ko-KR") + "원", ""];
+    var u = ST.usage(), out = ["StudyTok 사용 기록 (" + day(Date.now()) + " · 이 기기)", "자료 " + u.files + "개 · 숏폼 " + u.shorts + "편 · Claude 비용 " + costText(u.usd, u.missing, u.usd > 0), "비용은 추정이에요: 글자 수로 센 토큰 × Sonnet 5.5 요금($2/$10 per 1M), 1달러 = " + KRW.toLocaleString("ko-KR") + "원", ""];
     u.rows.forEach(function (r, i) {
       out.push((i + 1) + ". " + r.title + (r.file ? " (" + r.file + (r.range ? " " + r.range : "") + ")" : r.range ? " (" + r.range + ")" : ""));
       out.push("   " + day(r.at) + " · 숏폼 " + r.shorts + "편 · " + (r.models.join("/") || "모델 기록 없음") + " · " + costText(r.usd, r.missing, r.usd > 0));
@@ -870,7 +870,7 @@
         (u.missing ? '<p class="tgu-p">비용 기록이 없는 항목 ' + u.missing + "개는 합계에서 빠졌어요. 12/4 전에 만든 편은 비용을 남기지 않았어요.</p>" : "") +
         '<ol class="tgu-list">' + rows + "</ol>" : '<p class="tgu-p">이 기기에서 만든 시리즈가 아직 없어요. 예시는 세지 않아요.</p>') +
         '<div class="tgdbg-row"><button type="button" class="tgdbg-chip" data-g="copy">기록 복사</button>' + (note ? '<span class="tgu-note" role="status">' + esc(note) + "</span>" : "") + "</div>" +
-        '<p class="tgu-p">비용은 추정이에요. 글자 수로 센 토큰에 Opus 5.5 요금($4 / $20, 100만 토큰)을 곱했고, 1달러 = ' + KRW.toLocaleString("ko-KR") + "원으로 바꿨어요. 실제로는 보는 사람의 Claude 사용량에서 빠져요.</p>";
+        '<p class="tgu-p">비용은 추정이에요. 글자 수로 센 토큰에 Sonnet 5.5 요금($2 / $10, 100만 토큰)을 곱했고, 1달러 = ' + KRW.toLocaleString("ko-KR") + "원으로 바꿨어요. 실제로는 보는 사람의 Claude 사용량에서 빠져요.</p>";
     }
     function copy() {
       var t = ST.usageText();

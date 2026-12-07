@@ -131,7 +131,7 @@ ${TONE}
 
 ${LISTS}
 
-개념 수: 자료 분량에 맞게(대략 한 쪽에 1~3개, 최대 36개). 개념 이름 ≤16자(긴 정식 이름은 full에).
+개념 수: 자료 분량에 맞게(대략 한 쪽에 1~3개, 최대 24개). 개념 이름 ≤16자(긴 정식 이름은 full에).
 출력: JSON 하나만. 다른 말은 쓰지 않는다. 키 순서를 지킨다. qs·span·count는 해당될 때만.
 {"title":"자료 제목 ≤24자","material":{"what":"이 자료는 무엇인가 1~2문장","who":"누가 무엇을 위해 1문장","form":"자료 형태","goal":"다 보면 할 수 있게 되는 것 1문장","order":"이 순서인 이유 1문장","key":"정답·해설 있음|없음(기출일 때만)"},"hard":["≤4개"],"fun":["≤3개"],"design":{"world":"","style":"","terms":"","formulas":"","examples":"","quotes":"","dialogue":"","quizStyle":"","motion":"","tone":"이 자료에 맞는 말투 한 줄"},"concepts":[{"id":"c1","name":"","full":"","pages":[1],"weight":2,"hook":"","hookType":"착각|숫자|장면|예측|결과","answer":"","what":"","def":"","keep":"","confuse":"","trap":"","exam":"","fun":"","analogy":"","limit":"","how":"","visual":"","motion":"크게|등장만","qs":[문항번호],"span":"첫~끝","count":0}]}
 
