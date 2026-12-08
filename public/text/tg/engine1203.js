@@ -1318,6 +1318,7 @@
     if (an && typeof an === 'object' && str(an.t)) sh.an = { t: clampS(an.t, 48), limit: clampS(an.limit, 48) };
     else if (typeof an === 'string' && an.trim()) sh.an = { t: clampS(an, 48), limit: clampS(raw.limit, 48) };
     sh.extra = clampS(raw.extra, 64);
+    if (raw.calm) sh.calm = true; // tragedy case: the app adds no memes, mascot or sfx
     const s = raw.source || raw.src;
     if (s && num(s.page !== undefined ? s.page : s.p, 0) > 0) sh.src = { p: num(s.page !== undefined ? s.page : s.p, 1) | 0, q: clampS(s.quote !== undefined ? s.quote : s.q, 170) };
     // quiz
@@ -2160,7 +2161,7 @@
   }
   /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-haiku-5-5';
-  const PLAN_MODEL = 'claude-sonnet-5-5'; /* owner 12/7: 설계는 Sonnet, 제작은 Haiku */
+  const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
      Price per 1M tokens: Opus 5.5 $4 in / $20 out (Sonnet 5.5 $2 / $10). o.meter {calls,input,output,images,usd} accumulates. */

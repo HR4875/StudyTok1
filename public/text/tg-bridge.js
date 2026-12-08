@@ -554,6 +554,7 @@
     if (sh.keep) o.keep = sh.keep;
     if (sh.an) o.analogy = sh.an;
     if (sh.extra) o.extra = sh.extra;
+    if (sh.calm) o.calm = true;
     if (sh.quiz) o.quiz = sh.quiz;
     if (sh.src) o.src = sh.src;
     if (sh.v) o.v = sh.v.type === "scene" ? { type: "scene", svg: sh.v.svg, alt: sh.v.alt } : sh.v;
@@ -562,7 +563,17 @@
   /* hooks that fit any concept are not hooks (red team: '왜 중요할까요?' on every episode) */
   var GENERIC = /왜\s*(중요|알아야|배워야|필요)|알아볼까요|살펴볼까요|함께 볼까요|무엇일까요\?*$|에 대해 알아/;
   function realHook(t) { t = flat(t || ""); return t && !GENERIC.test(t) ? t : ""; }
-  var HOOK_KICK = { "착각": "흔한 착각", "숫자": "숫자 하나", "장면": "이런 장면", "예측": "먼저 찍어 보세요", "결과": "결과부터" };
+  var HOOK_KICK = { "착각": "흔한 착각", "숫자": "숫자 하나", "장면": "이런 장면", "예측": "먼저 찍어 보세요", "결과": "결과부터", "썰": "실화 썰", "POV": "POV" };
+  /* cliffhanger for the episode end page: the example's own line, else the next episode's first concept hook */
+  function nextTease(opt, plan) {
+    if (opt.next) return clip(flat(opt.next), 70);
+    try {
+      var nx = (opt.eps || [])[opt.epi + 1]; if (!nx || opt.epi < 0) return "";
+      var byId = {}; ((plan && plan.concepts) || []).forEach(function (c) { byId[c.id] = c; });
+      var c = byId[(nx.ids || [])[0]]; var hk = c ? realHook(c.hook) : "";
+      return hk ? "다음 편: " + clip(hk, 60) : c ? "다음 편: " + clip(c.name, 30) : "";
+    } catch (e) { return ""; }
+  }
   function toDeck(shorts, concepts, plan, pages, opt) {
     opt = opt || {};
     var names = concepts.map(function (c) { return c.name; });
@@ -625,6 +636,7 @@
     }
     var deck = {
       v: "tg", title: clip(names.join(" · "), 40), hook: hookQ ? clip(hookQ.replace(/\n/g, " "), 60) : "", pages: pages || [], cards: cards, quiz: quiz, ex: !!opt.ex,
+      next: nextTease(opt, plan),
       tge: { v: E.version, ids: concepts.map(function (c) { return c.id; }), cs: concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full || "", what: clip(flat(c.what || ""), 90), keep: flat(c.keep || ""), def: clip(flat(c.def || ""), 130), trap: flat(c.trap || ""), w: +c.weight || 2, pages: c.pages || [] }; }), all: plan.concepts.map(function (c) { return { id: c.id, name: c.name, pages: c.pages || [], w: +c.weight || 2 }; }), world: plan.design ? clip(plan.design.world || "", 80) : "", title: plan.title || "", order: plan.material && /자료 순서와 다르/.test(plan.material.order || "") ? clip(flat(plan.material.order), 80) : "" }
     };
     /* size guard: one episode stays under ~60 KB in localStorage */
@@ -879,7 +891,112 @@
     '<circle cx="300" cy="170" r="22" class="hl" data-step="3" data-anim="pop" data-loop="pulse"/><text x="300" y="177" class="t-label on-hl mid b" data-step="3">!</text>' +
     "</svg>";
   var LAW245 = "민법 제245조(점유로 인한 부동산소유권의 취득기간) ① 20년간 소유의 의사로 평온, 공연하게 부동산을 점유하는 자는 등기함으로써 그 소유권을 취득한다.";
+  /* ---------------- 12/9 owner: 파생증권론 예시 (교재 Ch.7 옵션시장의 기초, test/deriv.pdf 쪽 번호 그대로) ----------------
+     발표용 '도파민' 톤 예시. 숫자·인용은 교재 원문 그대로, 비유는 교재 p.3이 든 일상 사례(수강철회·할인쿠폰·취소가능 항공권)에서. */
+  var OPT_DEFS = '<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" class="s-ink" fill="none"/></marker></defs>';
+  var OPT1_SVG = '<svg viewBox="0 0 360 300">' + OPT_DEFS +
+    '<g data-step="1"><rect x="40" y="12" width="280" height="118" rx="18" class="surface"/><text x="64" y="46" class="t-body">중간고사 망함… 이 과목 어쩌지</text></g>' +
+    '<rect x="64" y="66" width="232" height="46" rx="12" class="bad" data-step="2" data-anim="pop" data-loop="pulse"/><text x="180" y="96" class="t-label on-accent mid b" data-step="2">수강철회</text>' +
+    '<line x1="180" y1="134" x2="180" y2="160" class="s-ink" marker-end="url(#ah)" data-step="3" data-anim="draw"/>' +
+    '<g data-step="3"><rect x="24" y="168" width="148" height="92" rx="16" class="accent-soft"/><text x="98" y="204" class="t-label mid">누른다</text><text x="98" y="232" class="t-cap mid">손절, 성적 지킴</text></g>' +
+    '<g data-step="4"><rect x="188" y="168" width="148" height="92" rx="16" class="surface"/><text x="262" y="204" class="t-label mid">안 누른다</text><text x="262" y="232" class="t-cap mid">끝까지 간다</text></g>' +
+    '<text x="180" y="290" class="t-label mid accent b" data-step="5">고르는 건 나 = 권리</text>' +
+    "</svg>";
+  var OPT2_SVG = '<svg viewBox="0 0 360 300">' +
+    '<g data-step="1"><rect x="104" y="10" width="120" height="40" rx="10" class="ink"/><text x="164" y="36" class="t-label on-ink mid">선도·선물</text>' +
+    '<rect x="232" y="10" width="120" height="40" rx="10" class="accent"/><text x="292" y="36" class="t-label on-accent mid">옵션</text></g>' +
+    '<g data-step="2"><text x="10" y="94" class="t-cap">만기에</text><text x="164" y="94" class="t-body mid">해야 함(의무)</text><text x="292" y="94" class="t-body mid accent b">골라서(권리)</text><line x1="8" y1="116" x2="352" y2="116" class="s-line thin"/></g>' +
+    '<g data-step="3"><text x="10" y="156" class="t-cap">처음 낼 돈</text><text x="164" y="156" class="t-body mid">없음</text><text x="292" y="156" class="t-body mid">프리미엄</text><line x1="8" y1="178" x2="352" y2="178" class="s-line thin"/></g>' +
+    '<g data-step="4"><text x="10" y="218" class="t-cap">최대 손실</text><text x="164" y="218" class="t-body mid bad b">무제한</text></g>' +
+    '<rect x="236" y="196" width="112" height="34" rx="8" class="hl" data-step="5" data-anim="sweep"/><text x="292" y="218" class="t-body mid on-hl b" data-step="5">프리미엄까지</text>' +
+    '<text x="180" y="276" class="t-cap mid" data-step="6">교재 p.4 표 그대로</text>' +
+    "</svg>";
+  var OPT3_SVG = '<svg viewBox="0 0 360 290">' + OPT_DEFS.replace('s-ink', 's-bad') +
+    '<g data-step="1"><text x="110" y="30" class="t-label mid">선물 산 사람</text><text x="250" y="30" class="t-label mid">옵션 산 사람</text>' +
+    '<line x1="30" y1="56" x2="330" y2="56" class="s-ink thin"/><text x="26" y="52" class="t-cap end">0</text></g>' +
+    '<rect x="70" y="56" width="80" height="170" class="bad-soft" data-step="2" data-anim="fade"/><line x1="110" y1="70" x2="110" y2="236" class="s-bad thick" marker-end="url(#ah)" data-step="2" data-anim="draw"/>' +
+    '<text x="110" y="270" class="t-label mid bad" data-step="2">끝이 없어요</text>' +
+    '<rect x="210" y="56" width="80" height="46" class="accent" data-step="3" data-anim="fade"/><line x1="196" y1="102" x2="304" y2="102" class="s-ink thick" data-step="3"/>' +
+    '<text x="250" y="132" class="t-label mid accent" data-step="3">프리미엄에서</text><text x="250" y="156" class="t-label mid accent" data-step="3">딱 멈춤</text>' +
+    '<circle cx="304" cy="102" r="8" class="hl" data-step="4" data-anim="pop" data-loop="pulse"/>' +
+    "</svg>";
+  var LEV_SVG = '<svg viewBox="0 0 360 300">' +
+    '<line x1="30" y1="190" x2="340" y2="190" class="s-ink thin" data-step="1"/><text x="105" y="270" class="t-label mid" data-step="1">주식</text><text x="245" y="270" class="t-label mid" data-step="1">콜옵션</text>' +
+    '<g data-step="2"><rect x="70" y="185" width="70" height="5" class="grey"/><rect x="70" y="190" width="70" height="5" class="grey"/><text x="105" y="176" class="t-label mid">+33%</text><text x="105" y="218" class="t-cap mid">−33%</text></g>' +
+    '<rect x="210" y="50" width="70" height="140" class="accent" data-step="3" data-anim="grow"/><text x="245" y="40" class="t-big mid accent b" data-step="3" data-anim="pop">+900%</text>' +
+    '<rect x="210" y="190" width="70" height="16" class="bad" data-step="4" data-anim="fade"/><text x="245" y="232" class="t-label mid bad b" data-step="4">−100%</text>' +
+    '<text x="180" y="294" class="t-cap mid" data-step="5">주가 ±33%일 때 (교재 p.10)</text>' +
+    "</svg>";
+  var SHOCK_SVG = '<svg viewBox="0 0 360 300">' + OPT_DEFS +
+    '<g data-step="1"><text x="20" y="28" class="t-cap">KOSPI200 (9.11 다음 날)</text><text x="20" y="58" class="t-label">66.55</text></g>' +
+    '<polyline points="24,72 70,76 100,70 150,150" class="s-bad thick" fill="none" data-step="2" data-anim="draw"/><text x="150" y="176" class="t-label mid bad" data-step="2">58.59</text>' +
+    '<g data-step="3"><text x="268" y="40" class="t-cap mid">풋옵션 가격</text><text x="268" y="74" class="t-body mid muted">1,000원</text></g>' +
+    '<line x1="268" y1="86" x2="268" y2="112" class="s-ink" marker-end="url(#ah)" data-step="3" data-anim="draw"/>' +
+    '<text x="268" y="150" class="t-big mid accent b" data-step="4" data-anim="pop">505,000원</text>' +
+    '<rect x="50" y="206" width="260" height="62" rx="18" class="hl" data-step="5" data-anim="pop" data-loop="pulse"/><text x="180" y="246" class="t-title mid on-hl b" data-step="5">하루 만에 504배</text>' +
+    '<text x="180" y="292" class="t-cap mid" data-step="6">교재 p.11 실제 사례</text>' +
+    "</svg>";
+  var SWORD_SVG = '<svg viewBox="0 0 360 300">' +
+    '<g data-step="1"><rect x="14" y="26" width="158" height="156" rx="18" class="accent-soft"/><text x="93" y="66" class="t-label mid">풋을 산 쪽</text></g>' +
+    '<text x="93" y="120" class="t-big mid accent b" data-step="2" data-anim="pop">+504배</text><text x="93" y="158" class="t-cap mid" data-step="2">1,000원 → 505,000원</text>' +
+    '<g data-step="3"><rect x="188" y="26" width="158" height="156" rx="18" class="bad-soft"/><text x="267" y="66" class="t-label mid">풋을 판 쪽</text></g>' +
+    '<text x="267" y="120" class="t-big mid bad b" data-step="4" data-anim="pop">−수백억</text><text x="267" y="158" class="t-cap mid" data-step="4">양매도 증권사</text>' +
+    '<text x="180" y="222" class="t-label mid" data-step="5">같은 날, 같은 옵션</text>' +
+    '<rect x="70" y="240" width="220" height="44" rx="22" class="ink" data-step="6" data-anim="pop"/><text x="180" y="268" class="t-body on-ink mid b" data-step="6">레버리지 = 양날의 검</text>' +
+    "</svg>";
+  var CALL_SVG = '<svg viewBox="0 0 360 300">' +
+    '<g data-step="1"><line x1="40" y1="240" x2="344" y2="240" class="s-ink thin"/><line x1="40" y1="240" x2="40" y2="20" class="s-ink thin"/>' +
+    '<text x="344" y="290" class="t-cap end">만기 주가 ST →</text><text x="48" y="28" class="t-label">CT</text><text x="190" y="264" class="t-cap mid">K 30,000</text></g>' +
+    '<path d="M40 240 L190 240" class="s-accent thick" data-step="2" data-anim="draw"/><text x="52" y="226" class="t-cap" data-step="2">여기선 안 사요 → 0원</text>' +
+    '<circle cx="190" cy="240" r="8" class="hl" data-step="3" data-anim="pop" data-loop="pulse"/>' +
+    '<path d="M190 240 L340 90" class="s-accent thick" data-step="4" data-anim="draw"/>' +
+    '<line x1="240" y1="240" x2="240" y2="190" class="s-grey dash thin" data-step="5"/><circle cx="240" cy="190" r="6" class="accent" data-step="5" data-anim="pop"/>' +
+    '<text x="232" y="166" class="t-cap end" data-step="5">4만 원이면 1만 원 이득</text>' +
+    '<text x="340" y="80" class="t-label end accent b" data-step="6">ST − K</text>' +
+    "</svg>";
+  var DERIV_EX = {
+    id: "tgx4", kicker: "예시 · 파생증권론", series: "파생증권론 · 옵션시장의 기초", after: "옵션 매입자의 최대 손실이 프리미엄인 이유 말하기 / 레버리지가 양날의 검인 이유 말하기 / CT = max(ST − K, 0) 계산하기",
+    eps: [{
+      title: "수강철회 = 옵션?", pages: [3, 4], next: "다음 편: 1,000원이 하루 만에 505,000원 된 날",
+      hookTitle: "POV: 중간고사 망치고\n{{수강철회}} 누른 나\n…그거 사실 옵션 구조임",
+      concepts: [
+        { id: "d1", name: "옵션(권리)", pages: [3, 4], what: "정해진 기간에 약정한 가격으로 사거나 팔 수 있는 권리예요. 의무는 없어요.", hook: "철회할까 말까, 고르는 건 나", hookType: "POV", answer: "철회할지 말지 고르는 '권리'라서 옵션 구조 (p.3)", keep: "옵션 = 사거나 팔 수 있는 권리", def: "미리 정해진 기간 동안 특정 자산을 미리 약정한 가격에 사거나 팔 수 있는 권리가 부여된 증권", weight: 3, trap: "옵션 매입자도 만기에 반드시 거래해야 한다", analogy: "수강철회 버튼: 기간 안에 누를지 말지 내 맘", limit: "옵션은 이 버튼을 프리미엄 내고 사요" },
+        { id: "d2", name: "프리미엄과 최대 손실", pages: [3, 4], what: "옵션을 살 때 내는 값이 프리미엄이고, 매입자가 잃을 수 있는 건 그 프리미엄까지예요.", hook: "선물은 끝없이 잃는데, 옵션은?", hookType: "예측", keep: "매입자 최대 손실 = 프리미엄", def: "매입자의 최대손실은 프리미엄 수준에 한정", weight: 3, trap: "옵션 매입자의 손실도 이론적으로 무제한이다", analogy: "자취방 가계약금: 계약 엎어도 잃는 건 그 돈뿐", limit: "프리미엄은 집값 일부가 아니라 권리의 가격" }
+      ],
+      shorts: [
+        { kind: "concept", c: ["d1"], hook: "철회할까 말까, 고르는 건 나", title: "옵션 = 고를 권리", lines: ["약속한 가격에 사거나 팔 수 있는 ==권리==", "불리하면 안 쓰면 끝. 의무 없음 ㅇㅈ?"], analogy: { t: "수강철회 버튼: 기간 안에 누를지 말지 내 맘", limit: "옵션은 이 버튼을 프리미엄 내고 사요" }, keep: "옵션 = 사거나 팔 수 있는 권리", visual: { svg: OPT1_SVG, alt: "수강철회 버튼 앞에서 누른다와 안 누른다 두 갈래가 나오고, 고르는 건 나라는 뜻의 권리 표시" }, source: { page: 3, quote: "수강철회 제도는 모두 옵션의 구조를 내포한 친숙한" }, think: { what: "옵션의 핵심은 '권리'예요. 학생이 실제로 써 본 수강철회로 권리를 먼저 느끼게 해요.", how: "교재 p.3이 직접 든 일상 사례라서 비유가 틀릴 위험이 없어요." } },
+        { kind: "concept", c: ["d1"], hook: "둘 다 '산 사람'인데 입장 정반대", title: "선물은 의무, 옵션은 권리", lines: ["선물 산 사람: 만기 거래가 ==의무==, 선택지 없음", "옵션 산 사람: 유리할 때만 거래, 불리하면 읽씹"], analogy: { t: "중고거래: 선물은 '확정 구매', 옵션은 예약금 건 찜", limit: "선물은 처음 내는 돈이 원칙적으로 없어요" }, keep: "선물 = 의무, 옵션 = 권리", visual: { svg: OPT2_SVG, alt: "선도·선물과 옵션을 만기에, 처음 낼 돈, 최대 손실 세 줄로 비교하는 표. 옵션의 최대 손실은 프리미엄까지에 형광펜" }, source: { page: 4, quote: "만기에 거래를 이행할 의무" }, think: { what: "선물과 옵션을 헷갈리는 게 첫 함정이라 나란히 둬요.", how: "교재 p.4 비교표를 세 줄로 줄여 그렸어요." } },
+        { kind: "concept", c: ["d2"], hook: "선물은 끝없이 잃는데, 옵션은?", title: "폭망해도 프리미엄까지", lines: ["선물 산 사람 최대 손실: 이론적으로 무제한", "옵션 산 사람: 처음 낸 ==프리미엄==이 전부"], analogy: { t: "자취방 가계약금: 계약 엎어도 잃는 건 그 돈뿐", limit: "프리미엄은 집값 일부가 아니라 권리의 가격" }, keep: "매입자 최대 손실 = 프리미엄", visual: { svg: OPT3_SVG, alt: "선물 산 사람의 손실 막대는 아래로 끝없이 내려가고, 옵션 산 사람의 손실은 프리미엄 높이에서 멈춘다" }, source: { page: 4, quote: "프리미엄 수준에 한정" }, think: { what: "손실 한정은 옵션의 존재 이유라서 그림으로 꽂히게 해요.", how: "끝없이 내려가는 막대와 멈추는 막대를 나란히 두면 바로 보여요." } },
+        { kind: "quiz", c: ["d2"], quiz: { type: "mcq", q: "옵션 산 사람, 최악의 날 최대 손실은?", opts: ["프리미엄 수준", "이론적으로 무제한", "행사가격 K만큼", "기초자산 가격 전부"], a: 0, why: "불리하면 포기하면 끝이라 잃는 건 낸 프리미엄까지(p.4 표). '무제한'은 선도·선물 매입자 쪽이에요.", hint: "옵션 산 사람은 불리하면 안 써도 돼요." } }
+      ]
+    }, {
+      title: "하루 만에 504배", pages: [10, 11], next: "다음 편: 폭락장에서도 0에서 딱 멈추는 그래프",
+      hookTitle: "2001년 9월, 하루 만에\n{{1,000원}}짜리 옵션이\n{{505,000원}}이 됐다",
+      concepts: [
+        { id: "d3", name: "레버리지", pages: [9, 10], what: "적은 돈(프리미엄)으로 주식 직접 투자와 비슷한 크기의 손익을 얻는 성질이에요.", hook: "주식 33% 떡상할 때 옵션은 몇 %?", hookType: "숫자", answer: "1,000원 콜옵션은 +900%, 대신 떨어지면 −100% (p.10)", keep: "레버리지 = 수익률도 손실률도 확대", def: "기초자산에 직접 투자하는 경우에 비해 적은 금액으로 유사한 규모의 손익 노출을 얻을 수 있는 성질", weight: 3, trap: "레버리지는 수익률만 키우고 손실률은 그대로다", analogy: "한정판 굿즈 예약금만 걸고 리셀가 차익 노리기", limit: "굿즈는 손에 남지만, 옵션은 안 오르면 0원" },
+        { id: "d4", name: "양날의 검 (풋옵션 사례)", pages: [11], what: "같은 옵션이 산 쪽엔 504배, 판 쪽(양매도 증권사)엔 수백억 원 손실이 됐어요.", hook: "근데 반대편에 선 사람은?", hookType: "결과", keep: "레버리지 = 양날의 검", weight: 2, trap: "프리미엄을 받는 양매도는 안전하다", tragic: true }
+      ],
+      shorts: [
+        { kind: "concept", c: ["d3"], hook: "주식 33% 떡상할 때 옵션은 몇 %?", title: "+900% 실화임?", lines: ["30,000원 주식 대신 ==1,000원== 콜옵션을 샀다면", "40,000원이면 +900%, 20,000원이면 −100%"], analogy: { t: "한정판 굿즈 예약금만 걸고 리셀가 차익 노리기", limit: "굿즈는 손에 남지만, 옵션은 안 오르면 0원" }, keep: "레버리지 = 수익률도 손실률도 확대", visual: { svg: LEV_SVG, alt: "주식은 +33%와 −33%로 작은 막대, 콜옵션은 +900%로 큰 파란 막대와 −100% 빨간 막대" }, source: { page: 10, quote: "옵션투자 수익률은 +900%와 −100%로 극단적인" }, think: { what: "숫자 하나의 충격으로 레버리지를 체감하게 해요.", how: "교재 p.10 수치 예제의 네 숫자만 막대로 세웠어요." } },
+        { kind: "concept", c: ["d4"], hook: "9.11 테러 다음 날, 한국 증시", title: "하루 만에 504배", lines: ["KOSPI200 66.55 → ==58.59== 급락", "1,000원 풋옵션(팔 권리), 종가 505,000원"], keep: "1일 수익률 504배 (50,400%)", calm: true, visual: { svg: SHOCK_SVG, alt: "KOSPI200이 66.55에서 58.59로 꺾여 내려가고, 풋옵션 가격이 1,000원에서 505,000원으로 뛰어 하루 만에 504배" }, source: { page: 11, quote: "종가 기준 505,000원으로 마감되었다" }, think: { what: "실제 사건은 레버리지를 잊지 못하게 만들어요. 비극이 얽힌 날이라 밈 없이 사실만 담담히 써요.", how: "지수 하락선과 가격 숫자를 나란히 두고 마지막에 504배를 보여요." } },
+        { kind: "concept", c: ["d4"], hook: "근데 반대편에 선 사람은?", title: "판 쪽은 수백억 손실", lines: ["프리미엄 받는 ==양매도==, '안전'해 보였는데", "같은 날 그 증권사들은 수백억 원대 손실"], analogy: { t: "단톡방 폰 보험 해 주다 단체로 액정 깨진 날", limit: "실제 옵션 매도자는 증거금을 미리 맡겨야 해요" }, keep: "레버리지 = 양날의 검", visual: { svg: SWORD_SVG, alt: "왼쪽 풋을 산 쪽은 +504배, 오른쪽 풋을 판 양매도 증권사는 −수백억, 아래 레버리지 = 양날의 검" }, source: { page: 11, quote: "증권사들이 수백억 원대 손실을 입은" }, think: { what: "썰의 반전: 누가 벌면 누군가는 잃어요.", how: "산 쪽과 판 쪽을 좌우로 나눠 같은 사건의 두 얼굴을 보여요." } },
+        { kind: "quiz", c: ["d4"], quiz: { type: "mcq", q: "1,000원 풋옵션이 505,000원이 됐어요. 1일 수익률은?", opts: ["504배", "505배", "50.4배", "5,040배"], a: 0, why: "(505,000 − 1,000) ÷ 1,000 = 504배(50,400%). 505배는 처음 낸 돈까지 센 함정이에요. p.11.", hint: "수익률 = 번 돈 ÷ 처음 낸 돈" } }
+      ]
+    }, {
+      title: "0에서 꺾이는 그래프", pages: [15, 16], next: "다음 편: 반대로 '팔 권리' 풋옵션은 어디서 꺾일까?",
+      hookTitle: "주가가 아무리 떡락해도\n콜옵션 만기 가치는\n{{0원}} 아래로 안 감",
+      concepts: [
+        { id: "d5", name: "콜옵션 만기 가치", pages: [15, 16], what: "만기 주가가 행사가격보다 높으면 ST − K, 아니면 0이에요.", hook: "3만 원에 사는 권리, 주가 4만 원이면?", hookType: "예측", answer: "CT = max(ST − K, 0)이라 0 아래로 안 가요 (p.15)", keep: "CT = max(ST − K, 0)", def: "CT = max[ ST − K, 0 ]", weight: 3, trap: "주가가 K보다 낮으면 콜옵션 가치가 음수가 된다", analogy: "중고거래 '3만 원에 넘길게' 약속: 시세 4만이면 1만 이득", limit: "그 약속은 공짜지만, 콜은 프리미엄 내고 사요" }
+      ],
+      shorts: [
+        { kind: "concept", c: ["d5"], hook: "3만 원에 사는 권리, 주가 4만 원이면?", title: "콜 가치 = 하키스틱", lines: ["K보다 오르면 ==ST − K==만큼 이득", "K 이하면 권리 포기가 국룰, 만기 가치 0"], analogy: { t: "중고거래 '3만 원에 넘길게' 약속: 시세 4만이면 1만 이득", limit: "그 약속은 공짜지만, 콜은 프리미엄 내고 사요" }, keep: "CT = max(ST − K, 0)", visual: { svg: CALL_SVG, alt: "가로축 만기 주가, K 30,000까지는 0에 붙은 선, K에서 꺾여 1:1로 올라가는 하키스틱 모양 그래프. 4만 원이면 1만 원" }, source: { page: 15, quote: "CT = max[ ST − K, 0 ]" }, think: { what: "max 공식은 꺾인 그래프로 보면 외울 필요가 없어요.", how: "평평한 구간과 꺾이는 점, 올라가는 구간을 차례로 그려요." } },
+        { kind: "concept", c: ["d5"], hook: "주가 20,000원이면 −10,000원일까?", title: "마이너스는 없다", lines: ["K = 30,000원 콜, 만기 주가 20,000원이면", "max(−10,000, 0) = ==0원==, 음수는 컷"], keep: "ST ≤ K → 만기 가치 0", visual: { type: "calc", rows: [{ t: "ST 60,000 − 30,000 = 30,000", n: "깊은 내가격" }, { t: "ST 40,000 − 30,000 = 10,000", n: "내가격" }, { t: "ST 30,000 → max(0, 0) = 0", n: "등가격" }, { t: "ST 20,000 → max(−10,000, 0) = 0", n: "외가격" }], ans: "CT = max(ST − K, 0)" }, source: { page: 16, quote: "ST ≤ K 구간에서는 가치가 0" }, think: { what: "교재 p.16 표의 숫자를 그대로 한 줄씩 풀어요.", how: "음수가 0으로 바뀌는 줄이 핵심이라 마지막에 둬요." } },
+        { kind: "quiz", c: ["d5"], quiz: { type: "mcq", q: "K = 30,000원인 콜옵션, 만기 주가가 20,000원이면 만기 가치는?", opts: ["0원", "−10,000원", "10,000원", "20,000원"], a: 0, why: "max(20,000 − 30,000, 0) = 0. −10,000원은 max를 빼먹은 함정! 손실은 이미 낸 프리미엄까지(p.15~16).", hint: "max 안 두 값 중 큰 쪽이에요." } }
+      ]
+    }]
+  };
   var EXS = [
+    DERIV_EX,
     {
       id: "tgx1", kicker: "예시 · 대학 전공 교재", series: "공급사슬관리 9강 · EOQ", after: "주문비와 보관비가 반대로 움직이는 이유 말하기 / EOQ 공식으로 주문량 계산하기",
       eps: [{
@@ -931,7 +1048,7 @@
       var decks = s.eps.map(function (ep) {
         var plan = ep.plan || { title: s.series, design: { world: "" }, concepts: ep.concepts };
         var shorts = E.validate(ep.shorts).deck.shorts;
-        var deck = toDeck(shorts, ep.concepts, plan, ep.pages, { ex: true, hookTitle: ep.hookTitle });
+        var deck = toDeck(shorts, ep.concepts, plan, ep.pages, { ex: true, hookTitle: ep.hookTitle, next: ep.next });
         deck.title = clip(ep.title, 40);
         if (s.id === "tgx2") deck.cards.forEach(function (c) { c.src = "민법 제245조 ①"; c.srcText = LAW245; delete c.p; });
         return ST.normalizeDeck(Object.assign(deck, { ex: true }), ep.pages);
@@ -955,6 +1072,7 @@
     return s ? s.decks[(+m[2] || 1) - 1] || s.decks[0] : null;
   };
   ST.heroSlides = [
+    { src: "tgx4", deck: "tgx4", href: "#w-tgx4-1", name: "파생증권론 · 옵션", tag: "대학 전공 교재 · 예시", head: "수강철회,\n그거 사실 옵션임", body: "1,000원이 하루 만에 505,000원이 된 실제 사례까지, 비유와 그림으로 꽂아요." },
     { src: "tgx1", deck: "tgx1", href: "#w-tgx1-1", name: "공급사슬관리 9강 EOQ", tag: "대학 전공 교재 · 예시", head: "자주 시키면 배달비가,\n왕창 사면 창고비가 늘어요", body: "딱 맞는 주문량은 몇 개일까요? 그래프 한 장으로 풀어 줘요." },
     { src: "tgx3", deck: "tgx3-2", href: "#w-tgx3-2", name: "광합성", tag: "고등 생명과학 · 예시", head: "과정은 흐름으로,\n움직이며 보여 줘요", body: "그래프, 표, 그림, 공식, 대화 중 이 자료에 맞는 것만 골라요." },
     { src: "tgx2", deck: "tgx2", href: "#w-tgx2-1", name: "민법 제245조 점유취득시효", tag: "자격증 · 민법 · 예시", head: "딱딱한 조문이\n네 칸으로 남아요", body: "지어낸 말 대신, 내 자료 원문을 짚어 설명해요." }
@@ -986,7 +1104,7 @@
       return String(t).split(/\s+/).map(function (w) { return w.replace(/[^가-힣A-Za-z0-9]/g, "").replace(/(은|는|이|가|을|를|의|에|와|과|도|로|으로|에서|이다|이며|하고|한다|해요)$/, ""); })
         .filter(function (w) { if (w.length < 2 || w.length > 7 || !/[가-힣]/.test(w) || seen[w]) return false; seen[w] = 1; return true; });
     };
-    var HT = ["착각", "숫자", "장면", "예측", "결과"];
+    var HT = ["착각", "숫자", "장면", "예측", "결과", "썰", "POV"];
     /* list-shaped page: many short "term - meaning" / "term | meaning" lines */
     var listRows = function (text) { return String(text).split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return /^[^\s].{0,24}\s(?:[-:|=]|–)\s.+/.test(l) || /\s\|\s/.test(l); }).map(function (l) { var m = l.split(/\s(?:[-:|=]|–)\s/); return { w: m[0].trim().slice(0, 18), m: m.slice(1).join(" ").trim().slice(0, 24) }; }); };
     var mockPlan = function (prompt) {

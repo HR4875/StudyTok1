@@ -430,6 +430,7 @@
       usd: d.usd || 0,
       model: d.model || "",
       ex: !!d.ex,
+      next: d.next ? String(d.next).slice(0, 80) : "",
       tge: d.tge && typeof d.tge === "object" ? d.tge : undefined
     };
   }

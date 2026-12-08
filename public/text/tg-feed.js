@@ -432,6 +432,68 @@
     (card.lines || []).join(" ").replace(/==([^=]+)==/g, function (m, a) { keys.push(a); });
     return keys.slice(0, 3);
   }
+
+  /* example decks that come from a real textbook: render that PDF's page here (pdf.js), mark the quoted line */
+  var D = document, EXPDF = { tgx4: "test/deriv.pdf" };
+  var exDocs = {}, exImgs = {};
+  function exDoc(url) {
+    if (!exDocs[url]) exDocs[url] = import(new URL("pdfjs/pdf.min.mjs", D.baseURI).href).then(function (lib) {
+      lib.GlobalWorkerOptions.workerSrc = new URL("pdfjs/pdf.worker.min.mjs", D.baseURI).href;
+      return lib.getDocument({ url: new URL(url, D.baseURI).href }).promise;
+    });
+    return exDocs[url];
+  }
+  function squash(s) { return String(s || "").replace(/[\s·.,'"“”‘’()\[\]]/g, ""); }
+  function exPage(url, p, quote) {
+    var key = url + "#" + p + "#" + quote;
+    if (!exImgs[key]) exImgs[key] = exDoc(url).then(function (pdf) { return pdf.getPage(p); }).then(function (pg) {
+      var vp0 = pg.getViewport({ scale: 1 }), scale = Math.min(2.2, 1400 / vp0.width), vp = pg.getViewport({ scale: scale });
+      var cv = D.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      return pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise.then(function () { return quote ? pg.getTextContent() : null; }).then(function (tc) {
+        var box = null;
+        if (tc && quote) {
+          var acc = "", map = [];
+          tc.items.forEach(function (it, i) { var s = squash(it.str); for (var j = 0; j < s.length; j++) map.push(i); acc += s; });
+          var qq = squash(quote).slice(0, 18), at = qq.length >= 4 ? acc.indexOf(qq) : -1;
+          if (at < 0 && qq.length > 8) { qq = qq.slice(0, 8); at = acc.indexOf(qq); }
+          if (at >= 0) {
+            var full = squash(quote), end = Math.min(map.length - 1, at + Math.max(qq.length, Math.min(full.length, 60)) - 1);
+            var ids = {}; for (var k = at; k <= end; k++) ids[map[k]] = 1;
+            var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            Object.keys(ids).forEach(function (i) {
+              var it = tc.items[i], tr = it.transform, h = Math.hypot(tr[2], tr[3]) || it.height || 10;
+              var r = vp.convertToViewportRectangle([tr[4], tr[5] - h * 0.25, tr[4] + it.width, tr[5] + h * 0.95]);
+              x0 = Math.min(x0, r[0], r[2]); x1 = Math.max(x1, r[0], r[2]); y0 = Math.min(y0, r[1], r[3]); y1 = Math.max(y1, r[1], r[3]);
+            });
+            if (x1 > x0) box = [Math.max(0, x0 / vp.width - 0.01), Math.max(0, y0 / vp.height - 0.006), Math.min(1, x1 / vp.width + 0.01), Math.min(1, y1 / vp.height + 0.006)];
+          }
+        }
+        return { url: cv.toDataURL("image/jpeg", 0.86), box: box };
+      });
+    });
+    return exImgs[key];
+  }
+  function exSrc(body, url, p, quote, tail, alive, fail) {
+    body.innerHTML = '<div class="tgm-page loading"><p class="tgm-note">원문 쪽을 불러오는 중이에요</p></div>' + tail;
+    exPage(url, p, quote).then(function (img) {
+      if (!alive()) return;
+      var slot = body.querySelector(".tgm-page"); if (!slot) return;
+      slot.classList.remove("loading");
+      slot.innerHTML = '<div class="tgm-pimg"><div class="tgz-in"><img alt="원문 ' + esc(p) + '쪽" src="' + img.url + '"></div></div>';
+      var pimg = slot.querySelector(".tgm-pimg");
+      try { zoomable(pimg); } catch (e) {}
+      if (!img.box) return;
+      var bx = img.box, mk = h("i", "tgm-marker");
+      mk.setAttribute("aria-hidden", "true");
+      mk.style.left = (bx[0] * 100).toFixed(2) + "%"; mk.style.top = (bx[1] * 100).toFixed(2) + "%";
+      mk.style.width = ((bx[2] - bx[0]) * 100).toFixed(2) + "%"; mk.style.height = ((bx[3] - bx[1]) * 100).toFixed(2) + "%";
+      (pimg.querySelector(".tgz-in") || pimg).appendChild(mk);
+      requestAnimationFrame(function () { mk.classList.add("on"); });
+      var im = pimg.querySelector("img");
+      var center = function () { var sc = body.closest(".tgm-body"); if (sc && im.clientHeight) sc.scrollTop = Math.max(0, bx[1] * im.clientHeight - sc.clientHeight / 3); };
+      if (im.complete) center(); else im.addEventListener("load", center, { once: true });
+    }).catch(function (e) { console.warn("[ex pdf]", e); if (alive()) fail(); });
+  }
   /* 원문 노트: the real PDF page with the quoted line marked, or a citation card with the page text */
   function buildSrc(body, info, alive) {
     var card = info.card || null, deck = info.deck || {}, q = info.quiz || null;
@@ -455,6 +517,8 @@
       return '<div class="tgm-cite"><p class="tgm-note">' + esc(why) + '</p><div class="tgm-pagetext">' + bodyT + "</div></div>";
     }
     var note = deck.ex ? "예시라서 원문 쪽 글만 보여 드려요." : "원문 그림이 이 기기에 없어요. 같은 PDF를 다시 올리면 볼 수 있어요.";
+    var exm = deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(deck.sid || ""));
+    if (exm && EXPDF[exm[0]] && p != null) { exSrc(body, EXPDF[exm[0]], p, quote, tail, alive, function () { body.innerHTML = fallback(note) + tail; }); return; }
     if (!doc || deck.ex || p == null || !ST.pageImage) { body.innerHTML = fallback(note) + tail; return; }
     body.innerHTML = '<div class="tgm-page loading"><p class="tgm-note">원문 쪽을 불러오는 중이에요</p></div>' + tail;
     Promise.resolve(ST.pageImage(doc, p)).then(function (img) {
@@ -481,6 +545,12 @@
       }).catch(function () {});
     }).catch(function () { if (alive()) { var slot = body.querySelector(".tgm-page"); if (slot) slot.outerHTML = fallback(note); } });
   }
+
+  /* 12/9 PC 웹: the big source pane beside the phone (tg-pc.js) draws the same 원문 view as the left note */
+  ST.renderSrc = function (body, info) {
+    var tok = {}; body.__srcTok = tok;
+    buildSrc(body, info, function () { return body.__srcTok === tok && body.isConnected; });
+  };
 
   function makeMemo(wcol, pager) {
     var bg = null, el = null, side = null, kind = null, opener = null, state = "closed", alive = 0;
@@ -770,6 +840,7 @@
       Array.prototype.forEach.call(sc.children, function (s, j) { s.classList.toggle("is-active", j === i); });
       var info = pageInfo(i);
       ST._feedCur = info ? { kind: info.kind, sid: info.sid, k: info.k } : null;
+      try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: info })); } catch (e) {}
       try { if (info && info.kind === "card" && info.deck && !info.deck.ex) ST.ccSeen(info.sid, info.deck, info.card); } catch (e) {}
       renderRail(info); renderInd(i);
       if (prev >= 0 && prev !== i) { expAdd("pages"); coachTick("page"); if (memo.isOpen()) memo.close(true); }
@@ -987,6 +1058,7 @@
     var P = api();
     P.destroy = function () {
       alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf);
+      try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: null })); } catch (e) {}
       sc.removeEventListener("scroll", onScroll); wcol.removeEventListener("pointerdown", onDown); wcol.removeEventListener("pointermove", onMove);
       wcol.removeEventListener("pointerup", onUp); wcol.removeEventListener("pointercancel", onUp); wcol.removeEventListener("click", onClickCap, true);
       wcol.removeEventListener("wheel", onWheel); document.removeEventListener("keydown", onKey, true);

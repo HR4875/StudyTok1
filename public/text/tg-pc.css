@@ -1,0 +1,50 @@
+/* StudyTok 12/9 — PC 웹 (tg-pc.js): big original PDF on the left, shorts phone on the right */
+.pcsw { display: none; }
+@media (min-width: 1100px) {
+  .pcsw { position: fixed; z-index: 10002; left: 16px; bottom: 16px; display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px #D6D3CB, 0 6px 18px rgba(0,0,0,.12); }
+  .pcsw button { height: 32px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #4E5968; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+  .pcsw button[aria-pressed="true"] { background: #0A5FC4; color: #fff; }
+  html.pcweb #hiwroot, html.pcweb #dbgroot, html.pcweb .hiw-tab { display: none !important; }
+  html.pcweb body { justify-content: center; gap: 24px; }
+  #pcpane { display: none; }
+  html.pcweb #pcpane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; max-width: 1040px; height: calc(100dvh - 32px); align-self: center;
+    border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px #D6D3CB, 0 24px 60px rgba(0,0,0,.10); overflow: hidden; color: #191F28; }
+  .pcp-h { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 16px 24px 12px; border-bottom: 1px solid #E5E8EB; font-family: "Pretendard Variable", Pretendard, sans-serif; }
+  .pcp-h b { font: 800 13px/1 "Pretendard Variable", Pretendard, sans-serif; color: #fff; background: #0A5FC4; border-radius: 6px; padding: 5px 8px; }
+  .pcp-t { flex: 1; min-width: 0; font-weight: 800; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcp-p { font-weight: 800; font-size: 15px; color: #0A5FC4; font-variant-numeric: tabular-nums; }
+  html.pcweb .pcp-b { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px 28px; background: #fff; background-image: none; }
+  html.pcweb .pcp-b .tgm-pimg { max-height: calc(100dvh - 210px); }
+  html.pcweb .pcp-b .tgm-pagetext { font-size: 17px; line-height: 1.8; }
+  html.pcweb .pcp-b .tgcc { max-width: 720px; }
+  .pcp-flash .tgm-page { animation: pcpIn .35s cubic-bezier(.2,.8,.2,1); }
+  @keyframes pcpIn { from { opacity: .35; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .pcp-empty { max-width: 560px; margin: 8vh auto 0; font-family: "Pretendard Variable", Pretendard, sans-serif; }
+  .pcp-k { margin: 0 0 8px; color: #0A5FC4; font-weight: 800; font-size: 14px; }
+  .pcp-empty h2 { margin: 0 0 24px; font: 800 34px/1.25 "Wanted Sans Variable", "Wanted Sans", Pretendard, sans-serif; letter-spacing: -0.03em; }
+  .pcp-empty ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: s; }
+  .pcp-empty li { counter-increment: s; position: relative; padding: 16px 18px 16px 58px; border-radius: 16px; background: #F5F9FF; }
+  .pcp-empty li::before { content: counter(s); position: absolute; left: 16px; top: 16px; width: 28px; height: 28px; border-radius: 50%; background: #0A5FC4; color: #fff; display: grid; place-items: center; font-weight: 800; }
+  .pcp-empty li b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .pcp-empty li span { color: #4E5968; font-size: 15px; }
+  .pcp-tip { margin-top: 20px; color: #6B7684; font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { .pcp-flash .tgm-page { animation: none; } }
+}
+@media (min-width: 1100px) and (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .pcsw { background: #202027; box-shadow: 0 0 0 1px #2C3036; }
+  html:not([data-theme="light"]) .pcsw button { color: #C9CDD2; }
+  html:not([data-theme="light"]).pcweb #pcpane { background: #17171C; color: #E4E4E5; box-shadow: 0 0 0 1px #2C3036; }
+  html:not([data-theme="light"]) .pcp-h { border-color: #2C3036; }
+  html:not([data-theme="light"]).pcweb .pcp-b { background: #17171C; }
+  html:not([data-theme="light"]) .pcp-empty li { background: #202027; }
+  html:not([data-theme="light"]) .pcp-empty li span { color: #9E9EA4; }
+}
+@media (min-width: 1100px) {
+  html[data-theme="dark"] .pcsw { background: #202027; box-shadow: 0 0 0 1px #2C3036; }
+  html[data-theme="dark"] .pcsw button { color: #C9CDD2; }
+  html[data-theme="dark"].pcweb #pcpane { background: #17171C; color: #E4E4E5; box-shadow: 0 0 0 1px #2C3036; }
+  html[data-theme="dark"] .pcp-h { border-color: #2C3036; }
+  html[data-theme="dark"].pcweb .pcp-b { background: #17171C; }
+  html[data-theme="dark"] .pcp-empty li { background: #202027; }
+  html[data-theme="dark"] .pcp-empty li span { color: #9E9EA4; }
+}

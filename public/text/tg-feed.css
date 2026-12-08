@@ -275,3 +275,13 @@ html[data-theme="dark"] .tgz-bar { background: #202027; }
 .toss .film .twait .trun:has(.tgx) { position: relative; top: auto; }
 /* #8: nothing may widen the phone page */
 html, body { overflow-x: clip; }
+
+/* 12/9 owner '도파민': the analogy is the star of a card. A yellow sticky note with a 💡, popping in. */
+.tgstage .tge .z-ana { position: relative; margin-top: 12px; padding: 12px 14px 12px 14px; border-radius: 16px; background: #FFF6D6; box-shadow: inset 0 0 0 2px #FFD43B; grid-template-columns: 1fr; row-gap: 6px; }
+.tgstage .tge .z-ana .ana-k { justify-self: start; background: #191F28; color: #FFD43B; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
+.tgstage .tge .z-ana .ana-k::before { content: "💡 "; }
+.tgstage .tge .z-ana .ana-t { font-size: calc(17px * var(--tge-scale, 1)); font-weight: 800; color: #191F28; line-height: 1.45; word-break: keep-all; }
+.tgstage .tge .z-ana .ana-lim { grid-column: 1; font-size: 12.5px; color: #6B5B1E; }
+.tgstage .tge .z-ana.on, .tgstage .tge .z-ana[data-on] { animation: tgAnaPop .5s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes tgAnaPop { 0% { transform: scale(.92) rotate(-1deg); opacity: 0; } 60% { transform: scale(1.03) rotate(.5deg); opacity: 1; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tgstage .tge .z-ana { animation: none !important; } }
