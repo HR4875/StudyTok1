@@ -1,0 +1,154 @@
+/* StudyTok TEXT 최신 — engine cards inside the app player, live design panel, finish recap.
+   Engine cards are drawn at a fixed 360 x 640 and scaled by the player's --u (same rule as the shell cards). */
+
+/* ---------- engine card inside the timed player / posters / hero ---------- */
+.tgc.tg-eng { padding: 0; background: transparent; display: block; }
+.tgc.tg-eng .tghead, .tgc.tg-eng .tgfoot { display: none; }
+.tgc.tg-eng .tgbody { position: absolute; inset: 0; padding: 0; display: block; overflow: hidden; }
+.tgew { position: absolute !important; left: 0; top: 0; width: 360px; height: 640px !important; background: transparent !important; transform-origin: 0 0; }
+.tgew.tgi, .tgew.tgi.on { opacity: 1; transform: scale(var(--u, 1)); transition: none; }
+.tgew .short { height: 100%; }
+.tgew .card { inset: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+.tgstage.ts-s .tgew { --tge-scale: .92; }
+.tgstage.ts-l .tgew { --tge-scale: 1.1; }
+/* 12/4: nothing pauses any more (no playback clock), so the old pause rule and its answer-reveal exceptions are gone */
+.tgew .tge-sheet { z-index: 30; }
+
+/* ---------- wait screen: live 생각/설계 panel ---------- */
+.tgd { margin: 4px 0 18px; display: flex; flex-direction: column; gap: 10px; }
+.tgd[hidden] { display: none; }
+.tgd-h { display: flex; align-items: center; gap: 10px; }
+.tgd-h b { font: 800 17px/1.3 "Wanted Sans Variable", "Wanted Sans", "Pretendard Variable", Pretendard, sans-serif; letter-spacing: -0.02em; color: var(--t-text, #191F28); }
+.tgd-ai { display: inline-flex; gap: 4px; width: 34px; height: 24px; align-items: center; justify-content: center; border-radius: 12px; background: var(--b50, #E8F3FF); flex: none; }
+.tgd-ai i { width: 5px; height: 5px; border-radius: 50%; background: var(--t-blue-ink, #0A5FC4); opacity: .35; }
+.tgd.on .tgd-ai i { animation: tgd-dot 1.1s ease-in-out infinite; }
+.tgd.on .tgd-ai i:nth-child(2) { animation-delay: .18s; }
+.tgd.on .tgd-ai i:nth-child(3) { animation-delay: .36s; }
+@keyframes tgd-dot { 0%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.tgd-s { margin: 0; font-size: 14px; line-height: 1.5; color: var(--t-sub, #6B7684); }
+.tgd-eps { display: flex; flex-wrap: wrap; gap: 6px; }
+.tgd-eps[hidden] { display: none; }
+.tgd-ep { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; border-radius: 12px; background: var(--t-card, #fff); color: var(--t-text, #191F28); font-size: 13px; font-weight: 700; line-height: 1.3; }
+.tgd-ep em { font-style: normal; color: var(--t-blue-ink, #0A5FC4); font-weight: 800; }
+.tgd-ep small { font-size: 12px; font-weight: 700; color: var(--t-sub, #6B7684); }
+.tgd-ep.s-run small { color: var(--t-blue-ink, #0A5FC4); }
+.tgd-ep.s-ok small { color: #12A150; }
+.tgd-ep.s-fail small { color: #E5342B; }
+.tgd-ep.s-run { box-shadow: inset 0 0 0 2px var(--t-blue-ink, #0A5FC4); }
+.tgd .tge-plan .pv-card { padding: 14px 16px; }
+@media (prefers-reduced-motion: reduce) { .tgd.on .tgd-ai i { animation: none; opacity: 1; } }
+
+/* ---------- finish screen: 한 장 정리 + 빠짐없이 봤어요 ---------- */
+.tgr { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 16px; text-align: left; }
+.tgr-card { background: var(--t-card, #fff); border-radius: 20px; padding: 16px 18px; }
+.tgr-k { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--t-sub, #6B7684); display: flex; align-items: center; gap: 8px; }
+.tgr-k em { font-style: normal; color: var(--t-blue-ink, #0A5FC4); font-weight: 800; font-size: 15px; }
+.tgr ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tgr-cheat li { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.45; color: var(--t-text, #191F28); }
+.tgr-cheat li b { font-size: 15px; font-weight: 800; color: var(--t-blue-ink, #0A5FC4); }
+.tgr-cheat li span { color: var(--t-text, #191F28); font-weight: 500; }
+.tgr-bar { height: 6px; border-radius: 3px; background: var(--t-line, #E5E8EB); overflow: hidden; margin: 0 0 10px; }
+.tgr-bar i { display: block; height: 100%; background: var(--t-blue-ink, #0A5FC4); border-radius: 3px; }
+.tgr-cover li { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; color: var(--t-text, #191F28); min-height: 28px; }
+.tgr-cover li i { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--t-blue-ink, #0A5FC4); display: grid; place-items: center; }
+.tgr-cover li.n i { background: transparent; box-shadow: inset 0 0 0 2px var(--t-line, #D1D6DB); }
+.tgr-cover li.n { color: var(--t-sub, #6B7684); }
+.tgr-cover li i svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tgr-cover li small { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--t-sub, #6B7684); }
+.tgr-note { margin: 10px 0 0; font-size: 13px; color: var(--t-sub, #6B7684); }
+.tgr .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.tfin .tgrslot { align-self: stretch; width: 100%; padding-bottom: 8px; }
+.terr .terrex { display: block; margin-top: 8px; font-weight: 700; color: var(--t-blue-ink, #0A5FC4); text-decoration: none; }
+
+/* wait screen order (design #35/#36, ops #46/#47): checklist → folded design panel → runner game.
+   The panel shows its first blocks; '설계 더 보기' opens the rest. The game card clears the tab pill (ops #29). */
+.tgd-fold { position: relative; max-height: 236px; overflow: hidden; }
+.tgd:not(.open) .tgd-fold { display: none; } /* red team B/D: the designer brief is folded until asked for */
+.tgd-fold::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(rgba(242, 244, 246, 0), var(--t-bg, #F2F4F6)); pointer-events: none; }
+.tgd.open .tgd-fold { max-height: none; }
+.tgd.open .tgd-fold::after { display: none; }
+.tgd-more { align-self: flex-start; min-height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--t-card, #fff); color: var(--t-blue-ink, #0A5FC4); font: 700 14px/40px "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgd-more[hidden] { display: none; }
+.twait .trun { margin-bottom: 8px; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .tgd-fold::after { background: linear-gradient(rgba(23, 23, 28, 0), var(--t-bg, #17171C)); } }
+html[data-theme="dark"] .tgd-fold::after { background: linear-gradient(rgba(23, 23, 28, 0), var(--t-bg, #17171C)); }
+
+/* ---------- red team: wait screen '오늘 배울 것' + 몸풀기 OX ---------- */
+.tgd-learn { list-style: none; margin: 0; padding: 4px 0; background: var(--t-card, #fff); border-radius: 18px; }
+.tgd-learn[hidden] { display: none; }
+.tgd-learn li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 16px; }
+.tgd-learn li + li { border-top: 1px solid var(--t-line, #F2F4F6); }
+.tgd-learn .n { flex: none; width: 24px; height: 24px; border-radius: 12px; background: var(--b50, #E8F3FF); color: var(--t-blue-ink, #0A5FC4); font: 800 13px/24px "Wanted Sans Variable", "Wanted Sans", Pretendard, sans-serif; text-align: center; }
+.tgd-learn .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tgd-learn b { font-size: 15px; font-weight: 800; color: var(--t-text, #191F28); line-height: 1.4; }
+.tgd-learn b i { font-style: normal; color: var(--t-blue-ink, #0A5FC4); margin-right: 4px; }
+.tgd-learn small { font-size: 13px; font-weight: 600; color: var(--t-sub, #6B7684); line-height: 1.45; }
+.tgd-learn li.more { font-size: 13px; color: var(--t-sub, #6B7684); font-weight: 700; }
+.tgd-warm { background: var(--t-card, #fff); border-radius: 18px; padding: 14px 16px; }
+.tgd-warm[hidden] { display: none; }
+.tgw-k { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--t-blue-ink, #0A5FC4); }
+.tgw-k em { font-style: normal; color: var(--t-sub, #6B7684); margin-left: 4px; }
+.tgw-q { margin: 0 0 10px; font-size: 16px; font-weight: 700; line-height: 1.5; color: var(--t-text, #191F28); }
+.tgw-b { display: flex; gap: 8px; }
+.tgw-b button { flex: 1; min-height: 48px; border: 0; border-radius: 14px; background: var(--t-bg, #F2F4F6); color: var(--t-text, #191F28); font: 800 15px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgw-b button.right { background: var(--t-blue-ink, #0A5FC4); color: #fff; }
+.tgw-b button.wrong { box-shadow: inset 0 0 0 2px #E5342B; color: #E5342B; }
+.tgw-r { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--t-sub, #6B7684); line-height: 1.45; }
+.tgw-done { margin: 0; font-size: 15px; font-weight: 700; color: var(--t-text, #191F28); }
+.tgw-done b { color: var(--t-blue-ink, #0A5FC4); font-size: 18px; margin-right: 4px; }
+
+/* ---------- red team: finish screen keep-first recap + session stats ---------- */
+.tgr-stat { display: flex; gap: 8px; padding: 14px 12px; }
+.tgr-stat p { flex: 1; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.tgr-stat b { font: 800 20px/1.2 "Wanted Sans Variable", "Wanted Sans", Pretendard, sans-serif; color: var(--t-blue-ink, #0A5FC4); }
+.tgr-stat span { font-size: 13px; font-weight: 600; color: var(--t-sub, #6B7684); line-height: 1.35; }
+.tgr-k small { font-size: 13px; font-weight: 600; color: var(--t-sub, #6B7684); margin-left: auto; }
+.tgr-cheat { gap: 12px !important; }
+.tgr-cheat li { gap: 4px !important; padding-bottom: 12px; border-bottom: 1px solid var(--t-line, #F2F4F6); }
+.tgr-cheat li:last-child { border-bottom: 0; padding-bottom: 0; }
+.tgr-top { display: flex; align-items: baseline; gap: 8px; }
+.tgr-top b i { font-style: normal; color: var(--t-text, #191F28); margin-right: 4px; font-size: 13px; }
+.tgr-top small { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--t-sub, #6B7684); }
+.tgr-cheat .tgr-keep { font-size: 17px !important; font-weight: 700 !important; line-height: 1.45; }
+.tgr-more { display: none; flex-direction: column; gap: 4px; }
+.tgr-cheat li.fz .tgr-more { display: flex; }
+.tgr-full, .tgr-def { font-size: 13px !important; font-weight: 600 !important; color: var(--t-sub, #6B7684) !important; line-height: 1.45; }
+.tgr-trap { font-size: 13px !important; font-weight: 700 !important; color: #E5342B !important; line-height: 1.45; }
+.tgr-trap b { color: #E5342B !important; font-size: 13px !important; margin-right: 6px; }
+.tgr-self { display: flex; gap: 6px; margin-top: 4px; }
+.tgr-self button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--t-bg, #F2F4F6); color: var(--t-text, #191F28); font: 700 13px/36px "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgr-cheat li.ok .tgr-self button[data-v="0"], .tgr-cheat li.fz .tgr-self button[data-v="1"] { background: var(--b50, #E8F3FF); color: var(--t-blue-ink, #0A5FC4); box-shadow: inset 0 0 0 1.5px var(--t-blue-ink, #0A5FC4); }
+/* 그림 쪽 · honest coverage lines (wait screen, series page, finish screen) */
+.tgd-cov { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-sub, #6B7684); }
+.tgcov-miss { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-sub, #6B7684); }
+.tgfin-cov { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-sub, #6B7684); }
+
+/* 12/9: 게임 아래 '만들어지는 개념' 칸 (가로로 나눈 아래 창) */
+.tgx { margin: 10px 0 0; padding: 12px 14px; border-radius: 18px; background: #FFFFFF; border: 1px solid #DCE6F2; text-align: left; }
+.tgx-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.tgx-h b { font: 800 15px/1.3 "Wanted Sans Variable", "Wanted Sans", "Pretendard Variable", sans-serif; color: #191F28; }
+.tgx-n { font: 700 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #0A5FC4; font-variant-numeric: tabular-nums; }
+.tgx-l { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; overscroll-behavior: contain; }
+.tgx-l li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 0; border-top: 1px solid #EEF2F7; animation: tgxIn .35s ease both; }
+.tgx-l li:first-child { border-top: 0; }
+.tgx-l .d { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #D5E3F5; }
+.tgx-l .s-run .d { background: #0A5FC4; animation: tgxP 1s ease-in-out infinite; }
+.tgx-l .s-ok .d { background: #0A5FC4; box-shadow: inset 0 0 0 3px #FFFFFF, 0 0 0 1.5px #0A5FC4; }
+.tgx-l .s-fail .d { background: #F04452; }
+.tgx-l .t { flex: 1; min-width: 0; font: 700 14px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgx-l .t i { font-style: normal; color: #0A5FC4; margin-right: 2px; }
+.tgx-l .t small { margin-left: 6px; font-weight: 600; font-size: 12px; color: #8B95A1; }
+.tgx-l em { flex: none; font: 700 12px/1 "Pretendard Variable", Pretendard, sans-serif; font-style: normal; color: #6B7684; }
+.tgx-l .s-ok em { color: #0A5FC4; }
+.tgx-l .s-fail em { color: #F04452; }
+[data-theme="dark"] .tgx { background: #1E2126; border-color: #2C3036; }
+[data-theme="dark"] .tgx-h b, [data-theme="dark"] .tgx-l .t { color: #F2F4F6; }
+[data-theme="dark"] .tgx-l li { border-color: #2C3036; }
+@keyframes tgxIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes tgxP { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .tgx-l li, .tgx-l .s-run .d { animation: none; } }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .tgx { background: #1E2126; border-color: #2C3036; }
+  html:not([data-theme="light"]) .tgx-h b, html:not([data-theme="light"]) .tgx-l .t { color: #F2F4F6; }
+  html:not([data-theme="light"]) .tgx-l li { border-color: #2C3036; }
+}

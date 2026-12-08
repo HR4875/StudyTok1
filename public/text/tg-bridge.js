@@ -1,0 +1,1091 @@
+/* StudyTok TEXT 최신 — bridge between the app shell (window.StudyTok, tg-shell.js) and
+ * 텍스트 그래픽 엔진1203 (window.TGE1203, engine1203.js + prompts1203.js).
+ *
+ * Load order: tg-shell.js → prompts1203.js → engine1203.js → examples1203.js → tg-bridge.js → app.js
+ *
+ * It fills the shell's engine slot (window.TG):
+ *   TG.plan(pdfPages, range, title, ctx)  pass 1: the model reads the chosen pages and designs a visual
+ *                                         language for THIS PDF (streamed into the wait screen), then the
+ *                                         concepts are grouped into ~1 minute episodes (2-3 concepts each).
+ *   TG.generateEpisode(o)                 pass 2 for one episode: the episode's concepts are drawn as SVG
+ *                                         scenes (engine batch), then turned into the app's Deck
+ *                                         (hook card, engine cards, quiz for the feed quiz page, recap card).
+ *   TG.renderCard(card, el, api)          draws an engine card on a feed card page (entrance once, then hold).
+ * and adds:
+ *   StudyTok.mountDesign(el)              live "생각/설계" panel for the wait screen
+ *   StudyTok.mountRecap(el, decks, seen)  한 장 정리 + 빠짐없이 봤어요 for the finish screen
+ *   StudyTok.exampleSeries / exampleDeck  built-in examples drawn by the engine (labelled 예시)
+ *   StudyTok.heroSlides                   home hero previews (engine cards, no video)
+ * Dev only: ?mock=1 installs a local fake `sample` that answers the engine's prompts from the page text.
+ */
+(function () {
+  "use strict";
+  var W = window, ST = W.StudyTok, E = W.TGE1203, X = W.TGE1203_EXAMPLES;
+  if (!ST || !E) { try { console.warn("[StudyTok] 엔진 파일이 없어 기본 카드로 만들어요"); } catch (e) {} return; }
+  var qs = (function () { try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(""); } })();
+  var MOCK = qs.get("mock") === "1";
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function clip(s, n) { s = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  /* model text → plain text for places that do not render markup (quiz page, titles) */
+  var SUP = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "n": "ⁿ", "-": "⁻", "+": "⁺" };
+  var SUB = { "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉", "n": "ₙ" };
+  var TEX = { times: "×", div: "÷", le: "≤", ge: "≥", ne: "≠", to: "→", alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ", pi: "π", theta: "θ", sigma: "σ", mu: "μ", lambda: "λ", cdot: "·", pm: "±", infty: "∞", approx: "≈", rightarrow: "→", leftarrow: "←", sum: "Σ" };
+  function flat(s) {
+    s = String(s == null ? "" : s);
+    s = s.replace(/\$([^$]{1,200})\$/g, function (m, x) {
+      x = x.replace(/\\ce\{([^}]*)\}/g, "$1").replace(/\\text\{([^}]*)\}/g, "$1")
+        .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)").replace(/\\sqrt\{([^}]*)\}/g, "√($1)")
+        .replace(/\^\{([^}]*)\}/g, function (m2, y) { return y.split("").map(function (c) { return SUP[c] || "^" + c; }).join(""); })
+        .replace(/\^(\w)/g, function (m2, y) { return SUP[y] || "^" + y; })
+        .replace(/_\{([^}]*)\}/g, function (m2, y) { return y.split("").map(function (c) { return SUB[c] || c; }).join(""); })
+        .replace(/_(\w)/g, function (m2, y) { return SUB[y] || y; })
+        .replace(/\\([A-Za-z]+)/g, function (m2, y) { return TEX[y] || y; })
+        .replace(/\\[ ,;!]/g, " ").replace(/[{}]/g, "");
+      return x;
+    });
+    return s.replace(/==|\*\*/g, "").replace(/\s+/g, " ").trim();
+  }
+  function hash(s) { var h = 2166136261; s = String(s); for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+  /* ======================= errors: engine {code,message} → app error (Kn) ======================= */
+  function appErr(e, Err) {
+    Err = Err || Error;
+    if (e instanceof Err) return e;
+    var code = String((e && e.code) || "ENGINE").toUpperCase();
+    if (code === "CANCELLED" || (e && e.name === "AbortError")) return new Err("취소했어요", "CANCELLED");
+    var msg = E.errText(e);
+    /* sample.d.ts: these are permanent / need the viewer → the bundle pauses its queue (NO_KEY / NO_CREDIT are in its pause set) */
+    if (/^(NOT_GRANTED|SAMPLING_DISABLED|NOT_DECLARED|CAPABILITY_DISABLED|CAPABILITY_REMOVED|UNAVAILABLE)$/.test(code)) code = "NO_KEY";
+    /* RATE_LIMITED / SESSION_EXPIRED keep their code: the bundle pauses the queue (build patch) but keeps '만들기' */
+    return new Err(msg + " (오류: " + code.slice(0, 30) + ")", code);
+  }
+  function toBlob(x) {
+    try {
+      if (!x) return null;
+      if (typeof Blob !== "undefined" && x instanceof Blob) return x;
+      if (x.blob instanceof Blob) return x.blob;
+      if (x.data && x.type) { var b = atob(x.data), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Blob([u], { type: x.type }); }
+    } catch (e) {}
+    return null;
+  }
+
+  /* ======================= live design state (wait screen panel) ======================= */
+  var LIVE = null, subs = [];
+  function liveSet(patch) { LIVE = Object.assign(LIVE || {}, patch || {}); LIVE.at = Date.now(); subs.slice().forEach(function (f) { try { f(); } catch (e) {} }); }
+  /* wait-screen runner game (owner 12/4): concept names join the running game as they stream in, without a restart */
+  function gameWords(cs) {
+    try { if (W.StudyTokGame && cs && cs.length) W.StudyTokGame.addWords(cs.map(function (c) {
+      if (!c || c.name == null) return flat(c);
+      var n = flat(c.name), sh = n.length > 12 ? flat(String(c.name).split(/[(（:·,]/)[0]) : n;
+      return { w: sh, d: clip(flat(c.keep || c.what || c.def || ""), 40) };
+    })); } catch (e) {}
+  }
+  function epState(i, st) { if (!LIVE || !LIVE.eps || !LIVE.eps[i]) return; LIVE.eps[i].st = st; liveSet({}); }
+
+  /* red team B/D: the wait screen shows what the student can use while the plan streams in: '오늘 배울 것' (names + hooks),
+     then a 3-question OX warm-up built locally from the plan (trap = a known wrong statement → X, def/what → O; no model call).
+     The designer brief (세계관 / 도식 / 퀴즈 방식) is folded behind '설계 보기'. */
+  function warmItems(cs) {
+    var out = [];
+    cs.forEach(function (c) {
+      if (c.trap && out.length < 3) out.push({ t: flat(c.trap), a: false, why: "자주 나오는 함정이에요" + (c.keep ? " · " + flat(c.keep) : ""), n: c.name });
+      else if ((c.def || c.what) && out.length < 3 && c.what) out.push({ t: flat(c.def || c.what), a: true, why: "자료에 그대로 나와요", n: c.name });
+    });
+    return out.slice(0, 3);
+  }
+  ST.mountDesign = function (el) {
+    if (!el) return function () {};
+    el.innerHTML = "";
+    var box = document.createElement("section");
+    box.className = "tgd";
+    box.setAttribute("aria-live", "polite");
+    box.innerHTML = '<div class="tgd-h"><span class="tgd-ai" aria-hidden="true"><i></i><i></i><i></i></span><b></b></div><p class="tgd-s"></p><p class="tgd-cov" role="note" hidden></p><ol class="tgd-learn" hidden></ol><div class="tgd-warm" hidden></div><div class="tgd-eps" hidden></div><div class="tgd-fold"><div class="tgd-plan"></div></div><button type="button" class="tgd-more" aria-expanded="false" hidden>AI 설계 보기</button>';
+    el.appendChild(box);
+    var more = box.querySelector(".tgd-more"), learn = box.querySelector(".tgd-learn"), warm = box.querySelector(".tgd-warm");
+    more.addEventListener("click", function () { var o = !box.classList.contains("open"); box.classList.toggle("open", o); more.setAttribute("aria-expanded", String(o)); more.textContent = o ? "설계 접기" : "AI 설계 보기"; });
+    var pv = E.planView(box.querySelector(".tgd-plan"));
+    var last = null, lastEps = "", lastLearn = "", wq = null, wi = 0, wok = 0;
+    function drawWarm() {
+      if (!wq || !wq.length) { warm.hidden = true; return; }
+      warm.hidden = false;
+      if (wi >= wq.length) { warm.innerHTML = '<p class="tgw-k">몸풀기 OX</p><p class="tgw-done"><b>' + wok + " / " + wq.length + "</b> 맞혔어요 · 숏폼에서 이어서 확인해요</p>"; return; }
+      var it = wq[wi];
+      warm.innerHTML = '<p class="tgw-k">몸풀기 OX <em>' + (wi + 1) + " / " + wq.length + '</em></p><p class="tgw-q">' + esc(it.t) + '</p><div class="tgw-b"><button type="button" data-v="1">O 맞아요</button><button type="button" data-v="0">X 틀려요</button></div><p class="tgw-r" hidden></p>';
+      warm.querySelector(".tgw-b").addEventListener("click", function (e) {
+        var b = e.target.closest("button"); if (!b || warm.classList.contains("ans")) return;
+        var ok = (b.dataset.v === "1") === it.a; if (ok) wok++;
+        warm.classList.add("ans");
+        warm.querySelectorAll(".tgw-b button").forEach(function (x) { x.disabled = true; x.classList.toggle("right", (x.dataset.v === "1") === it.a); x.classList.toggle("wrong", x === b && !ok); });
+        var r = warm.querySelector(".tgw-r"); r.hidden = false; r.textContent = (ok ? "맞아요. " : "정답은 " + (it.a ? "O" : "X") + "예요. ") + it.why;
+        setTimeout(function () { warm.classList.remove("ans"); wi++; drawWarm(); }, 1800);
+      });
+    }
+    function draw() {
+      if (!LIVE || Date.now() - LIVE.at > 6 * 3600e3) { box.hidden = true; return; }
+      box.hidden = false;
+      var done = !!LIVE.plan;
+      box.classList.toggle("on", !done || (LIVE.eps || []).some(function (x) { return x.st !== "ok" && x.st !== "fail"; }));
+      var cs = done ? LIVE.plan.concepts : (E.streamConcepts ? E.streamConcepts(LIVE.text || "") : []);
+      box.querySelector(".tgd-h b").textContent = done ? "오늘 배울 " + cs.length + "가지" : cs.length ? "AI가 자료를 읽는 중 · " + cs.length + "가지 찾았어요" : "AI가 자료를 읽는 중";
+      box.querySelector(".tgd-s").textContent = done
+        ? (LIVE.eps || []).length + "편으로 나눴어요. 한 편은 1분 안팎이에요." + (cs.some(function (c) { return (+c.weight || 0) >= 3; }) ? " ★는 자료가 강조한 곳이에요." : "")
+        : "개념과 처음 3초 질문을 먼저 보여 드려요." + (LIVE.figs && LIVE.figs.length ? " 그림 쪽 " + pList(LIVE.figs) + josa(LIVE.figs[Math.min(LIVE.figs.length, 6) - 1]) + " 사진으로 읽어요." : "");
+      /* honest coverage on the wait screen: pages no planned concept cites */
+      var cvl = box.querySelector(".tgd-cov"), pm = done ? planMiss() : null;
+      cvl.hidden = !pm; cvl.textContent = pm ? (LIVE.range.length + "쪽 중 " + (LIVE.range.length - pm.length) + "쪽을 다뤄요 · " + missNote(pm, LIVE.figsAll || [])) : "";
+      var lk = cs.map(function (c) { return c.name + "|" + (c.hook || "") + "|" + (c.weight || ""); }).join("~");
+      if (lk !== lastLearn) {
+        lastLearn = lk;
+        learn.hidden = !cs.length;
+        learn.innerHTML = cs.slice(0, 8).map(function (c, i) { var hk = realHook(c.hook); return '<li><span class="n">' + (i + 1) + '</span><span class="tx"><b>' + ((+c.weight || 0) >= 3 ? '<i aria-label="핵심">★</i>' : "") + esc(clip(c.name, 22)) + "</b>" + (hk ? "<small>" + esc(clip(hk, 40)) + "</small>" : "") + "</span></li>"; }).join("") + (cs.length > 8 ? '<li class="more">외 ' + (cs.length - 8) + "가지</li>" : "");
+      }
+      if (done && !wq) { wq = warmItems(LIVE.plan.concepts); wi = 0; wok = 0; drawWarm(); }
+      var src = LIVE.plan || LIVE.text || "";
+      if (src !== last) { last = src; try { pv.update(src); } catch (e) {} }
+      more.hidden = !src;
+      var eps = LIVE.eps || [];
+      var key = eps.map(function (x) { return x.st; }).join(",");
+      if (key !== lastEps) {
+        lastEps = key;
+        var wrap = box.querySelector(".tgd-eps");
+        wrap.hidden = !eps.length;
+        wrap.innerHTML = eps.map(function (x, i) {
+          var lab = x.st === "ok" ? "완성" : x.st === "run" ? "그리는 중" : x.st === "fail" ? "다시 필요" : "대기";
+          return '<span class="tgd-ep s-' + esc(x.st || "wait") + '"><em>' + (i + 1) + '편</em>' + esc(clip(x.title, 18)) + '<small>' + lab + "</small></span>";
+        }).join("");
+      }
+    }
+    function planMiss() {
+      if (!LIVE || !LIVE.plan || !LIVE.range || !LIVE.range.length) return null;
+      var got = {}; LIVE.plan.concepts.forEach(function (c) { (c.pages || []).forEach(function (p) { got[p] = 1; }); });
+      var m = LIVE.range.filter(function (p) { return !got[p] && (LIVE.blank || []).indexOf(p) < 0; });
+      return m.length ? m : null;
+    }
+    subs.push(draw);
+    draw();
+    return function () { subs = subs.filter(function (f) { return f !== draw; }); try { pv.destroy(); } catch (e) {} el.innerHTML = ""; };
+  };
+
+  /* 12/9 (운영): 대기 화면 게임 바로 아래, 가로로 나눈 칸에 '만들어지는 개념'을 실시간으로 보여 줘요.
+     계획 전에는 읽으면서 찾은 개념 이름, 계획 뒤에는 개념마다 몇 편에 들어가는지와 그 편의 상태(대기 · 그리는 중 · 완성). */
+  ST.mountStrip = function (el) {
+    if (!el) return function () {};
+    var box = document.createElement("section");
+    box.className = "tgx"; box.setAttribute("aria-live", "polite");
+    box.innerHTML = '<div class="tgx-h"><b>만들어지는 개념</b><span class="tgx-n"></span></div><ol class="tgx-l"></ol>';
+    el.appendChild(box);
+    var list = box.querySelector(".tgx-l"), last = "";
+    function draw() {
+      var done = !!(LIVE && LIVE.plan);
+      var cs = !LIVE ? [] : done ? LIVE.plan.concepts : (E.streamConcepts ? E.streamConcepts(LIVE.text || "") : []);
+      var eps = (LIVE && LIVE.eps) || [];
+      var rows = cs.map(function (c, i) {
+        var ep = -1; eps.forEach(function (x, k) { if (x.ids && x.ids.indexOf(c.id) >= 0) ep = k; });
+        var st = ep < 0 ? (done ? "wait" : "find") : (eps[ep].st || "wait");
+        return { n: flat(c.name), w: +c.weight || 0, ep: ep, st: st, p: (c.pages || []).slice(0, 3) };
+      });
+      var ok = rows.filter(function (r) { return r.st === "ok"; }).length;
+      var key = JSON.stringify(rows) + done;
+      if (key === last) return; last = key;
+      box.querySelector(".tgx-n").textContent = !rows.length ? "자료를 읽는 중" : done ? ok + " / " + rows.length + " 완성" : rows.length + "개 찾는 중";
+      /* red team #6: rows update in place (keyed by name); only new rows play the fade-in */
+      if (!rows.length) { list.innerHTML = '<li class="s-find"><span class="d" aria-hidden="true"></span><span class="t">개념을 찾고 있어요</span><em>잠깐만요</em></li>'; return; }
+      var old = {}; Array.prototype.forEach.call(list.querySelectorAll("li[data-n]"), function (li) { old[li.getAttribute("data-n")] = li; });
+      var frag = document.createDocumentFragment(), runEl = null;
+      rows.forEach(function (r) {
+        var lab = r.st === "ok" ? "완성" : r.st === "run" ? "그리는 중" : r.st === "fail" ? "다시 필요" : r.st === "find" ? "찾았어요" : "대기";
+        var html = '<span class="d" aria-hidden="true"></span><span class="t">' + (r.w >= 3 ? '<i aria-label="핵심">★</i>' : "") + esc(clip(r.n, 18)) +
+          (r.p.length ? '<small>p.' + r.p.join("·") + "</small>" : "") + '</span><em>' + (r.ep >= 0 ? (r.ep + 1) + "편 · " : "") + lab + "</em>";
+        var li = old[r.n];
+        if (li) { delete old[r.n]; li.style.animation = "none"; } else { li = document.createElement("li"); li.setAttribute("data-n", r.n); }
+        li.className = "s-" + r.st;
+        if (li._h !== html) { li.innerHTML = html; li._h = html; }
+        if (r.st === "run" && !runEl) runEl = li;
+        frag.appendChild(li);
+      });
+      list.innerHTML = ""; list.appendChild(frag);
+      if (runEl) try { list.scrollTop = Math.max(0, runEl.offsetTop - list.offsetTop - 40); } catch (e) {}
+    }
+    subs.push(draw); draw();
+    return function () { subs = subs.filter(function (f) { return f !== draw; }); box.remove(); };
+  };
+
+  /* ======================= episodes from the plan ======================= */
+  function groupEpisodes(plan, rangePages) {
+    var cs = plan.concepts, n = cs.length;
+    var per = n <= 3 ? 1 : 2; /* planning #17/#33: a quiz after every 2 explanation cards */
+    var eps = [];
+    for (var i = 0; i < n; i += per) {
+      var part = cs.slice(i, i + per);
+      eps.push({ ids: part.map(function (c) { return c.id; }), names: part.map(function (c) { return c.name; }) });
+    }
+    eps.forEach(function (ep) {
+      var ps = {};
+      cs.filter(function (c) { return ep.ids.indexOf(c.id) >= 0; }).forEach(function (c) { (c.pages || []).forEach(function (p) { ps[p] = 1; }); });
+      ep.pages = Object.keys(ps).map(Number).sort(function (a, b) { return a - b; });
+      if (!ep.pages.length) ep.pages = rangePages.slice(0, 4);
+      ep.title = clip(ep.names.join(" · "), 26);
+    });
+    return eps;
+  }
+  /* compact plan kept with the saved page text (and the decks) so episodes can be written after a reload */
+  function compactPlan(plan) {
+    return {
+      title: plan.title, material: plan.material, hard: plan.hard, fun: plan.fun, design: plan.design,
+      concepts: plan.concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full, pages: c.pages, weight: c.weight, what: c.what, def: c.def, keep: c.keep, confuse: c.confuse, trap: c.trap, exam: c.exam, hook: c.hook, hookType: c.hookType, answer: c.answer, fun: c.fun, analogy: c.analogy, limit: c.limit, how: c.how, visual: c.visual, motion: c.motion, qs: c.qs, span: c.span, count: c.count }; })
+    };
+  }
+
+  /* ======================= 그림 쪽: figure pages go to the engine as page photos =======================
+     Ops 12/4 (제품책임.pdf): pages that are mostly a diagram / photo / table drawn as an image have little extractable text,
+     so they never reached the engine. Here each page of the chosen range is measured from its pdf.js operator list
+     (share of the page painted by images, number of vector paths) plus its text length; figure pages are rendered to a
+     JPEG (long side 1400px, quality 0.8, smaller if over the host's per-image cap) and handed to the engine as
+     {fig:true, imageBlob}. The engine's existing scan path then sends them as labelled photos ([p.7 그림]) to the plan
+     pass and to every batch whose concepts cite them (or reads them into text first when there are more than maxCount). */
+  var FIG = { scan: 40, chars: 150, area: 0.3, areaLow: 0.08, paths: 40, long: 1400, q: 0.8, max: 40 };
+  function mulM(m, t) { return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1], m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3], m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]]; }
+  /* {area: share of the page covered by painted images (0..1), paths, imgs} from one page's operator list */
+  function measureOps(ol, OPS, pageArea) {
+    var m = [1, 0, 0, 1, 0, 0], st = [], area = 0, paths = 0, imgs = 0;
+    var IMG = [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintJpegXObject, OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObjectRepeat, OPS.paintInlineImageXObjectGroup].filter(function (x) { return typeof x === "number"; });
+    var PATH = [OPS.constructPath, OPS.moveTo, OPS.lineTo, OPS.curveTo, OPS.rectangle].filter(function (x) { return typeof x === "number"; });
+    for (var i = 0; i < ol.fnArray.length; i++) {
+      var fn = ol.fnArray[i], a = ol.argsArray[i];
+      if (fn === OPS.save) st.push(m);
+      else if (fn === OPS.restore) m = st.pop() || m;
+      else if (fn === OPS.transform && a && a.length >= 6) m = mulM(m, a);
+      else if (fn === OPS.paintFormXObjectBegin) { st.push(m); if (a && Array.isArray(a[0]) && a[0].length === 6) m = mulM(m, a[0]); else if (a && a[0] && a[0].length === 6) m = mulM(m, Array.from(a[0])); }
+      else if (fn === OPS.paintFormXObjectEnd) m = st.pop() || m;
+      else if (IMG.indexOf(fn) >= 0) { imgs++; area += Math.min(pageArea, Math.abs(m[0] * m[3] - m[1] * m[2])); }
+      else if (PATH.indexOf(fn) >= 0) paths++;
+    }
+    return { area: Math.min(1, area / Math.max(1, pageArea)), paths: paths, imgs: imgs };
+  }
+  function classify(chars, mz) {
+    var blank = chars < 3 && mz.area < 0.02 && mz.paths <= 5;
+    /* a page that is one big image but already carries a full text layer (an OCR'd scan) reads fine as text */
+    var ocrScan = mz.area >= 0.85 && chars >= 400;
+    var fig = !blank && !ocrScan && (chars < FIG.scan || mz.area >= FIG.area || (chars < FIG.chars && (mz.area >= FIG.areaLow || mz.paths > FIG.paths)));
+    return { fig: fig, blank: blank };
+  }
+  async function imageLimits() {
+    try { var smp = W.claude && W.claude.use ? await W.claude.use("sample") : null; var lim = smp && smp.limits ? await smp.limits() : null; return lim && lim.images && typeof lim.images === "object" ? lim.images : null; } catch (e) { return null; }
+  }
+  async function renderFig(doc, n, maxBytes) {
+    if (!ST.renderPage) return null;
+    var tries = [[FIG.long, FIG.q], [1100, 0.65], [900, 0.5]];
+    for (var i = 0; i < tries.length; i++) {
+      var r = null;
+      try { r = await ST.renderPage(doc, n, tries[i][0], tries[i][1]); } catch (e) { r = null; }
+      if (!r || !r.blob) return null;
+      if (!maxBytes || r.blob.size <= maxBytes) return r.blob;
+    }
+    return null;
+  }
+  /* pages: [{n,text}] (mutated: fig pages get fig + imageBlob). Returns {figs, blank, sent} page numbers. */
+  async function prepFigures(doc, pages, say, signal) {
+    var out = { figs: [], blank: [], sent: [] };
+    var pdf = doc && ST.pdfDoc ? ST.pdfDoc(doc) : null;
+    if (!pdf || !ST.pdfOps) return out;
+    var OPS = null;
+    try { OPS = await ST.pdfOps(); } catch (e) { OPS = null; }
+    if (!OPS) return out;
+    var log = [];
+    for (var i = 0; i < pages.length; i++) {
+      if (signal && signal.aborted) return out;
+      var p = pages[i], chars = String(p.text || "").replace(/\s/g, "").length, mz = { area: 0, paths: 0, imgs: 0 };
+      try {
+        var pg = await pdf.getPage(p.n);
+        try { var v = pg.view || [0, 0, 1, 1]; mz = measureOps(await pg.getOperatorList(), OPS, Math.abs((v[2] - v[0]) * (v[3] - v[1]))); } finally { try { pg.cleanup(); } catch (e) {} }
+      } catch (e) { continue; }
+      var k = classify(chars, mz);
+      log.push(p.n + ":" + (k.fig ? "fig" : k.blank ? "blank" : "text") + " " + chars + "c img" + Math.round(mz.area * 100) + "% " + mz.paths + "path");
+      if (k.blank) out.blank.push(p.n);
+      if (k.fig) out.figs.push(p.n);
+    }
+    try { console.info("[figs] " + log.join(" | ")); } catch (e) {}
+    if (!out.figs.length) return out;
+    var lim = await imageLimits();
+    if (!lim) return out; /* this host takes no photos: figure pages stay text-only (and show up as not covered if nothing cites them) */
+    var cap = Math.max(200000, Math.min(+lim.maxBytes || 5000000, 5000000));
+    var todo = out.figs.slice(0, FIG.max);
+    for (var j = 0; j < todo.length; j++) {
+      if (signal && signal.aborted) return out;
+      say("그림 쪽을 사진으로 준비하는 중 " + (j + 1) + "/" + todo.length + " (p." + todo[j] + ")");
+      var blob = await renderFig(doc, todo[j], cap);
+      if (!blob) continue;
+      var pp = pages.filter(function (x) { return x.n === todo[j]; })[0];
+      if (pp) { pp.fig = true; pp.imageBlob = blob; out.sent.push(todo[j]); }
+    }
+    try { console.info("[figs] sent p." + out.sent.join(", p.") + " (" + out.sent.length + "장)"); } catch (e) {}
+    return out;
+  }
+  /* after a reload the engine ctx is gone: render the episode's figure pages again while the PDF is still open */
+  async function refigure(doc, pages, figs) {
+    if (!doc || !figs || !figs.length || !ST.pdfDoc || !ST.pdfDoc(doc)) return;
+    var lim = await imageLimits(); if (!lim) return;
+    var cap = Math.max(200000, Math.min(+lim.maxBytes || 5000000, 5000000));
+    for (var i = 0; i < pages.length; i++) if (figs.indexOf(pages[i].n) >= 0) { var b = await renderFig(doc, pages[i].n, cap); if (b) { pages[i].fig = true; pages[i].imageBlob = b; } }
+  }
+
+  /* ======================= honest page coverage =======================
+     A page counts as covered only when a made short cites it: its src.p, or the pages of a concept the short teaches.
+     Pages of episodes not made yet are 'pending' (not counted, not listed). Blank pages have nothing to teach. */
+  function josa(n) { var d = String(n).slice(-1); return "2459".indexOf(d) >= 0 ? "는" : "은"; }
+  function pList(ns) { var a = ns.slice(0, 6).map(function (p) { return "p." + p; }).join(", "); return a + (ns.length > 6 ? " 외 " + (ns.length - 6) + "쪽" : ""); }
+  function missNote(miss, figs) {
+    var f = miss.filter(function (p) { return figs.indexOf(p) >= 0; }), o = miss.filter(function (p) { return figs.indexOf(p) < 0; }), out = [];
+    if (f.length) out.push(pList(f) + josa(f[Math.min(f.length, 6) - 1]) + " 그림이라 다루지 못했어요");
+    if (o.length) out.push(pList(o) + josa(o[Math.min(o.length, 6) - 1]) + " 다루지 못했어요");
+    return out.join(" · ");
+  }
+  ST.missNote = missNote;
+  ST.coverOf = function (sid, from, to) {
+    try {
+      var doc = ST.docOf ? ST.docOf(sid) : "", saved = doc && ST.getText(doc), meta = saved && saved.plan;
+      if (!meta || !meta.eps || !meta.plan || !meta.plan.concepts) return null;
+      var byId = {}; meta.plan.concepts.forEach(function (c) { byId[c.id] = c; });
+      var cov = {}, pend = {};
+      meta.eps.forEach(function (ep, i) {
+        var d = ST.deckOf ? ST.deckOf(sid, i + 1) : null;
+        if (!d || !d.cards) { (ep.pages || []).forEach(function (p) { pend[p] = 1; }); return; }
+        d.cards.forEach(function (c) {
+          var t = c && c.tge; if (!t || (c.k !== "concept" && c.k !== "quiz")) return;
+          if (t.src && +t.src.p) cov[+t.src.p] = 1;
+          (t.c || []).forEach(function (id) { ((byId[id] && byId[id].pages) || []).forEach(function (p) { cov[+p] = 1; }); });
+        });
+      });
+      var blank = meta.blank || [], figs = meta.figs || [];
+      from = +from || 1; to = +to || from;
+      var covered = [], missing = [], pending = [];
+      for (var p = from; p <= to; p++) {
+        if (cov[p] || blank.indexOf(p) >= 0) covered.push(p);
+        else if (pend[p]) pending.push(p);
+        else missing.push(p);
+      }
+      return { total: to - from + 1, covered: covered, missing: missing, pending: pending, figs: figs.filter(function (x) { return x >= from && x <= to; }), note: missing.length ? missNote(missing, figs) : "" };
+    } catch (e) { return null; }
+  };
+  var CTX = {}; // pid → engine ctx (sample, normalized pages) for this session
+
+  var TG = W.TG = W.TG || {};
+  TG.engine = E.version;
+
+  TG.plan = async function (pdfPages, range, title, ctx) {
+    ctx = ctx || {};
+    var say = ctx.onMsg || function () {};
+    var pages = (pdfPages || []).map(function (p) { return { n: p.n, text: String(p.text || "") }; });
+    var imgs = (ctx.images || []).map(toBlob).filter(Boolean);
+    if (imgs.length) {
+      var textLen = pages.reduce(function (a, p) { return a + p.text.replace(/\(사진 자료 \d+장\)/, "").replace(/\s/g, "").length; }, 0);
+      if (textLen < 40) pages = imgs.map(function (b, i) { return { n: i + 1, text: "", imageBlob: b }; });
+    }
+    try { W.StudyTokGame && W.StudyTokGame.reset(); } catch (e) {}
+    liveSet({ title: title, text: "", plan: null, eps: [], t0: Date.now(), figs: [], range: pages.map(function (p) { return p.n; }) });
+    var fx = { figs: [], blank: [], sent: [] };
+    if (ctx.doc && !imgs.length) {
+      say("쪽마다 그림이 많은지 살펴보는 중");
+      try { fx = await prepFigures(ctx.doc, pages, say, ctx.signal); } catch (e) { console.warn("[StudyTok] 그림 쪽을 살피지 못했어요", e); }
+      liveSet({ figs: fx.sent, figsAll: fx.figs, blank: fx.blank });
+    }
+    say("AI가 자료 전체를 읽고, 이 자료만을 위한 그림을 설계하는 중" + (fx.sent.length ? " · 그림 쪽 " + fx.sent.length + "개는 사진으로 읽어요" : ""));
+    var r;
+    try {
+      r = await E.planPass({
+        pages: pages, title: title, signal: ctx.signal, fresh: !!TG._planFailed,
+        onStatus: function (m) { say(m); },
+        onPlan: function (plan, info) {
+          if (plan) return;
+          liveSet({ text: info.text });
+          gameWords(E.streamConcepts ? E.streamConcepts(info.text || "") : []);
+          var n = (String(info.text).match(/"name"\s*:/g) || []).length;
+          if (n) say("개념 " + n + "개째 설계하는 중");
+        }
+      });
+    } catch (e) { liveSet({ text: "", failed: true }); if (!isCancel(e)) TG._planFailed = true; throw appErr(e, ctx.Err); }
+    var plan = r.plan;
+    var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
+    CTX[pid] = r.ctx;
+    var eps = groupEpisodes(plan, range && range.pages ? range.pages : pages.map(function (p) { return p.n; }));
+    liveSet({ plan: plan, eps: eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid });
+    gameWords(plan.concepts);
+    var sets = [];
+    for (var i = 0; i < eps.length; i += 6) {
+      var part = eps.slice(i, i + 6), all = [];
+      part.forEach(function (x) { all = all.concat(x.pages); });
+      sets.push({ from: Math.min.apply(null, all), to: Math.max.apply(null, all), w: part.map(function (x) { return x.pages; }) });
+    }
+    var meta = { tge: E.version, pid: pid, plan: compactPlan(plan), eps: eps.map(function (x) { return { ids: x.ids, pages: x.pages, title: x.title }; }), figs: fx.figs, blank: fx.blank };
+    MEM.last = meta;
+    say("개념 " + plan.concepts.length + "개 · " + eps.length + "편으로 나눴어요");
+    TG._planFailed = false;
+    var after = plan.material && plan.material.goal ? clip(flat(plan.material.goal), 80) : plan.concepts.length ? clip(plan.concepts.slice(0, 3).map(function (c) { return c.name; }).join(", ") + (plan.concepts.length > 3 ? " 등 " + plan.concepts.length + "개" : "") + " 개념을 한 줄로 말하기", 80) : "";
+    return { sets: sets, titles: eps.slice(0, 6).map(function (x) { return x.title; }), concepts: plan.concepts.length, usd: (r.usage && r.usage.usd) || 0, meta: meta, title: clip(flat(plan.title || ""), 30), after: after };
+  };
+  var MEM = {};
+  var FAILED = {};
+  function isCancel(e) { return !!e && (e.code === "cancelled" || e.code === "CANCELLED" || e.name === "AbortError"); }
+
+  function sameList(a, b) { return a && b && a.length === b.length && a.every(function (x, i) { return x === b[i]; }); }
+  function findEp(meta, k, pages) {
+    var eps = meta.eps || [];
+    if (k && eps[k - 1] && sameList(eps[k - 1].pages, pages)) return { ep: eps[k - 1], i: k - 1 };
+    for (var i = 0; i < eps.length; i++) if (sameList(eps[i].pages, pages)) return { ep: eps[i], i: i };
+    var best = null, bi = -1, bs = 0;
+    eps.forEach(function (x, j) { var s = x.pages.filter(function (p) { return pages.indexOf(p) >= 0; }).length; if (s > bs) { bs = s; best = x; bi = j; } });
+    return best ? { ep: best, i: bi } : null;
+  }
+
+  TG.generateEpisode = async function (o) {
+    var say = o.onMsg || function () {};
+    var meta = (o.plan && o.plan.plan ? o.plan : null) || (MEM.last && o.doc && MEM.byDoc && MEM.byDoc[o.doc]) || null;
+    if (!meta && MEM.last && LIVE && LIVE.pid === MEM.last.pid) meta = MEM.last;
+    var k = (o.ctx && +o.ctx.k) || 0, usd0 = 0;
+    try {
+      if (!meta || !meta.plan || !meta.plan.concepts || !meta.plan.concepts.length) {
+        say("이 쪽을 다시 읽고 설계하는 중");
+        var rp = await E.planPass({ pages: o.pdfPages, title: "", signal: o.signal });
+        usd0 = (rp.usage && rp.usage.usd) || 0; /* a re-plan here is paid by this episode */
+        var pid0 = "p" + Date.now().toString(36);
+        CTX[pid0] = rp.ctx;
+        meta = { tge: E.version, pid: pid0, plan: compactPlan(rp.plan), eps: [{ ids: rp.plan.concepts.slice(0, 3).map(function (c) { return c.id; }), pages: o.pages, title: "" }] };
+      }
+      if (o.doc) { MEM.byDoc = MEM.byDoc || {}; MEM.byDoc[o.doc] = meta; }
+      var hit = findEp(meta, k, o.pages || []);
+      var ids = hit ? hit.ep.ids : meta.plan.concepts.filter(function (c) { return (c.pages || []).some(function (p) { return (o.pages || []).indexOf(p) >= 0; }); }).slice(0, 3).map(function (c) { return c.id; });
+      if (!ids.length) ids = meta.plan.concepts.slice(0, 2).map(function (c) { return c.id; });
+      var concepts = meta.plan.concepts.filter(function (c) { return ids.indexOf(c.id) >= 0; });
+      if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "run");
+      say("설계대로 그리는 중 · " + clip(concepts.map(function (c) { return c.name; }).join(" · "), 30));
+      var ctx = CTX[meta.pid] || null;
+      var figs = meta.figs || [];
+      var pdfPages = (o.pdfPages || []).filter(function (p) { return String(p.text || "").trim() || figs.indexOf(p.n) >= 0; }).map(function (p) { return { n: p.n, text: p.text }; });
+      if (!ctx && !pdfPages.length) pdfPages = o.pdfPages || [];
+      if (!ctx && figs.length) { try { await refigure(o.doc, pdfPages, figs); } catch (e) {} }
+      var fk = meta.pid + ":" + k;
+      var res = await E.batchPass({ ctx: ctx, plan: meta.plan, concepts: concepts, pages: pdfPages, signal: o.signal, prevTitles: [], fresh: !!FAILED[fk] });
+      delete FAILED[fk];
+      say("카드 순서와 글자 크기를 맞추는 중");
+      var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid, eps: meta.eps, epi: hit ? hit.i : -1 });
+      deck.model = "claude-haiku-5-5"; /* owner 12/7: the engine asks for Haiku on every call */
+      deck.usd = Math.round((usd0 + ((res.usage && res.usage.usd) || 0)) * 1e6) / 1e6; /* 추정 (engine meter) */
+      if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
+      gameWords(concepts);
+      return deck;
+    } catch (e) {
+      if (meta && !isCancel(e)) FAILED[meta.pid + ":" + k] = 1; /* sample.json caches a good-JSON answer 5 min: ask fresh next time */
+      if (LIVE && meta && LIVE.pid === meta.pid) { var h2 = findEp(meta, k, o.pages || []); if (h2) epState(h2.i, isCancel(e) ? "wait" : "fail"); }
+      throw appErr(e, o.Err);
+    }
+  };
+
+  /* ======================= engine shorts → app Deck ======================= */
+  function shuffleIdx(n, seed) { var a = []; for (var i = 0; i < n; i++) a.push(i); var s = seed || 1; for (var j = n - 1; j > 0; j--) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; var r = s % (j + 1); var t = a[j]; a[j] = a[r]; a[r] = t; } return a; }
+  function withAnswer(right, wrong, seed) {
+    var all = [right].concat(wrong.filter(function (w) { return w && w !== right; })).slice(0, 4);
+    var seen = {}; all = all.filter(function (x) { if (seen[x]) return false; seen[x] = 1; return true; });
+    var ord = shuffleIdx(all.length, seed);
+    return { choices: ord.map(function (i) { return all[i]; }), answer: ord.indexOf(0) };
+  }
+  /* the feed's quiz page is text-only and single-answer: it takes mcq / ox / blank-with-real-distractors and a short
+     passage. Everything else (order, match, a blank without distractors, a long 기출 passage, a picture quiz) stays an
+     interactive engine card in the feed, where nothing is cut and the answer still counts (오답노트, combo, score). */
+  function ctxText(v) { return v.ctx && Array.isArray(v.ctx.lines) && v.ctx.lines.length ? v.ctx.lines.map(flat).join(v.ctx.code ? " ⏎ " : " ") : ""; }
+  function toQuiz(sh, plan, concepts) {
+    var v = sh.quiz; if (!v) return null;
+    var c0 = concepts.filter(function (c) { return sh.c.indexOf(c.id) >= 0; })[0] || concepts[0] || {};
+    var p = sh.src ? sh.src.p : (c0.pages || [])[0];
+    var why = flat(v.why || ""), hint = flat(v.hint || "");
+    var seed = hash(JSON.stringify(v).slice(0, 200));
+    var q = null;
+    if (v.type === "mcq") q = { q: flat(v.q || sh.title), choices: v.opts.map(flat), answer: v.a };
+    else if (v.type === "ox") q = { q: flat(v.q), choices: ["O (맞아요)", "X (틀려요)"], answer: v.a ? 0 : 1 };
+    else if (v.type === "blank") {
+      var blanks = []; var t = String(v.t).replace(/\[\[(.+?)\]\]/g, function (m, x) { blanks.push(flat(x)); return "____"; });
+      var right = blanks[0];
+      /* only the model's own distractors (same form as the answer). Never other concept names: without two real
+         distractors the blank stays a tap-to-reveal self-check card instead (red team A/C). */
+      var wrongs = (Array.isArray(v.wrong) ? v.wrong.map(flat) : []).filter(function (x) { return x && x !== right; });
+      if (blanks.length !== 1 || wrongs.length < 2) return null;
+      var pick = withAnswer(right, wrongs.slice(0, 3), seed);
+      q = { q: flat(t.replace(/____/, "＿＿＿")), choices: pick.choices, answer: pick.answer, blank: true };
+    } else return null; /* order / match keep their interactive form inline */
+    if (!q || !q.q || q.choices.length < 2 || q.answer < 0) return null;
+    var cx = ctxText(v);
+    if (cx) { if (cx.length > 140) return null; q.q = cx + (v.ctx.cap ? " (" + flat(v.ctx.cap) + ")" : "") + " — " + q.q; }
+    /* per-option explanations: the most tempting wrong option's line joins the explanation */
+    if (v.type === "mcq" && Array.isArray(v.ex) && v.ex.length) { var wi = v.opts.map(function (o, i) { return i; }).filter(function (i) { return i !== v.a && v.ex[i]; })[0]; if (wi != null && why.indexOf(flat(v.ex[wi])) < 0) why = (why ? why + " " : "") + "'" + clip(flat(v.opts[wi]), 20) + "'은(는) " + flat(v.ex[wi]); }
+    if (v.src === "AI") why = (why ? why + " " : "") + "(AI 풀이 · 확인 필요)";
+    else if (v.src === "자료" && v.n) why = (why ? why + " " : "") + "(자료 정답)";
+    q.why = why; q.hint = hint; if (p != null) q.p = p;
+    return q;
+  }
+  /* any engine quiz → the bundle's single-answer form, for 오답노트 / spaced review of inline answers */
+  function reviewForm(sh, plan, concepts) {
+    var q = toQuiz(sh, plan || { concepts: [] }, concepts || []);
+    if (q) return q;
+    var v = sh.quiz || {}, why = flat(v.why || "");
+    if (v.type === "blank") {
+      var t = String(v.t || ""), ans = ((t.match(/\[\[(.+?)\]\]/) || [])[1] || "");
+      var wr = (v.wrong || []).map(flat).filter(Boolean);
+      if (ans && wr.length) { var pk = withAnswer(flat(ans), wr.slice(0, 3), hash(t)); return { q: flat(t.replace(/\[\[(.+?)\]\]/, "＿＿＿").replace(/\[\[(.+?)\]\]/g, "$1")), choices: pk.choices, answer: pk.answer, why: why }; }
+      return { q: flat(t.replace(/\[\[(.+?)\]\]/, "＿＿＿").replace(/\[\[(.+?)\]\]/g, "$1")) + " (빈칸을 떠올려 보세요)", choices: ["떠올렸어요", "기억이 안 나요"], answer: 0, why: "정답: " + flat(ans) + (why ? " · " + why : "") };
+    }
+    if (v.type === "order" && v.items) {
+      var it = v.items.map(flat), good = it.join(" → ");
+      var sw = function (i) { var a = it.slice(); var x = a[i]; a[i] = a[i + 1]; a[i + 1] = x; return a.join(" → "); };
+      var alts = []; for (var i = 0; i < it.length - 1 && alts.length < 3; i++) alts.push(sw(i));
+      var po = withAnswer(good, alts, hash(good));
+      return { q: flat(v.q || "") || "맞는 순서는?", choices: po.choices, answer: po.answer, why: why || good };
+    }
+    if (v.type === "match" && v.pairs) { var pr = v.pairs.map(function (x) { return [flat(x[0]), flat(x[1])]; }); var pm = withAnswer(pr[0][1], pr.slice(1).map(function (x) { return x[1]; }), hash(pr[0][0])); return { q: "'" + pr[0][0] + "'와(과) 짝인 것은?", choices: pm.choices, answer: pm.answer, why: why || pr.map(function (x) { return x[0] + " → " + x[1]; }).join(" · ") }; }
+    return null;
+  }
+  TG.reviewForm = reviewForm;
+  /* a quiz the feed's text-only quiz page can show as it is (no picture, no long passage, convertible) */
+  function textQuizOk(sh) { return !!sh && !!sh.quiz && !(sh.v && sh.v.type === "scene") && !(sh.quiz.ctx && sh.quiz.ctx.code); }
+  /* strip non-enumerable flags / fields the player does not need, keep the deck small */
+  function packShort(sh) {
+    var o = { k: sh.k, c: sh.c, title: sh.title, lines: sh.lines, think: sh.think, tag: sh.tag };
+    if (sh.hook) o.hook = sh.hook;
+    if (sh.keep) o.keep = sh.keep;
+    if (sh.an) o.analogy = sh.an;
+    if (sh.extra) o.extra = sh.extra;
+    if (sh.quiz) o.quiz = sh.quiz;
+    if (sh.src) o.src = sh.src;
+    if (sh.v) o.v = sh.v.type === "scene" ? { type: "scene", svg: sh.v.svg, alt: sh.v.alt } : sh.v;
+    return o;
+  }
+  /* hooks that fit any concept are not hooks (red team: '왜 중요할까요?' on every episode) */
+  var GENERIC = /왜\s*(중요|알아야|배워야|필요)|알아볼까요|살펴볼까요|함께 볼까요|무엇일까요\?*$|에 대해 알아/;
+  function realHook(t) { t = flat(t || ""); return t && !GENERIC.test(t) ? t : ""; }
+  var HOOK_KICK = { "착각": "흔한 착각", "숫자": "숫자 하나", "장면": "이런 장면", "예측": "먼저 찍어 보세요", "결과": "결과부터" };
+  function toDeck(shorts, concepts, plan, pages, opt) {
+    opt = opt || {};
+    var names = concepts.map(function (c) { return c.name; });
+    var byId = {}; concepts.forEach(function (c) { byId[c.id] = c; });
+    var c0 = concepts[0] || {};
+    var first = (pages && pages[0]) || ((c0.pages || [])[0]);
+    var cards = [];
+    var hookQ = opt.hookTitle ? flat(String(opt.hookTitle).replace(/\{\{|\}\}/g, "")) : realHook(c0.hook);
+    /* 12/9 owner: no blurred '?' teaser. The opener is a '오늘 배울 것' map: this episode's concepts (one line each, p.N)
+       and where it sits in the series, so the first second already says what you will learn. */
+    var route = { now: concepts.map(function (c) { return { n: c.name, d: clip(flat(c.keep || c.what || c.def || ""), 40), p: (c.pages || [])[0] || 0, w: +c.weight || 2 }; }), eps: [] };
+    try {
+      var byIdAll = {}; ((plan && plan.concepts) || []).forEach(function (c) { byIdAll[c.id] = c; });
+      (opt.eps || []).slice(0, 12).forEach(function (ep, i) {
+        var nm = (ep.ids || []).map(function (id) { return byIdAll[id] ? byIdAll[id].name : ""; }).filter(Boolean);
+        route.eps.push({ t: clip(nm.join(" · "), 28), now: i === opt.epi });
+      });
+    } catch (e) {}
+    cards.push({ k: "hook", p: first, title: opt.hookTitle || (hookQ ? clip(hookQ, 44) : "오늘 배울 것"), kick: hookQ ? (HOOK_KICK[c0.hookType] || "오늘 배울 것") : "", lines: [], route: route });
+    var quiz = [];
+    /* strategy #24 / planning #17 #33: quizzes stay where the engine put them (every 2-3 explanation cards).
+       The last quiz of the episode becomes the feed's quiz page when it can be answered as text; every other
+       quiz (and any quiz that needs its picture or passage) plays inline as an engine quiz card. Nothing is dropped. */
+    var qsh = shorts.filter(function (sh) { return sh.k === "q"; });
+    var lastQ = qsh.length ? qsh[qsh.length - 1] : null;
+    var tail = lastQ && shorts.indexOf(lastQ) > shorts.map(function (x) { return x.k; }).lastIndexOf("c") && textQuizOk(lastQ) ? lastQ : null;
+    var seenC = {}, qi = 0;
+    shorts.forEach(function (sh) {
+      if (sh.k === "q") {
+        if (sh === tail) { var q = toQuiz(sh, plan, concepts); if (q) { quiz.push(q); return; } }
+        cards.push({ k: "quiz", p: sh.src ? sh.src.p : (c0.pages || [])[0], title: "확인 문제", tge: packShort(sh), qi: qi++, rq: reviewForm(sh, plan, concepts) });
+        return;
+      }
+      if (sh.k === "r") return;
+      var own = concepts.filter(function (c) { return sh.c.indexOf(c.id) >= 0; })[0] || c0;
+      var firstOfConcept = !seenC[own.id]; seenC[own.id] = 1;
+      /* the plan's per-concept fun points reach the card: hook kicker, keep pill, analogy + where it breaks */
+      var x = Object.assign({}, sh);
+      if (!x.hook && firstOfConcept && !(own === c0 && hookQ)) x.hook = realHook(own.hook);
+      if (x.hook && own === c0 && hookQ && flat(x.hook) === hookQ) x.hook = "";
+      if (!x.keep && own.keep && firstOfConcept) x.keep = own.keep;
+      if (!x.an && own.analogy && own.limit && firstOfConcept) x.an = { t: own.analogy, limit: own.limit };
+      /* the sticker means something: the plan's weight / trap, not the model's mood */
+      var w = +own.weight || 2;
+      if (w >= 3 && firstOfConcept) x.tag = own.trap ? "자주 틀려요" : (x.tag && x.tag !== "핵심" ? x.tag : "시험 포인트");
+      else if (/^(핵심|시험 포인트|중요)$/.test(x.tag || "")) x.tag = "";
+      var card = { k: "concept", p: sh.src ? sh.src.p : (own.pages || [])[0], title: flat(sh.title), lines: sh.lines.slice(0, 3), tge: packShort(x) };
+      if (opt.ex && sh.src && sh.src.q) card.srcText = sh.src.q;
+      cards.push(card);
+    });
+    /* 정리: '아까 질문 → 답', then term + keep (+ the material's exact definition, p.N, ★ core, 함정).
+       A one-concept episode has its keep on the card already, so it skips the recap card. */
+    var rows = concepts.slice().sort(function (a, b) { return (+b.weight || 2) - (+a.weight || 2); }).map(function (c) {
+      return { n: c.name, k: flat(c.keep || "") || clip(flat(c.what || ""), 90), d: flat(c.def || "") || (c.keep ? clip(flat(c.what || ""), 90) : ""), p: (c.pages || [])[0] || 0, w: +c.weight || 2, trap: flat(c.trap || "") };
+    });
+    if (concepts.length > 1 || opt.ex) {
+      var ans = flat(c0.answer || "");
+      var rv = E.validate([{ kind: "recap", title: "이것만 기억해요", lines: [], visual: { type: "recap", q: hookQ && ans ? { t: hookQ, a: ans } : null, rows: rows } }]).deck.shorts[0];
+      cards.push({ k: "recap", p: first, title: "이것만 기억해요", check: concepts.map(function (c) { return c.name; }), tge: rv ? packShort(rv) : null });
+    }
+    var deck = {
+      v: "tg", title: clip(names.join(" · "), 40), hook: hookQ ? clip(hookQ.replace(/\n/g, " "), 60) : "", pages: pages || [], cards: cards, quiz: quiz, ex: !!opt.ex,
+      tge: { v: E.version, ids: concepts.map(function (c) { return c.id; }), cs: concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full || "", what: clip(flat(c.what || ""), 90), keep: flat(c.keep || ""), def: clip(flat(c.def || ""), 130), trap: flat(c.trap || ""), w: +c.weight || 2, pages: c.pages || [] }; }), all: plan.concepts.map(function (c) { return { id: c.id, name: c.name, pages: c.pages || [], w: +c.weight || 2 }; }), world: plan.design ? clip(plan.design.world || "", 80) : "", title: plan.title || "", order: plan.material && /자료 순서와 다르/.test(plan.material.order || "") ? clip(flat(plan.material.order), 80) : "" }
+    };
+    /* size guard: one episode stays under ~60 KB in localStorage */
+    var size = JSON.stringify(deck).length;
+    if (size > 60000) {
+      cards.forEach(function (c) { if (size > 60000 && c.tease) { size -= c.tease.length; c.tease = ""; } });
+      cards.filter(function (c) { return c.tge && c.tge.v && c.tge.v.type === "scene"; }).sort(function (a, b) { return b.tge.v.svg.length - a.tge.v.svg.length; }).forEach(function (c) {
+        if (size <= 60000) return;
+        var before = c.tge.v.svg.length;
+        c.tge.v = { type: "big", w: clip(c.title, 14), sub: "" };
+        size -= before;
+      });
+    }
+    if (!quiz.length && !qsh.length) {
+      var cs = concepts.filter(function (c) { return c.what; });
+      if (cs.length) { var others = plan.concepts.filter(function (c) { return c.id !== cs[0].id; }).map(function (c) { return c.name; }); var pk = withAnswer(cs[0].name, others.slice(0, 3), hash(cs[0].name)); if (pk.choices.length >= 2) deck.quiz = [{ q: "'" + clip(flat(cs[0].what), 60) + "' 이 설명에 맞는 개념은?", choices: pk.choices, answer: pk.answer, why: cs[0].name + "의 뜻이에요.", hint: "", p: (cs[0].pages || [])[0] }]; }
+    }
+    return deck;
+  }
+  TG.toDeck = toDeck;
+
+  /* ======================= engine card on a feed card page ======================= */
+  var vCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  function liveShort(raw) {
+    if (!raw) return null;
+    if (vCache && vCache.has(raw)) return vCache.get(raw);
+    var src = Object.assign({}, raw, { kind: raw.k, visual: raw.v, source: raw.src });
+    delete src.k; delete src.v; delete src.src;
+    var sh = E.validate([src]).deck.shorts[0] || null;
+    if (vCache && sh) vCache.set(raw, sh);
+    return sh;
+  }
+  TG.renderCard = function (card, el, api) {
+    if (!card || !card.tge) return null;
+    var sh = liveShort(card.tge);
+    if (!sh) return null;
+    var node = el.parentNode;
+    if (node && node.classList) node.classList.add("tg-eng");
+    var wrap = document.createElement("div");
+    wrap.className = "tge tgew";
+    var deck = (api && api.deck) || {};
+    var sec;
+    try {
+      sec = E.renderShort(sh, api ? api.index : 0, {
+        example: !!deck.ex,
+        /* red team (all four): an inline quiz counts like the feed quiz page: 오답노트 + spaced review + combo + score */
+        wrongNote: !deck.ex,
+        noteText: ST.noteText ? ST.noteText() : undefined,
+        onAnswer: function (ok) { try { if (ST.quizAnswer) ST.quizAnswer({ deck: deck, card: card, ok: !!ok, inline: true }); } catch (e) { console.warn(e); } },
+        next: function () { try { wrap.dispatchEvent(new CustomEvent("tg-next", { bubbles: true })); } catch (e) {} },
+        onSource: function () { var chip = node && node.querySelector(".tgsrc"); if (chip) { chip.click(); return true; } return false; }
+      });
+    } catch (e) { console.warn("[StudyTok] 엔진 카드를 그리지 못해 기본 카드로 그려요", e); return null; }
+    sec.classList.remove("pre");
+    if (card.k === "recap") { var kind = sec.querySelector(".s-kind"); if (kind) kind.textContent = "정리"; }
+    /* numbering counts the concept cards only ('1/3 개념'), not the hook and recap */
+    var no = sec.querySelector(".s-no");
+    if (no && card.k === "concept" && deck.cards) {
+      var cc = deck.cards.filter(function (c) { return c.k === "concept"; });
+      no.textContent = cc.length > 1 ? (cc.indexOf(card) + 1) + "/" + cc.length : "";
+    } else if (no && card.k !== "concept") no.textContent = "";
+    wrap.appendChild(sec);
+    el.appendChild(wrap);
+    sec.querySelectorAll("button").forEach(function (b) { b.setAttribute("data-nostage", ""); });
+    /* 12/4 피드 개편: a card page plays its entrance once (first visit), then HOLDS. Nothing advances by time.
+       activate({first}) / deactivate() / replay() are called by the card page (tg-feed.js). */
+    var isQ = card.k === "quiz", answered = false, shownAt = 0, active = false;
+    /* a tap that lands on a quiz card within 650 ms of it settling (or a drag that ends on an option) never answers (red team C) */
+    if (isQ) sec.addEventListener("click", function (ev) {
+      var b = ev.target && ev.target.closest && ev.target.closest(".qz-opt, .ox-b, .bl-b, .od-b, .mt-b, .bl-self button, .or-b");
+      if (b && (!active || !shownAt || Date.now() - shownAt < 650)) { ev.stopPropagation(); ev.preventDefault(); }
+    }, true);
+    if (isQ) sec.addEventListener("click", function (ev) {
+      var b = ev.target && ev.target.closest && ev.target.closest("button, .bl");
+      if (!b || answered) return;
+      setTimeout(function () { if (!answered && isAnswered()) answered = true; }, 60);
+    });
+    function isAnswered() { return !!sec.querySelector(".qz-opt.right, .qz-opt.wrong, .ox-b.right, .ox-b.wrong, .v-order.done, .v-match.done, .bl-self.done, .bl-b.on, .shown"); }
+    function mount() { if (!sec._mounted && sec.isConnected) { try { E.mountShort(sec); } catch (e) {} } }
+    return {
+      items: [wrap],
+      sec: sec,
+      isQuiz: isQ,
+      answered: function () { return answered || (isQ && isAnswered()); },
+      /* still posters / home preview: lt seconds into the entrance (99 = final state) */
+      tick: function (lt, instant) {
+        if (lt < 0.2) return;
+        if (sec._tk) return; sec._tk = true;
+        mount();
+        try { if (instant || lt > 2.6) { sec._played = true; E.play(sec, false); } else E.play(sec, true); } catch (e) {}
+      },
+      /* mounted next to the active page (visible while dragging): first visit = armed (entrance not played yet),
+         returning visit = final state */
+      prepare: function (first) {
+        mount();
+        try { if (first && !ST.reduce()) E.arm(sec, true); else { sec._played = true; E.play(sec, false); } } catch (e) {}
+      },
+      activate: function (first) {
+        active = true; shownAt = Date.now();
+        mount();
+        try { if (first && !ST.reduce()) E.play(sec, true); else { sec._played = true; E.play(sec, false); } } catch (e) {}
+      },
+      deactivate: function () { active = false; try { sec.querySelectorAll(".tge-sheet").forEach(function (x) { x.remove(); }); sec.querySelectorAll(".tge-sheet-bg").forEach(function (x) { x.remove(); }); } catch (e) {} },
+      replay: function () { if (isQ && (answered || isAnswered())) return false; try { E.arm(sec, true); E.play(sec, true); } catch (e) {} return true; },
+      refit: function () { if (sec._mounted) { try { E.fit(sec); } catch (e) {} } else mount(); },
+      destroy: function () { active = false; }
+    };
+  };
+
+  /* ======================= grounding line (planning #40): each card's quote must really be in the page ======================= */
+  /* returns null (line hidden) when nothing can be checked, [] when every quote was found, or [{pages:[p],exact:true}...] */
+  function norm(t) { return String(t || "").replace(/[\s\u00a0·•‧∙'"“”‘’`]/g, "").replace(/[‐-―−]/g, "-").toLowerCase(); }
+  ST.groundCheck = function (doc, deck) {
+    if (!deck || deck.ex) return null;
+    var saved = ST.getText(doc || "");
+    if (!saved || !saved.pages) return null;
+    var fails = [], checked = 0, figs = (saved.plan && saved.plan.figs) || [];
+    (deck.cards || []).forEach(function (c) {
+      var src = c.tge && c.tge.src;
+      if (!src || !src.q || !(src.p > 0)) return;
+      if (figs.indexOf(+src.p) >= 0) return; /* 그림 쪽: the quote is the picture's own label / caption, not in the text layer */
+      var near = [src.p, src.p - 1, src.p + 1].map(function (p) { return saved.pages[p]; }).filter(function (t) { return t != null; });
+      if (!near.length) return; /* page text not kept on this device: cannot check */
+      var q = norm(flat(src.q).replace(/…$/, ""));
+      if (q.length < 6) return;
+      checked++;
+      if (!near.some(function (t) { return norm(t).indexOf(q) >= 0; })) fails.push({ pages: [src.p], exact: true });
+    });
+    return checked ? fails : null;
+  };
+
+  /* ======================= finish screen: 한 장 정리 + 빠짐없이 봤어요 ======================= */
+  /* red team: the finish screen leads with what to keep (★ core first, keep line big, exact definition + 함정 on '가물가물'),
+     the session's score across every quiz (inline included) and best combo, then coverage. */
+  var FUZ = "st.tg.fuzzy";
+  function fuzzy(id, v) { var m = {}; try { m = JSON.parse(localStorage.getItem(FUZ) || "{}") || {}; } catch (e) {} if (v === undefined) return m[id]; if (v == null) delete m[id]; else m[id] = v; try { localStorage.setItem(FUZ, JSON.stringify(m)); } catch (e) {} return v; }
+  ST.mountRecap = function (el, decks, seen) {
+    if (!el) return function () {};
+    decks = (decks || []).filter(Boolean);
+    var cs = [], all = [], have = {};
+    decks.forEach(function (d, i) {
+      var watched = !seen || seen[i] !== false;
+      if (d.tge && d.tge.cs) {
+        d.tge.cs.forEach(function (c) { if (!have[c.id]) { cs.push(c); have[c.id] = watched ? 1 : 0; } else if (watched) have[c.id] = 1; });
+        if (d.tge.all && d.tge.all.length > all.length) all = d.tge.all;
+      } else {
+        var rc = (d.cards || []).filter(function (c) { return c.k === "recap"; })[0];
+        var items = rc && rc.check ? rc.check : [d.title];
+        items.forEach(function (t, j) { var id = "b" + i + "-" + j; cs.push({ id: id, name: flat(t), what: "" }); have[id] = watched ? 1 : 0; });
+      }
+    });
+    if (!all.length) all = cs.map(function (c) { return { id: c.id, name: c.name, pages: c.pages || [], w: c.w }; });
+    if (!cs.length) { el.innerHTML = ""; return function () {}; }
+    var ok = all.filter(function (c) { return have[c.id]; }).length;
+    var core = all.filter(function (c) { return (+c.w || 0) >= 3; }), coreOk = core.filter(function (c) { return have[c.id]; }).length;
+    var rows = cs.slice().sort(function (a, b) { return (+b.w || 2) - (+a.w || 2); }).slice(0, 12);
+    function statHtml() {
+      var st = ST.stats ? ST.stats() : null;
+      // the score itself is the finish tile above (StudyTok.finScore); here only the extras, so one screen shows one score
+      var bits = (st && st.best >= 2 ? "<p><b>" + st.best + "</b><span>최고 연속 정답</span></p>" : "") + (core.length ? "<p><b>" + coreOk + " / " + core.length + "</b><span>★ 핵심 확인</span></p>" : "");
+      return bits ? '<div class="tgr-card tgr-stat">' + bits + "</div>" : "";
+    }
+    var stat = '<div class="tgr-statslot">' + statHtml() + "</div>";
+    el.innerHTML = '<section class="tgr" aria-label="정리">' + stat +
+      '<div class="tgr-card"><p class="tgr-k">이것만 기억해요 <small>떠올려 보고 하나씩 눌러요</small></p><ul class="tgr-cheat">' + rows.map(function (c) {
+        var key = c.keep || c.what || "", fz = fuzzy(c.id);
+        return '<li class="' + ((+c.w || 0) >= 3 ? "core " : "") + (fz === 1 ? "fz" : fz === 0 ? "ok" : "") + '" data-id="' + esc(c.id) + '"><div class="tgr-top"><b>' + ((+c.w || 0) >= 3 ? '<i aria-label="핵심">★</i>' : "") + esc(clip(c.name, 22)) + "</b>" + (c.pages && c.pages.length ? "<small>p." + esc(c.pages[0]) + "</small>" : "") + "</div>" + (key ? '<span class="tgr-keep">' + esc(key) + "</span>" : "") +
+          '<div class="tgr-more">' + (c.full && c.full !== c.name ? '<span class="tgr-full">' + esc(c.full) + "</span>" : "") + (c.def ? '<span class="tgr-def">원문 · ' + esc(c.def) + "</span>" : "") + (c.trap ? '<span class="tgr-trap"><b>함정</b>' + esc(c.trap) + "</span>" : "") + "</div>" +
+          (key ? '<div class="tgr-self"><button type="button" data-v="0">기억나요</button><button type="button" data-v="1">가물가물</button></div>' : "") + "</li>";
+      }).join("") + "</ul></div>" +
+      '<div class="tgr-card"><p class="tgr-k">빠짐없이 봤어요 <em>' + ok + " / " + all.length + '</em></p><div class="tgr-bar" aria-hidden="true"><i style="width:' + Math.round((100 * ok) / Math.max(1, all.length)) + '%"></i></div><ul class="tgr-cover">' +
+      all.slice(0, 24).map(function (c) {
+        var y = !!have[c.id];
+        return '<li class="' + (y ? "y" : "n") + '"><i aria-hidden="true">' + (y ? '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>' : "") + "</i><span>" + ((+c.w || 0) >= 3 ? "★ " : "") + esc(clip(c.name, 22)) + "</span>" + (c.pages && c.pages.length ? "<small>p." + esc(c.pages.slice(0, 3).join(", ")) + "</small>" : "") + '<span class="sr">' + (y ? "봤어요" : "아직") + "</span></li>";
+      }).join("") + (all.length > 24 ? '<li class="n"><span>외 ' + (all.length - 24) + "개</span></li>" : "") + "</ul>" + (ok < all.length ? '<p class="tgr-note">남은 개념은 다음 편에서 이어서 볼 수 있어요.</p>' : "") + "</div></section>";
+    el.querySelectorAll(".tgr-self").forEach(function (g) {
+      g.addEventListener("click", function (e) {
+        var b = e.target.closest("button"); if (!b) return;
+        var li = g.closest("li"), v = +b.dataset.v;
+        fuzzy(li.dataset.id, v);
+        li.classList.toggle("fz", v === 1); li.classList.toggle("ok", v === 0);
+        if (v === 1 && ST.toast) ST.toast("원문 정의와 함정을 펼쳐 뒀어요");
+      });
+    });
+    function onStat() { var slot = el.querySelector(".tgr-statslot"); if (slot) slot.innerHTML = statHtml(); }
+    W.addEventListener("st-stat", onStat);
+    return function () { W.removeEventListener("st-stat", onStat); el.innerHTML = ""; };
+  };
+
+  /* ======================= storage: LRU when localStorage is full ======================= */
+  /* called by the bundle when writing film.<key> fails. 1) drop the oldest saved page texts one by one,
+     2) then shrink the pictures of the oldest generated episodes (text, quiz and progress stay). */
+  ST.freeSpace = function (key, obj) {
+    var full = "film." + key, json;
+    try { json = JSON.stringify(obj); } catch (e) { return false; }
+    function tryWrite() { try { localStorage.setItem(full, json); return true; } catch (e) { return false; } }
+    var texts = [];
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf("st.tg.text.") === 0) { var at = 0; try { at = (JSON.parse(localStorage.getItem(k)) || {}).at || 0; } catch (e) {} texts.push({ k: k, at: at }); } } } catch (e) {}
+    texts.sort(function (a, b) { return a.at - b.at; });
+    var freed = 0;
+    while (texts.length) { try { localStorage.removeItem(texts.shift().k); freed++; } catch (e) {} if (tryWrite()) { ST.toast && ST.toast("저장 공간이 부족해 오래된 자료 글 " + freed + "개를 정리했어요"); return true; } }
+    if (key !== "made" || !obj || typeof obj !== "object") return false;
+    var decks = [];
+    (function walk(o, d) { if (!o || typeof o !== "object" || d > 8) return; if (o.v === "tg" && Array.isArray(o.cards) && !o.ex) { decks.push(o); return; } for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) walk(o[k], d + 1); })(obj, 0);
+    var shrunk = 0;
+    for (var j = 0; j < decks.length; j++) {
+      var changed = false;
+      decks[j].cards.forEach(function (c) { if (c.tge && c.tge.v && c.tge.v.type === "scene") { c.tge.v = { type: "big", w: clip(flat(c.title), 14), sub: "" }; changed = true; } });
+      if (!changed) continue;
+      shrunk++;
+      try { json = JSON.stringify(obj); } catch (e) { return false; }
+      if (tryWrite()) { ST.toast && ST.toast("저장 공간이 부족해 오래된 숏폼 " + shrunk + "편의 그림을 줄였어요"); return true; }
+    }
+    return false;
+  };
+  /* ======================= built-in examples, drawn by the engine ======================= */
+  function curve(f, x0, x1, Xf, Yf, n) { n = n || 40; var d = ""; for (var i = 0; i <= n; i++) { var x = x0 + ((x1 - x0) * i) / n; d += (i ? "L" : "M") + Xf(x).toFixed(1) + " " + Yf(f(x)).toFixed(1); } return d; }
+  var eX = function (q) { return 46 + q * 96; }, eY = function (c) { return 232 - c * 52; };
+  var EOQ_SVG = '<svg viewBox="0 0 360 290">' +
+    '<line x1="46" y1="232" x2="346" y2="232" class="s-ink thin" data-step="1"/><line x1="46" y1="232" x2="46" y2="14" class="s-ink thin" data-step="1"/>' +
+    '<text x="346" y="284" class="t-cap end" data-step="1">한 번에 주문하는 양 →</text><text x="54" y="24" class="t-cap" data-step="1">비용</text>' +
+    '<path d="' + curve(function (q) { return 1 / q; }, 0.27, 3.05, eX, eY) + '" class="s-accent thick" data-step="2" data-anim="draw"/>' +
+    '<text x="86" y="44" class="t-label accent b" data-step="2">주문비</text>' +
+    '<path d="' + curve(function (q) { return q * 0.5; }, 0, 3.05, eX, eY) + '" class="s-muted thick dash" data-step="3" data-anim="draw"/>' +
+    '<text x="346" y="180" class="t-label muted end" data-step="3">보관비</text>' +
+    '<path d="' + curve(function (q) { return 1 / q + q * 0.5; }, 0.36, 3.05, eX, eY) + '" class="s-ink thick" data-step="4" data-anim="draw"/>' +
+    '<text x="346" y="120" class="t-label end b" data-step="4">합계</text>' +
+    '<line x1="' + eX(1.414).toFixed(1) + '" y1="' + eY(1.414).toFixed(1) + '" x2="' + eX(1.414).toFixed(1) + '" y2="232" class="s-accent dash" data-step="5"/>' +
+    '<circle cx="' + eX(1.414).toFixed(1) + '" cy="' + eY(1.414).toFixed(1) + '" r="8" class="hl s-ink" data-step="5" data-anim="pop" data-loop="ring"/>' +
+    '<rect x="' + (eX(1.414) - 36).toFixed(1) + '" y="238" width="72" height="28" rx="10" class="accent" data-step="5"/><text x="' + eX(1.414).toFixed(1) + '" y="257" class="t-label on-accent mid b" data-step="5">EOQ</text>' +
+    "</svg>";
+  var EOQ_F_SVG = '<svg viewBox="0 0 360 300">' +
+    '<rect x="20" y="8" width="320" height="70" rx="18" class="accent-soft" data-step="1"/>' +
+    '<text x="180" y="54" class="t-big mid t-math" data-step="1" data-anim="pop">EOQ = √(2DS ÷ H)</text>' +
+    '<g data-step="2"><circle cx="44" cy="118" r="18" class="accent"/><text x="44" y="124" class="t-label on-accent mid b">D</text><text x="74" y="124" class="t-body">1년 동안 필요한 양</text></g>' +
+    '<g data-step="3"><circle cx="44" cy="168" r="18" class="accent"/><text x="44" y="174" class="t-label on-accent mid b">S</text><text x="74" y="174" class="t-body">한 번 주문할 때 드는 비용</text></g>' +
+    '<g data-step="4"><circle cx="44" cy="218" r="18" class="ink"/><text x="44" y="224" class="t-label on-ink mid b">H</text><text x="74" y="224" class="t-body">1개를 1년 보관하는 비용</text></g>' +
+    '<g data-step="5"><rect x="20" y="252" width="320" height="38" rx="12" class="hl-soft"/><text x="180" y="277" class="t-label mid">S는 위(분자), H는 아래(분모)에 있어요</text></g>' +
+    "</svg>";
+  var LAW_SVG = '<svg viewBox="0 0 360 312">' +
+    '<g data-step="1"><rect x="12" y="10" width="162" height="58" rx="14" class="surface"/><text x="93" y="45" class="t-label mid b">20년 동안</text></g>' +
+    '<g data-step="2"><rect x="186" y="10" width="162" height="58" rx="14" class="surface"/><text x="267" y="36" class="t-label mid b">내 것처럼</text><text x="267" y="56" class="t-cap mid">소유의 의사</text></g>' +
+    '<g data-step="3"><rect x="12" y="80" width="162" height="58" rx="14" class="surface"/><text x="93" y="106" class="t-label mid b">조용히</text><text x="93" y="126" class="t-cap mid">평온</text></g>' +
+    '<g data-step="4"><rect x="186" y="80" width="162" height="58" rx="14" class="surface"/><text x="267" y="106" class="t-label mid b">드러내 놓고</text><text x="267" y="126" class="t-cap mid">공연</text></g>' +
+    '<path d="M180 150 V188" class="s-muted thick" data-step="5" data-anim="draw"/><path d="M170 180 L180 192 L190 180" class="s-muted thick" data-step="5"/>' +
+    '<g data-step="5"><rect x="96" y="198" width="168" height="48" rx="14" class="hl"/><text x="180" y="228" class="t-label on-hl mid b">등기</text></g>' +
+    '<g data-step="6"><rect x="60" y="258" width="240" height="46" rx="14" class="accent"/><text x="180" y="287" class="t-label on-accent mid b">소유권을 얻어요</text></g>' +
+    "</svg>";
+  var LAW_CHAT_SVG = '<svg viewBox="0 0 360 260">' +
+    '<g data-step="1"><rect x="96" y="14" width="252" height="70" rx="20" class="accent"/><text x="118" y="44" class="t-body on-accent">20년 넘게 살았으니</text><text x="118" y="68" class="t-body on-accent">벌써 내 땅이죠?</text><text x="340" y="104" class="t-cap end">나</text></g>' +
+    '<g data-step="2"><rect x="12" y="122" width="270" height="94" rx="20" class="surface"/><text x="34" y="154" class="t-body">아직이에요.</text><text x="34" y="180" class="t-body"><tspan class="accent b">등기</tspan>를 마쳐야</text><text x="34" y="204" class="t-body">소유권을 얻어요.</text><text x="20" y="238" class="t-cap">선배</text></g>' +
+    '<circle cx="300" cy="170" r="22" class="hl" data-step="3" data-anim="pop" data-loop="pulse"/><text x="300" y="177" class="t-label on-hl mid b" data-step="3">!</text>' +
+    "</svg>";
+  var LAW245 = "민법 제245조(점유로 인한 부동산소유권의 취득기간) ① 20년간 소유의 의사로 평온, 공연하게 부동산을 점유하는 자는 등기함으로써 그 소유권을 취득한다.";
+  var EXS = [
+    {
+      id: "tgx1", kicker: "예시 · 대학 전공 교재", series: "공급사슬관리 9강 · EOQ", after: "주문비와 보관비가 반대로 움직이는 이유 말하기 / EOQ 공식으로 주문량 계산하기",
+      eps: [{
+        title: "경제적 주문량(EOQ)", pages: [17, 18, 19],
+        /* ops #24 (12/3): the 9강 opening line, the two cost words in blue */
+        hookTitle: "자주 시키면 {{배달비}}가,\n왕창 사면 {{창고비}}가 늘어요.\n딱 맞는 주문량은 몇 개일까요?",
+        concepts: [
+          { id: "e1", name: "주문비와 보관비", pages: [17], what: "자주 주문하면 주문비가, 많이 사 두면 보관비가 늘어요.", hook: "자주 시키면 배달비가, 왕창 사면 창고비가 늘어요. 딱 맞는 주문량은 몇 개일까요?", hookType: "예측", keep: "두 비용의 합이 가장 낮은 곳", def: "주문비용과 재고유지비용의 합이 최소가 되는 주문량", weight: 3, answer: "두 비용을 더한 합계가 가장 낮은 주문량, 예시에서는 200개예요" },
+          { id: "e2", name: "EOQ 공식", pages: [18], what: "두 비용의 합이 가장 작아지는 주문량을 구하는 공식이에요.", keep: "EOQ = √(2DS ÷ H)", def: "EOQ = √(2DS/H)", weight: 3, trap: "S가 4배면 EOQ도 4배라고 보기" }
+        ],
+        shorts: [
+          { kind: "concept", c: ["e1"], title: "두 비용은 반대로 움직여요", lines: ["주문량을 늘리면 ==주문비==는 줄고 보관비는 늘어요.", "둘을 더한 합계가 가장 낮은 곳이 답이에요."], visual: { svg: EOQ_SVG, alt: "주문량이 늘수록 주문비 곡선은 내려가고 보관비 직선은 올라간다. 두 비용을 더한 합계 곡선이 가장 낮은 점에 EOQ 표시" }, think: { what: "주문비와 보관비는 시소처럼 반대로 움직여요. 한쪽만 줄이면 다른 쪽이 커져요.", how: "두 선과 합계 곡선을 한 그래프에 겹쳐 그리면, 가장 낮은 점이 왜 답인지 바로 보여요." }, source: { page: 17, quote: "주문비용과 재고유지비용의 합이 최소가 되는 주문량" }, tag: "시험 포인트" },
+          { kind: "concept", c: ["e2"], title: "EOQ 공식", lines: ["기호 세 개만 알면 돼요.", "S는 루트 안 ==위쪽==, H는 아래쪽이에요."], visual: { svg: EOQ_F_SVG, alt: "EOQ = √(2DS ÷ H) 공식과 D, S, H 세 기호의 뜻" }, think: { what: "공식의 기호마다 뜻을 붙여 두면 외우지 않아도 읽혀요.", how: "공식을 맨 위에 두고 기호를 하나씩 풀어서, 어디가 분자이고 분모인지 남겨요." }, source: { page: 18, quote: "EOQ = √(2DS/H)" } },
+          { kind: "concept", c: ["e2"], title: "숫자로 풀어 봐요", lines: ["D 1,000개 · S 20,000원 · H 1,000원", "한 번에 ==200개==씩 주문하면 돼요."], visual: { type: "calc", rows: [{ t: "2 × 1,000 × 20,000 = 40,000,000", n: "2DS" }, { t: "40,000,000 ÷ 1,000 = 40,000", n: "÷ H" }, { t: "√40,000 = 200", n: "루트" }], ans: "EOQ = 200개" }, think: { what: "공식은 숫자를 넣어 한 줄씩 풀어 볼 때 남아요.", how: "계산을 한 줄에 한 단계씩, 마지막 답만 크게 보여 줘요." }, source: { page: 18, quote: "연간 수요 1,000개, 1회 주문비 20,000원, 단위당 연간 유지비 1,000원" } },
+          { kind: "quiz", c: ["e2"], quiz: { type: "mcq", q: "한 번 주문할 때 드는 비용 S가 4배가 되면 EOQ는?", opts: ["2배가 돼요", "4배가 돼요", "그대로예요", "절반이 돼요"], a: 0, why: "S는 루트 안에 있어요. √4 = 2라서 EOQ는 2배가 돼요.", hint: "공식에서 S가 어디에 들어 있는지 보세요." } }
+        ]
+      }]
+    },
+    {
+      id: "tgx2", kicker: "예시 · 자격증 민법", series: "민법 제245조 · 점유취득시효", after: "점유취득시효의 요건 네 가지 말하기 / 등기가 왜 필요한지 설명하기",
+      eps: [{
+        title: "점유취득시효", pages: [],
+        concepts: [
+          { id: "l1", name: "점유취득시효의 요건", pages: [], what: "20년, 소유의 의사, 평온, 공연. 네 가지를 채워야 해요.", hook: "남의 땅도 20년 쓰면 내 것이 될까요?", hookType: "착각", keep: "20년 · 소유의 의사 · 평온 · 공연", def: "20년간 소유의 의사로 평온, 공연하게 부동산을 점유하는 자는 등기함으로써 그 소유권을 취득한다.", weight: 3, answer: "네 요건을 채우고 등기까지 해야 내 것이 돼요" },
+          { id: "l2", name: "등기", pages: [], what: "조건을 채운 뒤 등기를 해야 소유권을 얻어요.", keep: "등기해야 소유권 취득", weight: 3, trap: "20년이 지나면 바로 소유권을 얻는다" }
+        ],
+        shorts: [
+          { kind: "concept", c: ["l1"], title: "네 가지 조건", lines: ["네 칸을 다 채운 다음", "==등기==까지 해야 내 것이 돼요."], visual: { svg: LAW_SVG, alt: "20년, 소유의 의사, 평온, 공연 네 칸이 채워지고 화살표가 등기로, 등기에서 소유권으로 이어진다" }, think: { what: "요건 네 개와 마지막 절차(등기)를 따로 기억해야 해요.", how: "네 칸을 체크리스트처럼 채운 뒤 한 단계 더 내려가게 그려서 순서를 남겨요." }, source: { page: 1, quote: LAW245 }, tag: "조문" },
+          { kind: "concept", c: ["l2"], title: "흔한 착각", lines: ["20년이 지나도 바로 내 땅은 아니에요.", "==등기==를 마쳐야 소유권을 얻어요."], visual: { svg: LAW_CHAT_SVG, alt: "나: 20년 넘게 살았으니 벌써 내 땅이죠? 선배: 아직이에요. 등기를 마쳐야 소유권을 얻어요." }, think: { what: "기간만 채우면 끝이라고 착각하기 쉬워요.", how: "친구와 나누는 대화로 착각을 그대로 보여 주고 바로 바로잡아요." }, source: { page: 1, quote: LAW245 } },
+          { kind: "quiz", c: ["l2"], quiz: { type: "mcq", q: "점유취득시효로 소유권을 얻으려면 마지막에 꼭 해야 하는 것은?", opts: ["등기", "20년치 세금 내기", "이웃의 동의 받기", "법원의 허가 받기"], a: 0, why: "제245조 ①은 '등기함으로써' 소유권을 취득한다고 적어요.", hint: "조문의 끝 '…함으로써' 앞을 보세요." } }
+        ]
+      }]
+    }
+  ];
+  if (X && X.packs) {
+    var ORDER = ["kor", "bio", "math", "eng", "hist", "law", "econ", "voca"];
+    EXS.push({
+      id: "tgx3", kicker: "예시 · 8과목 맛보기", series: "8과목 맛보기 · 자료마다 다른 그림", after: "같은 엔진이 과목마다 다른 그림을 설계하는지 보기",
+      eps: ORDER.filter(function (k) { return X.packs[k]; }).map(function (k) {
+        var pk = X.packs[k];
+        return { title: pk.plan.title, label: pk.label, pages: [], concepts: pk.plan.concepts, shorts: pk.shorts, plan: pk.plan };
+      })
+    });
+  }
+  var exMemo = null;
+  function buildExamples() {
+    if (exMemo) return exMemo;
+    exMemo = EXS.map(function (s) {
+      var decks = s.eps.map(function (ep) {
+        var plan = ep.plan || { title: s.series, design: { world: "" }, concepts: ep.concepts };
+        var shorts = E.validate(ep.shorts).deck.shorts;
+        var deck = toDeck(shorts, ep.concepts, plan, ep.pages, { ex: true, hookTitle: ep.hookTitle });
+        deck.title = clip(ep.title, 40);
+        if (s.id === "tgx2") deck.cards.forEach(function (c) { c.src = "민법 제245조 ①"; c.srcText = LAW245; delete c.p; });
+        return ST.normalizeDeck(Object.assign(deck, { ex: true }), ep.pages);
+      });
+      var lines = ["SERIES " + s.series, "AFTER " + s.after];
+      decks.forEach(function (d, i) {
+        lines.push("SHORT " + (i + 1) + " | " + d.title.replace(/[|\n]/g, " ") + " | concept=" + d.title.replace(/[|\n]/g, " "));
+        lines.push("STEP 1 " + (d.hook || "오늘의 질문").replace(/[|\n=>]/g, " ") + " => 질문으로 시작");
+        lines.push("STEP 2 핵심을 그림으로 => 이 자료에 맞춘 그림");
+        lines.push("STEP 3 확인 문제 => 바로 풀기");
+      });
+      return { id: s.id, kicker: s.kicker, planText: lines.join("\n") + "\n", decks: decks, raws: decks.map(ST.rawOf) };
+    });
+    return exMemo;
+  }
+  ST.exampleSeries = buildExamples;
+  ST.exampleDeck = function (id) {
+    var m = /^(tgx\d)(?:-(\d+))?$/.exec(String(id || ""));
+    if (!m) return null;
+    var s = buildExamples().filter(function (x) { return x.id === m[1]; })[0];
+    return s ? s.decks[(+m[2] || 1) - 1] || s.decks[0] : null;
+  };
+  ST.heroSlides = [
+    { src: "tgx1", deck: "tgx1", href: "#w-tgx1-1", name: "공급사슬관리 9강 EOQ", tag: "대학 전공 교재 · 예시", head: "자주 시키면 배달비가,\n왕창 사면 창고비가 늘어요", body: "딱 맞는 주문량은 몇 개일까요? 그래프 한 장으로 풀어 줘요." },
+    { src: "tgx3", deck: "tgx3-2", href: "#w-tgx3-2", name: "광합성", tag: "고등 생명과학 · 예시", head: "과정은 흐름으로,\n움직이며 보여 줘요", body: "그래프, 표, 그림, 공식, 대화 중 이 자료에 맞는 것만 골라요." },
+    { src: "tgx2", deck: "tgx2", href: "#w-tgx2-1", name: "민법 제245조 점유취득시효", tag: "자격증 · 민법 · 예시", head: "딱딱한 조문이\n네 칸으로 남아요", body: "지어낸 말 대신, 내 자료 원문을 짚어 설명해요." }
+  ];
+
+  /* How it works (demo side panel): the engine pipeline in plain words */
+  ST.hiwSteps = [
+    { t: "0. 자료 읽기 (이 기기)", d: "PDF를 이 기기에서 쪽마다 글자로 읽어요. 파일은 서버에 보내지 않고, 고른 범위의 글자만 보내요." },
+    { t: "1. 이 자료만을 위한 설계 (생각 단계)", d: "AI가 자료 전체를 먼저 읽고, 고를 메뉴 없이 이 자료에 맞는 시각 언어를 처음부터 정해요. 그래프, 표, 그림, 공식, 대화 중 무엇이 맞는지, 개념마다 무엇을 그리고 어떻게 움직일지 적어요. 만드는 화면에서 이 설계가 실시간으로 보여요." },
+    { t: "2. 편마다 그림 그리기", d: "개념 2~3개를 1분 안팎의 한 편으로 묶고, 설계대로 개념마다 그림(SVG)을 직접 그려요. 쉬운 해요체, 한 장에 생각 하나, 일상 비유, 핵심어 형광펜, 헷갈리는 점을 찌르는 확인 문제까지 함께 써요." },
+    { t: "3. 화면에 맞추기 (엔진)", d: "글자 위치·크기·색·등장 순서는 엔진이 정해요. 제목은 넘치면 줄이고, 그림 속 글자는 13px 아래로 내려가지 않아요. 그림은 읽는 순서대로 약 2.4초 안에 그려지고, 돌아온 카드는 완성된 모습으로 보여요. 라이트·다크 모두 같은 규칙이에요." },
+    { t: "비용과 시간", d: "설계에 한 번, 편마다 한 번 Claude를 불러요. 첫 편은 보통 1분 안팎이면 나오고, 나머지는 보는 동안 계속 만들어요." }
+  ];
+
+  /* ======================= dev-only mock sample (?mock=1) ======================= */
+  if (MOCK) {
+    var prevClaude = W.claude;
+    var lastPlan = null;
+    var sleep = function (ms, sig) { return new Promise(function (res, rej) { var t = setTimeout(res, ms); if (sig) sig.addEventListener("abort", function () { clearTimeout(t); rej({ code: "cancelled" }); }, { once: true }); }); };
+    var stream = async function (text, o, think) {
+      o = o || {};
+      await sleep(think, o.signal);
+      var step = Math.max(40, Math.ceil(text.length / 24)), out = "";
+      for (var i = 0; i < text.length; i += step) { out += text.slice(i, i + step); if (o.onText) try { o.onText({ text: out, delta: text.slice(i, i + step) }); } catch (e) {} await sleep(qs.get("fast") === "1" ? 5 : 90, o.signal); }
+      return out;
+    };
+    var words = function (t) {
+      var seen = {};
+      return String(t).split(/\s+/).map(function (w) { return w.replace(/[^가-힣A-Za-z0-9]/g, "").replace(/(은|는|이|가|을|를|의|에|와|과|도|로|으로|에서|이다|이며|하고|한다|해요)$/, ""); })
+        .filter(function (w) { if (w.length < 2 || w.length > 7 || !/[가-힣]/.test(w) || seen[w]) return false; seen[w] = 1; return true; });
+    };
+    var HT = ["착각", "숫자", "장면", "예측", "결과"];
+    /* list-shaped page: many short "term - meaning" / "term | meaning" lines */
+    var listRows = function (text) { return String(text).split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return /^[^\s].{0,24}\s(?:[-:|=]|–)\s.+/.test(l) || /\s\|\s/.test(l); }).map(function (l) { var m = l.split(/\s(?:[-:|=]|–)\s/); return { w: m[0].trim().slice(0, 18), m: m.slice(1).join(" ").trim().slice(0, 24) }; }); };
+    var mockPlan = function (prompt) {
+      var parts = String(prompt).split(/\n\[p\.(\d+)\][^\n]*\n/);
+      var pages = [];
+      for (var i = 1; i < parts.length; i += 2) pages.push({ n: +parts[i], text: String(parts[i + 1] || "").split(/\n\n\[p\./)[0] });
+      var concepts = [];
+      /* 그림 쪽: a page with no text is only taught when its photo came along ([p.N 그림]); &uncite=5,7 drops pages on purpose */
+      var uncite = (qs.get("uncite") || "").split(",").map(Number).filter(Boolean);
+      pages = pages.filter(function (p) { return uncite.indexOf(p.n) < 0 && (p.text.trim() || prompt.indexOf("[p." + p.n + " 그림]") >= 0); });
+      pages.forEach(function (p) { if (!p.text.trim()) p.text = "p." + p.n + " 그림 내용\n첨부한 사진 [p." + p.n + " 그림]에서 읽은 도식의 이름표와 사례를 정리해요."; });
+      pages.slice(0, 12).forEach(function (p, j) {
+        var lines = p.text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+        var head = (lines[0] || "").replace(/^[\d.\s]+/, "");
+        var name = head.slice(0, 16) || "개념 " + (j + 1);
+        var rows = listRows(p.text);
+        var sent = (lines.slice(1).join(" ").split(/(?<=[.다요])\s/)[0] || head).slice(0, 70);
+        var star = /★|시험|중요|기출/.test(p.text);
+        var w = words(lines.slice(1).join(" "));
+        var trapL = ((p.text.match(/(?:함정|오답|착각)[^\n]*?[:：]\s*([^\n]{6,80})/) || [])[1] || "").replace(/\s*[(（][^)）]*[)）]?/g, "").replace(/[.。]\s*$/, "").slice(0, 40);
+        var starL = ((p.text.match(/(?:★|시험 포인트|중요)[^\n:：]*[:：]\s*([^\n.]{6,60})/) || [])[1] || "").trim();
+        var cut = function (t, n) { t = String(t || "").replace(/\s+/g, " ").trim(); if (t.length <= n) return t; var k = t.lastIndexOf(" ", n); return t.slice(0, k > 6 ? k : n); };
+        var c = { id: "c" + (concepts.length + 1), name: name, full: head.length > 16 ? head.slice(0, 60) : "", pages: [p.n], weight: star ? 3 : 2, hook: "", hookType: HT[concepts.length % 5], answer: sent.slice(0, 48), what: sent, def: sent.slice(0, 110), keep: cut(starL || sent.split(/[,，]|(?<=[고며])\s/)[0], 22) || name, confuse: (w[1] || "비슷한 말") + "과 헷갈려요", trap: trapL || (star ? (w[0] || name) + "만 있으면 끝이라고 생각하기 쉬워요" : ""), exam: "", fun: "", analogy: j % 2 ? "" : "줄 서서 차례로 들어가는 버스 같아요", limit: j % 2 ? "" : "실제로는 순서를 건너뛰는 경우도 있어요", how: "핵심 낱말 세 개를 흐름으로 이어 보여 줘요", visual: (w.slice(0, 3).join(" → ") || head) + " 흐름 그림", motion: "등장만", qs: [], span: "", _w: w };
+        var HK = { "착각": (w[0] || name) + "만 보면 끝? 아니에요", "숫자": "핵심은 딱 " + Math.min(3, Math.max(2, w.length)) + "단계예요", "장면": "시험 전날 밤, 이 그림 하나면 돼요", "예측": "먼저 찍어 보세요: 마지막은 " + (w[2] ? "무엇?" : "어디?"), "결과": "결과는 " + (w[2] || "하나") + ", 이유는 지금부터" };
+        c.hook = HK[c.hookType];
+        if (rows.length >= 5) { c.span = rows[0].w + "~" + rows[rows.length - 1].w; c.count = rows.length; c._rows = rows; c.keep = rows.length + "개, 헷갈리는 짝부터"; c.trap = rows[0].w + "와 " + rows[1].w + "를 바꿔 쓰기 쉬워요"; c.hook = "비슷하게 생긴 " + rows.length + "개, 짝으로 외워요"; c.hookType = "숫자"; c.analogy = ""; c.limit = ""; }
+        concepts.push(c);
+      });
+      return { title: (concepts[0] && concepts[0].name) || "학습 자료", material: { what: "쪽마다 개념 하나를 설명하는 일반 교양 자료예요.", who: "처음 배우는 대학생", form: "강의 자료", goal: "개념마다 핵심을 한 줄로 말할 수 있어요.", order: "자료 순서를 따라가요." }, hard: ["비슷한 용어를 헷갈려요"], fun: ["흐름이 눈에 보이면 쉬워요"], design: { world: "개념마다 낱말 상자가 차례로 이어지는 흐름 지도", style: "상자와 화살표, 핵심은 노란 형광", terms: "용어는 상자 안에", formulas: "", examples: "자료 속 예만", quotes: "", dialogue: "쓰지 않아요", quizStyle: "헷갈리는 짝을 고르는 객관식과 OX", motion: "상자가 하나씩 나타나요", tone: "다정하게" }, concepts: concepts };
+    };
+    var flowSvg = function (w, name, j) {
+      var a = esc(w[0] || name), b = esc(w[1] || "핵심"), c = esc(w[2] || "결과");
+      if (j % 2) return '<svg viewBox="0 0 360 280"><circle cx="180" cy="140" r="58" class="accent" data-step="1" data-anim="pop"/><text x="180" y="146" class="t-label on-accent mid b" data-step="1">' + esc(name.slice(0, 7)) + '</text>' +
+        '<line x1="132" y1="104" x2="84" y2="64" class="s-muted" data-step="2"/><rect x="12" y="30" width="132" height="44" rx="14" class="surface" data-step="2"/><text x="78" y="58" class="t-label mid" data-step="2">' + a + '</text>' +
+        '<line x1="228" y1="104" x2="276" y2="64" class="s-muted" data-step="3"/><rect x="216" y="30" width="132" height="44" rx="14" class="surface" data-step="3"/><text x="282" y="58" class="t-label mid" data-step="3">' + b + '</text>' +
+        '<line x1="180" y1="198" x2="180" y2="222" class="s-muted" data-step="4"/><rect x="104" y="222" width="152" height="46" rx="14" class="hl" data-step="4" data-loop="pulse"/><text x="180" y="251" class="t-label on-hl mid b" data-step="4">' + c + "</text></svg>";
+      return '<svg viewBox="0 0 360 300"><rect x="20" y="16" width="320" height="64" rx="18" class="surface" data-step="1"/><text x="180" y="55" class="t-label mid b" data-step="1">' + a + '</text>' +
+        '<path d="M180 84 V112" class="s-accent thick" data-step="2" data-anim="draw"/><rect x="20" y="118" width="320" height="64" rx="18" class="accent-soft" data-step="2"/><text x="180" y="157" class="t-label accent mid b" data-step="2">' + b + '</text>' +
+        '<path d="M180 186 V214" class="s-accent thick" data-step="3" data-anim="draw"/><rect x="20" y="220" width="320" height="64" rx="18" class="accent" data-step="3" data-loop="pulse"/><text x="180" y="259" class="t-label on-accent mid b" data-step="3">' + c + "</text></svg>";
+    };
+    var mockBatch = function (prompt) {
+      var ids = ((String(prompt).match(/\[\[TGE1203:BATCH ids=([^\]]+)\]\]/) || [])[1] || "").split(",");
+      var plan = lastPlan || { concepts: [] };
+      var cs = ids.map(function (id) { return plan.concepts.filter(function (c) { return c.id === id; })[0] || { id: id, name: "개념", pages: [1], what: "", _w: [] }; });
+      var out = [];
+      cs.forEach(function (c, j) {
+        var w = c._w || [];
+        if (c._rows) {
+          /* list concept: at most 4 items a card, alternating reveal list → contrast pair → quick match */
+          for (var r = 0; r < c._rows.length; r += 4) {
+            var grp = c._rows.slice(r, r + 4), mode = (r / 4) % 2;
+            if (mode === 0) out.push({ kind: "concept", c: [c.id], hook: r ? "" : c.hook, title: c._rows.length > 4 ? grp[0].w + " ~ " + grp[grp.length - 1].w : c.name, lines: ["뜻을 먼저 떠올리고 탭해요."], keep: r ? "" : c.keep, visual: { type: "vocab", items: grp.map(function (x) { return { w: x.w, m: x.m }; }) }, think: { what: c.what, how: "4개씩 끊어 떠올리게 해요" }, source: { page: c.pages[0], quote: grp[0].w + " " + grp[0].m } });
+            else out.push({ kind: "concept", c: [c.id], hook: "이 둘이 가장 헷갈려요", title: grp[0].w + " vs " + (grp[1] || grp[0]).w, lines: ["==" + grp[0].w + "==: " + grp[0].m, (grp[1] || grp[0]).w + ": " + (grp[1] || grp[0]).m], visual: { svg: '<svg viewBox="0 0 360 200"><rect x="12" y="20" width="160" height="150" rx="16" class="accent-soft" data-step="1"/><text x="92" y="100" class="t-label accent mid b" data-step="1">' + esc(grp[0].w.slice(0, 9)) + '</text><rect x="188" y="20" width="160" height="150" rx="16" class="surface" data-step="2"/><text x="268" y="100" class="t-label mid b" data-step="2">' + esc((grp[1] || grp[0]).w.slice(0, 9)) + '</text><text x="180" y="196" class="t-cap mid" data-step="3">VS</text></svg>', alt: "두 항목 대비" }, think: { what: c.confuse, how: "두 항목을 나란히 놓아요" }, source: { page: c.pages[0], quote: grp[0].w + " " + grp[0].m } });
+          }
+          var pr = c._rows.slice(0, 4).map(function (x) { return [x.w.slice(0, 12), x.m.slice(0, 18)]; });
+          if (pr.length >= 3) out.push({ kind: "quiz", c: [c.id], quiz: { type: "match", q: "짝을 이어 보세요", pairs: pr, src: "자료" } });
+          return;
+        }
+        var sh = { kind: "concept", c: [c.id], hook: j === 0 ? "" : c.hook, title: c.name, lines: [c.what.slice(0, 36), (w[0] || c.name) + "에서 ==" + (w[2] || "결과") + "==까지 이어져요."], keep: c.keep, visual: { svg: flowSvg(w, c.name, j), alt: c.name + " 흐름 그림" }, think: { what: c.what, how: c.how }, source: { page: c.pages[0] || 1, quote: c.what.slice(0, 90) }, tag: j === 0 ? "핵심" : "" };
+        if (c.analogy) sh.analogy = { t: c.analogy, limit: c.limit };
+        if (j === 1) sh.extra = "다른 교재에서는 단계를 더 잘게 나누기도 해요";
+        out.push(sh);
+      });
+      var c0 = cs.filter(function (c) { return !c._rows; })[0];
+      if (!c0) return { shorts: out };
+      var other = plan.concepts.filter(function (c) { return c.id !== c0.id; }).map(function (c) { return c.name; });
+      if (qs.get("quiz") === "mid" && out.length > 1) out.splice(1, 0, { kind: "quiz", c: [c0.id], quiz: { type: "mcq", q: "그림에서 맨 위 상자는?", opts: [(c0._w || [])[0] || c0.name, "결과", "하늘"], a: 0, why: "흐름은 맨 위 상자에서 시작해요.", ex: ["", "결과는 맨 아래예요.", "하늘은 가운데예요."], src: "자료" }, visual: { svg: '<svg viewBox="0 0 360 160"><rect x="20" y="20" width="320" height="50" rx="14" class="accent-soft"/><text x="180" y="52" class="t-label mid b">?</text><rect x="20" y="90" width="320" height="50" rx="14" class="surface"/></svg>' } });
+      var t = hash(ids.join()) % 3;
+      if (c0.trap) out.push({ kind: "quiz", c: [c0.id], quiz: { type: "ox", q: c0.trap, a: false, why: "흔한 함정이에요. " + (c0.keep || c0.what).slice(0, 40), hint: "기억할 것을 떠올려 보세요.", src: "자료" } });
+      else if (t === 0) out.push({ kind: "quiz", c: [c0.id], quiz: { type: "mcq", q: "'" + c0.what.slice(0, 40) + "' 이 설명에 맞는 개념은?", opts: [c0.name].concat(other.slice(0, 2)), a: 0, why: c0.name + "의 뜻이에요.", hint: "방금 본 첫 상자를 떠올려 보세요.", src: "자료" } });
+      else if (t === 1) out.push({ kind: "quiz", c: [c0.id], quiz: { type: "ox", q: c0.name + "은(는) " + ((c0._w || [])[0] || "핵심") + "에서 시작해요.", a: true, why: "흐름 그림의 첫 상자가 " + ((c0._w || [])[0] || "핵심") + "이었어요.", hint: "그림의 맨 위 상자를 떠올려 보세요.", src: "자료" } });
+      else out.push({ kind: "quiz", c: [c0.id], quiz: { type: "blank", t: "흐름의 마지막은 [[" + ((c0._w || [])[2] || "결과") + "]]이에요.", why: "흐름: " + ((c0._w || [])[0] || "처음") + " → " + ((c0._w || [])[1] || "핵심") + " → " + ((c0._w || [])[2] || "결과"), src: "자료" } });
+      return { shorts: out };
+    };
+    /* test hook: what each call received (images + their [p.N 그림] labels), read by test/fig.js */
+    var mockLog = function (kind, prompt, o) {
+      var imgs = (o && o.images) || [], labels = String(prompt).match(/\[p\.\d+ 그림\]/g) || [];
+      var ids = (String(prompt).match(/BATCH ids=([^\]]+)\]/) || [])[1] || "";
+      var rec = { kind: kind, ids: ids, model: (o && o.model) || "", tier: (o && o.modelTier) || "", images: imgs.length, types: imgs.map(function (b) { return (b && b.type) || "?"; }), bytes: imgs.map(function (b) { return (b && b.size) || 0; }), labels: labels.filter(function (x, i) { return labels.indexOf(x) === i; }), figRule: /그림 쪽\(|그림 쪽인데/.test(prompt) };
+      (W.__mockCalls = W.__mockCalls || []).push(rec);
+      try { console.info("[mock] " + JSON.stringify(rec)); } catch (e) {}
+    };
+    var mockSample = async function (input, o) {
+      var prompt = typeof input === "string" ? input : (input || []).map(function (m) { return m.content; }).join("\n");
+      if (/\[\[TGE1203:(PLAN|BATCH|OCR)/.test(prompt)) mockLog((prompt.match(/\[\[TGE1203:(PLAN|BATCH|OCR)/) || [])[1], prompt, o);
+      if (/\[\[TGE1203:OCR\]\]/.test(prompt)) { var ps = ((prompt.match(/학습 자료의 ([^쪽]+)쪽/) || [])[1] || "").match(/\d+/g) || []; return { text: JSON.stringify({ pages: ps.map(function (n) { return { p: +n, text: "[그림: p." + n + " 도식]\n설계상 결함 → 대체설계\n유형 | 판단 기준" }; }) }), truncated: false }; }
+      if (/\[\[TGE1203:PLAN\]\]/.test(prompt)) { lastPlan = mockPlan(prompt); return { text: await stream(JSON.stringify(lastPlan), o, 700), truncated: false }; }
+      if (/\[\[TGE1203:BATCH/.test(prompt)) {
+        mockSample.calls = (mockSample.calls || 0) + 1;
+        if (qs.get("fail") === "every") { await sleep(300, o && o.signal); throw { code: qs.get("code") || "upstream_error", message: "mock failure" }; }
+        if (qs.get("fail") === "batch" && !mockSample._failed) { mockSample._failed = 1; await sleep(400, o && o.signal); throw { code: "rate_limited", message: "mock rate limit" }; }
+        return { text: await stream(JSON.stringify(mockBatch(prompt)), o, 600), truncated: false };
+      }
+      if (prevClaude && prevClaude.use) { var f = await prevClaude.use("sample"); if (f) return f(input, o); }
+      return { text: "{}", truncated: false };
+    };
+    mockSample.json = async function (input, o) { return JSON.parse((await mockSample(input, o)).text); };
+    mockSample.limits = async function () { return { maxPromptBytes: 262144, images: { maxCount: +qs.get("imgmax") || 5, maxBytes: 20000000, mediaTypes: ["image/png", "image/jpeg"] }, modelTiers: ["quick", "default", "complex"] }; };
+    mockSample.mock = true;
+    W.claude = { use: async function (n) { return n === "sample" ? mockSample : prevClaude && prevClaude.use ? prevClaude.use(n) : null; } };
+  }
+})();
