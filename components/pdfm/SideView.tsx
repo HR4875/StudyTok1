@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { FLY_DUR, FLY_GAP, OX_REVEAL, blockBoxes, boxesOf, eqH, itemH, panelSec, panelsOf, type Box, type Fit, type Panel, type SBlock, type SideData, type SideItem, type Viz } from "@/lib/pdfm/side";
 import { continueSide, canContinue, resumeSeries } from "@/lib/pdfm/sideMake";
 import { getSeries, markResult, usePdfm } from "@/lib/pdfm/store";
-import { Diagram, Icon } from "./Diagram";
+import { Diagram, Icon, dl } from "./Diagram";
 import type { PageData, Pages } from "@/lib/pdfm/types";
 import "./pdfm.css";
 
@@ -555,6 +555,43 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       답 보기
                     </button>
                   ) : null}
+                </div>
+              ) : pn && pn.kind === "idea" && pn.idea ? (
+                <div key={i} className={"spanel sidea " + (dir > 0 ? "fwd" : "back")}>
+                  <FitBox room={BOT_END - win.botY - 70}>
+                    <p className="svhead">쉽게 이해하기</p>
+                    <div className={"siscene n" + pn.idea.sc.length}>
+                      {pn.idea.sc.map((x, j) => (
+                        <span key={j} className="sistep">
+                          {x.op ? (
+                            <span className="svin siop" style={dl(j * 2 - 1)}>
+                              {x.op}
+                            </span>
+                          ) : null}
+                          <span className="svin sific" style={dl(j * 2)}>
+                            <span className={"sicirc c" + (j % 3)}>
+                              <Icon name={x.i} size={pn.idea!.sc.length > 2 ? 92 : 112} color={["#0A5FC4", "#C2410C", "#15803D"][j % 3]} />
+                            </span>
+                            {x.l ? <b>{x.l}</b> : null}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    <p className="svin sit" style={dl(pn.idea.sc.length * 2 - 1)}>
+                      {math(pn.idea.t, 0)}
+                    </p>
+                    <p className="svin sie" style={dl(pn.idea.sc.length * 2)}>
+                      {rich(pn.idea.e)}
+                    </p>
+                    {pn.idea.eg ? (
+                      <div className="svin sieg" style={dl(pn.idea.sc.length * 2 + 2)}>
+                        <span className="siegl">
+                          <Icon name="lightbulb" size={34} color="#B45309" /> 예를 들면
+                        </span>
+                        <p>{rich(pn.idea.eg)}</p>
+                      </div>
+                    ) : null}
+                  </FitBox>
                 </div>
               ) : pn ? (
                 <div key={i} className={"spanel " + (dir > 0 ? "fwd" : "back") + (!pn.viz && pn.items.length && pn.items.length <= 3 && !fig && !pn.eq?.length ? " roomy" : "")}>

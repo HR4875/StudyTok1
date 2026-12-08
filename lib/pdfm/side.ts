@@ -4,7 +4,7 @@
 // 그래도 빠지면 블록 글을 그대로 올린다. 원문 칸은 따로 두지 않는다 (위 쪽이 원문이다).
 // 이 파일은 서버(경로)와 기기(만들기·재생) 양쪽에서 쓴다: pdf.js·DOM을 부르지 않는다.
 import type { Pages, PageData, Word } from "./types";
-import { ICONS, ICON_NAMES } from "./icons";
+import { ICONS, ICON_NAMES, pickIcon } from "./icons";
 
 /** AI가 고른 아이콘 이름 (목록에 있는 것만) */
 const iconOf = (x: unknown) => (typeof x === "string" && ICONS[x.trim()] ? x.trim() : undefined);
@@ -83,6 +83,19 @@ export interface SideCard {
   v?: Viz;
   /** 그림을 더 (긴 표를 나눈 것 등, 최대 2개) */
   more?: Viz[];
+  /** 쉽게 이해하기: 이 카드의 핵심 개념 하나를 그림 장면·쉬운 설명·일상 예시로 */
+  x?: Idea;
+}
+/** 쉽게 이해하기 장: AI는 아이콘 이름·짧은 꼬리표·글만 고르고, 장면 그림·움직임은 앱이 그린다 */
+export interface Idea {
+  /** 개념 (원문 용어) */
+  t: string;
+  /** 쉬운 설명 1~2문장 */
+  e: string;
+  /** 일상 예시 한 문장 */
+  eg?: string;
+  /** 장면: 아이콘(i)과 꼬리표(l), 사이 기호(op: 앞 아이콘과의 관계) 1~3개 */
+  sc: { i: string; l?: string; op?: string }[];
 }
 export interface SideScript {
   title: string;
@@ -612,7 +625,8 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 자료는 PDF 쪽(강의 슬라이드일 수도 있다)을 블록으로 나눈 것이다. [번호] = 블록 번호, # = 제목, 〈곁글〉 = 쪽 옆 상자, 〈같은 줄: X〉 = 왼쪽 단계 그림의 X와 같은 줄에 있는 글 (그 글은 X 단계·행에 속한다. 풀이에 다른 단계를 쓰지 않는다).
 〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리를 잘라 온 것이다. 글자가 깨졌으면 이미지를 믿어라. 〈사진·이미지 n〉은 작게 줄인 사진·만화다.
 〈표〉 블록은 행을 " / ", 칸을 " | "로 이은 것이다.
-화면 위쪽에 원본 쪽이 그대로 보이고, 네가 고른 낱말이 쪽에서 아래로 날아와 "낱말 = 쉬운 말" 한 줄이 된다. 그림(v)은 앱이 코드로 그리고 움직인다.
+화면 위쪽에 원본 쪽이 그대로 보이고, 네가 고른 낱말이 쪽에서 아래로 날아와 "낱말 = 쉬운 말" 한 줄이 된다. 그다음 "쉽게 이해하기" 장(x: 그림 장면 + 쉬운 설명 + 일상 예시)과 그림(v)이 뜬다. 그림은 앱이 코드로 그리고 움직인다.
+학생들이 "요약만 있고 개념이 이해가 안 된다, 재미없다, 그림이 없다"고 했다. 항목은 시험용 요약, x는 처음 배우는 학생이 "아, 그런 거구나" 하게 만드는 선생님 설명이다.
 
 할 일: 블록을 앞에서부터 차례대로 카드로 묶고, 카드마다 항목(items)과 그림(v)을 쓴다.
 - 카드 = 한 쪽 안의 이어진 블록 묶음. 모든 블록 번호가 정확히 한 카드에, 늘 커지는 차례로.
@@ -632,6 +646,11 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 - s 말투: 최대한 짧게 요약형. "= 뜻", "→ 결과", "A↑ → B↓", "vs". 끝은 명사형(~함·~음·~됨·~임), 존댓말 금지. 한 항목 20자 안팎.
   예: ["Halo","= 하나 좋으면 전부 좋게 봄"] ["공정성에 대한 의심","= 권위 손상"]
   문장형은 요약만으론 이해 안 되는 곳(낯선 개념, 왜 그런지)에만 한 문장. 같은 말 되풀이 금지. MZ 말투는 가끔만 ("국룰", "찐").
+- x (쉽게 이해하기): 쪽마다 1개, 그 쪽에서 가장 중요한 개념이 든 카드에 (정의·개념·이유·과정·비교가 있는 쪽. 표지·목차·학습 목표 나열·꾸밈 그림만 있는 쪽은 없음).
+  {"t":"Halo","e":"한 가지가 좋으면 나머지도 다 좋아 보이는 착각이에요. 그래서 평가가 한쪽으로 쏠려요.","eg":"발표 잘한 조원이니까 자료 조사도 잘했겠지 하고 점수 주는 것","sc":["star:장점 하나","→","thumbs-up:다 좋게 봄"]}
+  t = 그 카드의 핵심 개념 (원문 용어 그대로). e = 쉽게 말해 무엇인지 + 왜 그런지·왜 중요한지, 1~2문장 60자 안팎, 해요체(~예요·~해요), 전문 용어 없이 중학생도 알게. 항목 s를 그대로 되풀이하지 마라 (항목은 요약, e는 이해). eg = 대학생 일상(알바·카페·동아리·조별 과제·배달 앱·게임·자취)에 빗댄 예시 한 문장 40자 안팎, 숫자 금지, 재밌게. sc = 개념을 보여 주는 장면 아이콘 1~3개 ("아이콘:꼬리표 6자 안팎", 아이콘은 아래 이름만), 아이콘 사이 기호는 → + vs ≠ = ↔ 중 하나.
+  sc는 원문 단계를 줄이거나 바꿔 보이지 마라 (4단계 이상 과정이면 단계를 그리지 말고 개념 하나를 그린다: ["route:차례로 거치는 과정"]).
+  e·eg는 원문 뜻과 같아야 한다 (원문에 없는 사실·숫자·법 내용·단계 수 금지, 원문 조건을 뒤집지 마라). eg는 일상 비유일 뿐 원문 사례인 척하지 마라.
 - 셋째 값 1 = 시험에 꼭 나올 핵심 (정의·식·결론·판정 규칙). 카드마다 1~2개만.
 - 숫자·기호·조항 번호는 자료(이미지 포함)에 있는 것만, 한 글자도 바꾸지 마라.
 - skip: 쪽 머리말·꼬리말·쪽 표시·저작권·강의자 이름처럼 공부할 게 없는 짧은 블록 번호만. 표·그림·식 안은 skip 금지.
@@ -670,7 +689,7 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 - sum은 시험에 나올 비교·정의·순서를 담아라 (단계가 있으면 단계 이름까지, 최대 8줄). hook: 첫 화면 한 줄 질문 (궁금하게, 30자 이내, 원문에 있는 내용으로만 — 원문에 없는 인과를 만들지 마라). ans: hook의 답 한 줄 (40자 이내). sum: 이 자료 핵심 4~6줄 (큰 주제(쪽 제목)마다 1줄, 흐름은 한 줄에 다) (줄마다 25자 안팎, "A = B" 꼴).
 - ox: 편마다 4~6문제 (시험에 나올 내용이 많은 쪽부터, 쪽당 최대 1문제. 학습 목표·Agenda·목차·표지·꾸밈 그림 쪽은 금지) {"p":쪽,"b":근거 블록 번호,"q":"…","a":true,"why":"이유 한 문장"}. 시험에 나올 개념·대비·조건·적용 사례로 (예: "새 직원이 같은 일을 빨리 배우게 하는 건 Development다"). O와 X는 비슷한 수로 (X = 헷갈리는 짝 바꿔치기: A의 특징을 B라고 하기, 조건 빼기). 원문의 질문 슬라이드는 OX로 바꿔 낸다. 편마다 사례형 1개 이상 ("모든 직원에게 높은 점수를 준 평가자 = 관대화 오류다"). 표지·그림만·목차 쪽은 OX 없음. why는 왜 맞고 틀린지 완결된 한 문장 (30자 안팎) (X면 바른 답과 헷갈린 짝을 함께: "그건 Training의 특징이고, Development는 미래 직무 준비임"). 자료 밖 상식·과목 밖 문제 금지. 학생이 이 편 화면(항목·그림)만 보고 맞힐 수 있는 것만 (근거 블록 글에 답이 있어야 함). 정의를 그대로 되묻는 쉬운 문제보다 헷갈리는 짝·조건·사례 적용을 묻는다 (사례형 편마다 2개 이상). 원문 문장을 그대로 옮긴 O 문제, 원문이 답을 정하지 않은 토론 질문(Q.)·논쟁거리 분류(예: 권고사직이 자발인지), 각주·"앞에서 다룸" 같은 메타 문제 금지. 원문에 질문(Q., ?)이 있으면 그 답을 묻는 문제 1개, 두 쪽 내용을 잇는 문제 1개. 표 내용을 묻는 문제는 표 칸 낱말 그대로 쓴다. "항상·절대·모든" 같은 절대어로 답이 드러나게 하지 마라. 편마다 1문제는 헷갈리는 이웃 개념을 바꿔 넣은 변별형 (예: "Results 접근법은 필요한 행동에 대한 구체성도 높다" → X). 상황 문제는 조건을 빠짐없이 (예: "같은 도구로 시간 간격을 두고").
 
-출력은 JSON 하나만 (줄바꿈·띄어쓰기 없이 짧게): {"title":"…","hook":"…","ans":"…","sum":["…"],"skip":[3],"cards":[{"b":[1,2],"items":[["Training","= 지금 일에 필요한 능력 키움",1],["Development","= 미래에 필요한 능력 준비"]],"v":{"k":"vs","a":{"t":"Training","pts":["현재 직무","즉시"]},"b":{"t":"Development","pts":["미래 직무","장기"]}}}],"ox":[{"p":1,"b":2,"q":"Development는 지금 직무의 부족한 점을 고친다","a":false,"why":"지금 직무의 부족함을 고치는 건 Training이고, Development는 미래 직무를 준비함"}]}`;
+출력은 JSON 하나만 (줄바꿈·띄어쓰기 없이 짧게): {"title":"…","hook":"…","ans":"…","sum":["…"],"skip":[3],"cards":[{"b":[1,2],"items":[["Training","= 지금 일에 필요한 능력 키움",1],["Development","= 미래에 필요한 능력 준비"]],"v":{"k":"vs","a":{"t":"Training","pts":["현재 직무","즉시"]},"b":{"t":"Development","pts":["미래 직무","장기"]}},"x":{"t":"Training","e":"지금 맡은 일을 더 잘하게 가르치는 거예요. 효과가 바로 업무에서 보여요.","eg":"새 알바생에게 포스기 쓰는 법부터 알려 주는 것","sc":["user:직원","+","graduation-cap:지금 일 배움"]}}],"ox":[{"p":1,"b":2,"q":"Development는 지금 직무의 부족한 점을 고친다","a":false,"why":"지금 직무의 부족함을 고치는 건 Training이고, Development는 미래 직무를 준비함"}]}`;
 
 /** 빠짐·오류 검수 (두 번째 호출, 늘 한다): 블록 원문과 지금 붙은 풀이를 나란히 받아, 빠진 내용은 더하고 틀린 풀이는 고친다 */
 export const FILL_PROMPT = `너는 빠짐·오류 검수 담당이다. 학생은 이 풀이만 보고 시험을 본다. 원문에 있는데 풀이에 없거나, 풀이가 원문과 다르면 학생이 틀린다.
@@ -687,7 +706,7 @@ export const FILL_PROMPT = `너는 빠짐·오류 검수 담당이다. 학생은
 출력은 JSON 하나만: {"items":[{"b":7,"t":"Q","s":"= 한 번 주문량"}],"fix":[{"b":9,"t":"H","s":"= 단위당 연간 재고유지비"}],"skip":[]}`;
 
 /** 출력 토큰 상한: 블록 수에 맞춘다 (블록당 항목 1~2개 ~40토큰 + 틀 + OX) */
-export const sideOutMax = (n: number) => Math.min(3200, 500 + n * 55);
+export const sideOutMax = (n: number) => Math.min(3600, 500 + n * 65);
 export const fillOutMax = (n: number) => Math.min(1500, 300 + n * 30);
 /** 편당 비용 상한 (두 호출 합, 재시도 포함) */
 export const SIDE_MAX_USD = 0.08;
@@ -760,6 +779,37 @@ export function splitViz(v: Viz): Viz[] {
     for (let i = 0; i < rows.length; i += n) out.push({ k: "table", head, rows: rows.slice(i, i + n) });
   }
   return out;
+}
+const IDEA_OPS = ["→", "+", "vs", "≠", "=", "↔"];
+/** 쉽게 이해하기 검사: 개념·설명이 있어야 하고, 설명·예시의 숫자는 카드 원문에 있는 것만 (없으면 예시를 버리고, 설명에 있으면 통째로 버린다).
+ *  장면 아이콘은 목록에 있는 것만 ("user:직원" 꼴), 못 쓰면 앱이 글에서 고른다 */
+export function ideaOf(x: unknown, src: string): Idea | undefined {
+  const o = (x || {}) as Record<string, unknown>;
+  const t = str(o.t, 30);
+  const e = cell(o.e, 110);
+  if (!t || !e) return undefined;
+  const nums = (y: string) => (y.match(/\d+(?:[.,]\d+)?/g) || []).filter((d) => !src.includes(d));
+  if (nums(e).length) return undefined;
+  let eg = cell(o.eg, 90);
+  if (eg && nums(eg).length) eg = "";
+  const sc: Idea["sc"] = [];
+  let op = "";
+  for (const y of Array.isArray(o.sc) ? o.sc : []) {
+    if (typeof y !== "string") continue;
+    const z = y.trim();
+    if (IDEA_OPS.includes(z.toLowerCase())) {
+      op = z.toLowerCase();
+      continue;
+    }
+    const [n, ...rest] = z.split(":");
+    const l = str(rest.join(":"), 12);
+    const i = iconOf(n) || pickIcon(l + " " + n);
+    if (!i || sc.length >= 3) continue;
+    sc.push({ i, ...(l ? { l } : {}), ...(sc.length ? { op: op || "→" } : {}) });
+    op = "";
+  }
+  if (!sc.length) sc.push({ i: pickIcon(t + " " + e) || "lightbulb" });
+  return { t, e, ...(eg ? { eg } : {}), sc };
 }
 /** 그림 검사: 모양이 맞고 비지 않은 것만. 막대 숫자는 카드 원문에 있는 숫자만 받는다 */
 export function vizOf(x: unknown, src: string): Viz | undefined {
@@ -1026,7 +1076,7 @@ const skippable = (b: SBlock | undefined, pages?: Pages) => {
 };
 
 /** 슬라이드 모양 설명 메모("(제목 배너)", "(빨간 글씨 강조)")는 학생에게 쓸모없다 */
-const META_RE = /\s*\((?:[^()]*?(?:배너|글씨|그림 상자|그림 속|슬라이드|이어지는 중간|강조 표시|이 쪽은|표지 그림|원문 문장|하위 주제|사용자 \d|[앞뒤] 쪽|장 제목|이미지 제목|이미지 표기|[행열] 머리|열 머리|이어짐|아래 양식|아젠다|어젠다|목차 항목|아래 항목))[^()]*\)/g;
+const META_RE = /\s*\((?:[^()]*?(?:배너|글씨|그림 상자|그림 속|슬라이드|이어지는 중간|강조 표시|이 쪽은|표지 그림|원문 문장|하위 주제|사용자 \d|[앞뒤] 쪽|장 제목|이미지 제목|이미지 표기|[행열] 머리|열 머리|이어짐|아래 양식|아젠다|어젠다|목차 항목|아래 항목|잘림|이어서 설명|제목 그림))[^()]*\)/g;
 const itemsOf = (x: unknown): SideItem[] =>
   (Array.isArray(x) ? x : [])
     // 짧은 꼴 ["t","s",1] (출력 토큰 절약)도 받는다
@@ -1042,7 +1092,7 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
   const cards: SideCard[] = [];
   let aiItems = 0;
   for (const c of Array.isArray(r.cards) ? r.cards : []) {
-    const o = (c || {}) as { b?: unknown; items?: unknown; v?: unknown };
+    const o = (c || {}) as { b?: unknown; items?: unknown; v?: unknown; x?: unknown };
     const ids = (Array.isArray(o.b) ? o.b : [])
       .map((x) => (typeof x === "string" ? parseInt(x, 10) : x))
       .filter((x): x is number => typeof x === "number" && byId.has(x) && !used.has(x))
@@ -1087,8 +1137,10 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
       };
       const vs = first ? (Array.isArray(o.v) ? o.v : [o.v]).slice(0, 3).map((x) => vizOf(x, src)).filter((x): x is Viz => !!x && !(deco && x.k !== "table") && !echo(x))
         .map((x) => (x.k === "flow" ? { ...x, steps: koFlow(x.steps) } : x)) : [];
+      // 쉽게 이해하기: 꾸밈 사진 카드에는 없고, 쪽마다 하나만 (화면·비용)
+      const idea = first && !deco && !cards.some((y) => y.p === p && y.x) ? ideaOf(o.x, src) : undefined;
       first = false;
-      cards.push({ p, b: part, items: items.map((it) => anchor(it, cb, pb, pages)).filter((it) => it.b == null || byId.get(it.b)!.p === p), ...(vs[0] ? { v: vs[0] } : {}), ...(vs.length > 1 ? { more: vs.slice(1) } : {}) });
+      cards.push({ p, b: part, items: items.map((it) => anchor(it, cb, pb, pages)).filter((it) => it.b == null || byId.get(it.b)!.p === p), ...(vs[0] ? { v: vs[0] } : {}), ...(vs.length > 1 ? { more: vs.slice(1) } : {}), ...(idea ? { x: idea } : {}) });
     }
   }
   // 잘린 출력: 카드 없이 항목만 → 블록마다 카드
@@ -1320,7 +1372,7 @@ export function sortItems(script: SideScript, _blocks: SBlock[], _pages: Pages):
 // ---------- 화면 아래 칸에 나눠 담기 ----------
 /** 아래 칸 한 장. kind: items(낱말 = 쉬운 말), viz(한눈에 그림), hook(첫 장 한 줄), ox(쪽 끝 OX) */
 export interface Panel {
-  kind: "items" | "viz" | "hook" | "ox";
+  kind: "items" | "viz" | "hook" | "ox" | "idea";
   p: number;
   items: SideItem[];
   /** 지금 장이 다루는 블록 (위 쪽에 옅은 노랑) */
@@ -1329,6 +1381,7 @@ export interface Panel {
   blocks: number[];
   viz?: Viz;
   ox?: OX;
+  idea?: Idea;
   /** 원본 식 그림을 같이 보일 식 블록 (그 식의 첫 항목이 든 장에서 한 번) */
   eq?: number[];
   /** 크게 보일 그림·표 블록 */
@@ -1437,12 +1490,13 @@ export function panelsOf(blocks: SBlock[], script: SideScript, fit: Fit): Panel[
         if (newFig) fig = b!.id;
         h += ih;
       }
-      // 카드가 끝나면 그 카드 블록은 다 본 것
-      if (c.v) {
+      // 카드가 끝나면 그 카드 블록은 다 본 것. 쉽게 이해하기 → 한눈에 그림 차례 (뜻을 먼저 잡고 구조를 본다)
+      if (c.v || c.x) {
         push();
         lastH = 1e9;
         c.b.forEach((id) => seen.add(id));
-        for (const v of [c.v, ...(c.more || [])].flatMap(splitViz)) out.push({ kind: "viz", p, items: [], hb: [...c.b], blocks: [...seen], viz: v });
+        if (c.x) out.push({ kind: "idea", p, items: [], hb: [...c.b], blocks: [...seen], idea: c.x });
+        for (const v of c.v ? [c.v, ...(c.more || [])].flatMap(splitViz) : []) out.push({ kind: "viz", p, items: [], hb: [...c.b], blocks: [...seen], viz: v });
       } else c.b.forEach((id) => seen.add(id));
     }
     push();
@@ -1554,6 +1608,8 @@ export const panelSec = (pn: Panel) =>
     ? 3.5
     : pn.kind === "ox"
       ? OX_REVEAL + 3.5
+      : pn.idea
+        ? Math.min(16, 3 + (pn.idea.e.length + (pn.idea.eg?.length || 0)) * 0.085)
       : pn.viz
         ? Math.min(14, 3 + vizN(pn.viz) * 1.1)
         : Math.min(18, Math.max(3.5, 1.2 + pn.items.length * FLY_GAP + pn.items.reduce((s2, it) => s2 + (it.filled ? it.t.length * 0.06 : it.s.length * 0.085), 0) + (pn.eq?.length || 0) * 1.5));
