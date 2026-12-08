@@ -1267,7 +1267,7 @@ export function mergeFill(script: SideScript, text: string, blocks: SBlock[], pa
     const card = script.cards.find((c) => c.b.includes(Number(x.b)));
     const at = card ? card.items.findIndex((y) => y.b === Number(x.b) && (nz(y.t) === nz(String(x.t)) || nz(y.t) === nz(labelOf(String(x.t))))) : -1;
     if (!card || at < 0) continue;
-    if (x.s.trim()) card.items[at] = { ...card.items[at], s: x.s.trim().slice(0, 160) };
+    if (x.s.trim()) card.items[at] = { ...card.items[at], s: x.s.replace(META_RE, "").trim().slice(0, 160) };
     else card.items.splice(at, 1);
     fixed++;
   }
@@ -1278,7 +1278,8 @@ export function mergeFill(script: SideScript, text: string, blocks: SBlock[], pa
     const bid = typeof x.b === "number" ? x.b : parseInt(String(x.b), 10);
     const card = script.cards.find((c) => c.b.includes(bid));
     if (!card || !byId.has(bid)) continue;
-    const a = anchor({ t: x.t.trim().slice(0, 40), s: x.s.trim().slice(0, 160), ...(x.k === 1 ? { k: 1 as const } : {}) }, [byId.get(bid)!], blocks.filter((b) => b.p === card.p), pages);
+    // 검수 항목도 첫 호출과 같이 슬라이드 모양 메모 괄호를 지운다 ("(장 제목)")
+    const a = anchor({ t: x.t.trim().slice(0, 40), s: x.s.replace(META_RE, "").trim().slice(0, 160), ...(x.k === 1 ? { k: 1 as const } : {}) }, [byId.get(bid)!], blocks.filter((b) => b.p === card.p), pages);
     if (a.b == null) a.b = bid; // 검수가 번호를 짚었으면 그 블록 풀이로 친다 (날아오지 않음)
     if (card.items.some((y) => y.b === a.b && nz(y.t) === nz(a.t) && nz(y.s) === nz(a.s))) continue;
     card.items.push(a);
