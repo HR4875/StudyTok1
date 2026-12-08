@@ -306,7 +306,6 @@
 .pdfm .sitem .ss.sub { font-weight: 600; font-size: 34px; color: var(--mute); padding-top: 14px; }
 .pdfm .sitem.sfill .schip { background: #F2F4F6; box-shadow: none; }
 .pdfm .sfly { position: absolute; z-index: 20; pointer-events: none; margin: 0; transform-origin: 0 0; will-change: transform; opacity: 1; }
-.pdfm .scur { animation-duration: .45s; }
 @keyframes ssin { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pdfm .sitem .ss { animation: none; } }
 
@@ -390,3 +389,97 @@
 .pdfm .sline.swarn { background: #FFF4E5; color: #B25E00; border-radius: 18px; padding: 14px 22px; font-weight: 700; } .pdfm .sline.swarn b { color: #B25E00; }
 .pdfm sup, .pdfm sub { font-size: .62em; line-height: 0; }
 .pdfm .send { gap: 14px; padding-top: 6px; } .pdfm .send .sbig { font-size: 54px; } .pdfm .send .sline { font-size: 32px; } .pdfm .send .sbtn { height: 88px; margin-top: 4px; }
+
+/* 12/8 코드로 그린 그림 (Diagram.tsx): 선은 그려지고, 조각은 차례로 뜬다 */
+.pdfm .dg { position: relative; width: 1000px; }
+.pdfm .dgsvg { position: absolute; left: 0; top: 0; overflow: visible; }
+.pdfm .dgdraw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: dgdraw .7s cubic-bezier(.4,.1,.2,1) both; }
+.pdfm .dgdraw.slow { animation-duration: 1.3s; }
+@keyframes dgdraw { to { stroke-dashoffset: 0; } }
+.pdfm .dglab { position: absolute; font: 800 38px/1.25 var(--F); color: var(--ink); letter-spacing: -.02em; word-break: keep-all; }
+.pdfm .dgi { flex: none; display: inline-block; vertical-align: middle; }
+.pdfm .dgmid { position: absolute; }
+.pdfm .dgnode { display: flex; flex-direction: column; align-items: center; gap: 6px; background: #fff; border-radius: 22px; padding: 14px 16px; box-shadow: 0 0 0 3px #D6E6FA, 0 8px 22px rgba(0,23,51,.08); }
+.pdfm .dgnode b { font-size: 36px; line-height: 1.2; }
+.pdfm .dgnum { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--blue); color: #fff; font: 800 26px/1 var(--F); }
+.pdfm .dgroot { display: flex; align-items: center; justify-content: center; gap: 14px; background: var(--blue); color: #fff; border-radius: 26px; padding: 22px 24px; }
+.pdfm .dgroot b { font-size: 42px; }
+.pdfm .dgcol { position: absolute; display: flex; flex-direction: column; gap: 12px; }
+.pdfm .dgkid { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; background: #E8F3FF; border-radius: 22px; padding: 18px 10px; font: 800 36px/1.25 var(--F); color: var(--ink); word-break: keep-all; }
+.pdfm .dgleaf { text-align: center; background: #F2F4F6; border-radius: 16px; padding: 10px 8px; font: 700 30px/1.3 var(--F); color: var(--ink); word-break: keep-all; }
+.pdfm .dgmx { width: 1000px; }
+.pdfm .dgmxgrid { display: grid; grid-template-columns: 180px 1fr 1fr; gap: 14px; }
+.pdfm .dgmxh { text-align: center; font: 800 34px/1.2 var(--F); color: var(--blue); padding: 6px 0; }
+.pdfm .dgmxv { display: grid; place-items: center; text-align: center; font: 800 32px/1.25 var(--F); color: var(--blue); word-break: keep-all; }
+.pdfm .dgmxc { min-height: 220px; display: grid; place-items: center; text-align: center; padding: 18px; border-radius: 24px; background: #F2F4F6; font: 800 38px/1.3 var(--F); color: var(--ink); word-break: keep-all; }
+.pdfm .dgmxc.a { background: #E8F3FF; } .pdfm .dgmxc.b { background: #FFEDEE; }
+.pdfm .dgaxis { display: block; margin: 0 0 10px; font: 800 28px/1 var(--F); color: var(--mute); }
+.pdfm .dgaxis.x { text-align: right; margin: 12px 0 0; }
+.pdfm .dgvt { font-size: 42px; } .pdfm .dgvt.a { color: var(--blue); } .pdfm .dgvt.b { color: #E5484D; }
+.pdfm .dgvx { font-size: 30px; font-weight: 700; word-break: break-word; }
+.pdfm .dgvx.mid { font-weight: 900; font-size: 38px; }
+.pdfm .dgbeam { animation: dgtilt 1s cubic-bezier(.3,.7,.2,1.2) both; }
+@keyframes dgtilt { from { transform: rotate(0); } to { transform: rotate(var(--deg)); } }
+.pdfm .dgpanw { position: absolute; width: 380px; animation: dgsink 1s cubic-bezier(.3,.7,.2,1.2) both; }
+@keyframes dgsink { from { transform: none; } to { transform: translateY(var(--dy)); } }
+.pdfm .dgpan { display: flex; flex-direction: column; align-items: center; gap: 8px; background: #F7F8FA; border-radius: 22px; padding: 16px; text-align: center; font: 700 32px/1.3 var(--F); color: var(--ink); word-break: keep-all; box-shadow: 0 6px 18px rgba(0,23,51,.08); }
+.pdfm .dgpan b { font: 800 40px/1.2 var(--F); }
+.pdfm .dgtilt { position: absolute; width: 120px; text-align: center; font: 900 90px/1 var(--F); color: var(--ink); background: #fff; border-radius: 50%; top: -40px !important; }
+.pdfm .dgpy { font-size: 36px; color: var(--ink); } .pdfm .dgpy.in { color: #fff; }
+.pdfm .dgcards { display: grid; grid-template-columns: 1fr; gap: 18px; }
+.pdfm .dgcards.two { grid-template-columns: 1fr 1fr; }
+.pdfm .dgcard { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 18px; row-gap: 4px; align-items: center; background: #F7F8FA; border-radius: 24px; padding: 20px 22px; }
+.pdfm .dgcardi { grid-row: span 2; display: grid; place-items: center; width: 84px; height: 84px; border-radius: 22px; background: #E8F3FF; }
+.pdfm .dgcard b { font: 800 38px/1.2 var(--F); color: var(--ink); word-break: keep-all; }
+.pdfm .dgcard span:not(.dgcardi) { font: 700 30px/1.3 var(--F); color: #4E5968; word-break: keep-all; }
+.pdfm .dgax { font-size: 30px; color: var(--mute); }
+.pdfm .dgcl { font-size: 34px; } .pdfm .dgcl.a { color: var(--blue); } .pdfm .dgcl.b { color: #E5484D; }
+.pdfm .dgnote { font-size: 32px; font-weight: 700; color: #4E5968; }
+.pdfm .dgtl { position: relative; display: flex; flex-direction: column; gap: 26px; padding-left: 70px; }
+.pdfm .dgtlline { position: absolute; left: 24px; top: 20px; bottom: 20px; width: 6px; border-radius: 3px; background: var(--blue); transform-origin: 50% 0; animation: svgrow .9s ease-out both; }
+.pdfm .dgtlrow { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.pdfm .dgtldot { position: absolute; left: -60px; top: 6px; width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 7px solid var(--blue); box-sizing: border-box; }
+.pdfm .dgtlrow b { font: 800 40px/1.25 var(--F); color: var(--ink); }
+.pdfm .dgtlrow span:not(.dgtldot) { font: 700 32px/1.3 var(--F); color: #4E5968; }
+.pdfm .dgflow { display: flex; flex-direction: column; gap: 34px; }
+.pdfm .dgstep { position: relative; display: flex; align-items: center; gap: 18px; background: #F2F4F6; border-radius: 22px; padding: 20px 24px; font: 800 40px/1.3 var(--F); color: var(--ink); word-break: keep-all; }
+.pdfm .dgdown { position: absolute; left: 46px; bottom: -34px; width: 6px; height: 34px; background: var(--blue); border-radius: 3px; transform-origin: 50% 0; animation: svgrow .3s ease-out both; }
+.pdfm .dgdown::after { content: ""; position: absolute; left: -9px; bottom: -6px; border: 12px solid transparent; border-top-color: var(--blue); border-bottom: 0; }
+.pdfm .svside .dgi { display: block; margin-bottom: 8px; }
+@media (prefers-reduced-motion: reduce) { .pdfm .dgdraw, .pdfm .dgbeam, .pdfm .dgpanw, .pdfm .dgtlline, .pdfm .dgdown { animation: none !important; stroke-dashoffset: 0; } .pdfm .dgbeam { transform: rotate(var(--deg)); } .pdfm .dgpanw { transform: translateY(var(--dy)); } }
+/* 12/8 EOQ 방식: 형광펜은 지금 들어 올리는 낱말에만 잠깐 (칠해졌다가 들어 올린 뒤 사라짐). 들어 올리는 조각은 실제 PDF 그림 */
+.pdfm .slift { background-repeat: no-repeat; background-color: #fff; border-radius: 8px; transform-origin: 0 0; outline: 3px solid rgba(10,95,196,.55); }
+.pdfm .scur { background: rgba(255,214,64,.6); box-shadow: none; animation: shlx 1.5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes shlx { 0% { transform: scaleX(0); opacity: 1; } 22% { transform: scaleX(1); opacity: 1; } 70% { transform: scaleX(1); opacity: .9; } 100% { transform: scaleX(1); opacity: 0; } }
+/* 12/8 넘기기·확인 문제·끝 화면 (팀장 피드백) */
+.pdfm.side .pchip.sideser { background: var(--blue); color: #fff; }
+.pdfm .shint { display: flex; align-items: center; justify-content: center; gap: 10px; animation: svin .4s both; color: var(--sub); }
+.pdfm .snudge { width: 22px; height: 22px; border-left: 5px solid var(--blue); border-top: 5px solid var(--blue); transform: rotate(45deg); animation: snudge 1.2s ease-in-out infinite; margin-top: 10px; }
+@keyframes snudge { 0%,100% { translate: 0 0; } 50% { translate: 0 -10px; } }
+.pdfm .soxb { position: relative; }
+.pdfm .soxb:first-child, .pdfm .soxb:last-child { color: var(--ink); }
+.pdfm .soxb.right { background: var(--blue); color: #fff; }
+.pdfm .soxb.wrong { background: #fff; color: #E5484D; box-shadow: inset 0 0 0 6px #E5484D; }
+.pdfm .soxb.dim { opacity: .45; }
+.pdfm .soxb:disabled { cursor: default; }
+.pdfm .soxtag { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font: 800 26px/1 var(--F); background: rgba(255,255,255,.92); color: var(--ink); padding: 8px 14px; border-radius: 999px; }
+.pdfm .soxb.wrong .soxtag { background: #E5484D; color: #fff; }
+.pdfm .soxres { display: flex; flex-direction: column; gap: 14px; background: #fff; border-radius: 24px; padding: 26px 28px; box-shadow: 0 0 0 2px #E5E8EB; animation: svin .35s both; }
+.pdfm .soxt { margin: 0; font: 800 46px/1.3 var(--F); color: var(--blue); }
+.pdfm .soxres.bad .soxt { color: var(--ink); }
+.pdfm .soxres.bad .soxt::before { content: "✕"; display: inline-grid; place-items: center; width: 50px; height: 50px; margin-right: 14px; border-radius: 50%; background: #E5484D; color: #fff; font-size: 30px; vertical-align: 4px; }
+.pdfm .soxres .soxwhy { font-size: 40px; }
+.pdfm .soxnote { margin: 0; font: 600 30px/1.4 var(--F); color: var(--sub); }
+.pdfm .soxnext { align-self: stretch; margin-top: 6px; }
+.pdfm .speek { align-self: center; height: 92px; padding: 0 48px; border: 0; border-radius: 999px; background: #F2F4F6; color: var(--ink); font: 800 36px/1 var(--F); cursor: pointer; animation: svin .4s both; }
+.pdfm .sres { display: flex; align-items: center; gap: 22px; width: 100%; text-align: left; background: #F2F4F6; border-radius: 24px; padding: 22px 26px; }
+.pdfm .sresi { flex: none; width: 76px; height: 76px; border-radius: 50%; background: var(--blue); display: grid; place-items: center; }
+.pdfm .sres b { display: block; font: 800 38px/1.3 var(--F); color: var(--ink); }
+.pdfm .sres em { display: block; font: 700 32px/1.4 var(--F); color: var(--sub); font-style: normal; }
+.pdfm .sends { width: 100%; display: flex; flex-direction: column; gap: 16px; }
+.pdfm .sends .sbtn { width: 100%; margin: 0; }
+.pdfm .sbtn.wait { background: #E8F3FF; color: var(--blue); display: inline-flex; align-items: center; justify-content: center; gap: 16px; cursor: default; }
+.pdfm .sspin { width: 34px; height: 34px; border-radius: 50%; border: 5px solid #B7D3F5; border-top-color: var(--blue); animation: sspin .9s linear infinite; }
+@keyframes sspin { to { transform: rotate(360deg); } }
+.pdfm .shome { font: 700 32px/1 var(--F); color: var(--sub); text-decoration: underline; text-underline-offset: 6px; padding: 14px; }
+.pdfm .sline b { color: var(--blue); }

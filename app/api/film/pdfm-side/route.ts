@@ -4,7 +4,7 @@
 // 첫 호출은 검수 몫(검수 입력 ≈ 첫 입력 + 첫 출력, 검수 출력 상한)을 남기고, 검수 호출은 기기가 알려 준 첫 호출 비용을 뺀 나머지 안에서.
 import { AiError, callText } from "@/lib/server/claude";
 import { isMock, jsonError, preflight, readJson } from "@/lib/server/http";
-import { FILL_PROMPT, SIDE_MAX_BYTES, SIDE_MAX_USD, SIDE_PROMPT, fillOutMax, imgTok, sideOutMax } from "@/lib/pdfm/side";
+import { FILL_PROMPT, PAGE_USD, SIDE_MAX_BYTES, SIDE_MAX_USD, SIDE_PROMPT, fillOutMax, imgTok, sideOutMax } from "@/lib/pdfm/side";
 import { estTok } from "@/lib/pdfm/types";
 
 export const runtime = "nodejs";
@@ -42,12 +42,17 @@ export async function POST(req: Request) {
   let spent = 0;
   let imgs: string[] = [];
   let imgT = 0;
+  /** 이 편 비용 상한: 기기가 문서 전체 예산(쪽당 PAGE_USD)에서 나눠 준 몫. 서버는 쪽 수 × 2.5배와 $0.08 안으로만 받는다 */
+  let cap = SIDE_MAX_USD;
   try {
-    const body = await readJson<{ input?: unknown; fill?: unknown; imgs?: unknown; spent?: unknown }>(req, 3_000_000);
+    const body = await readJson<{ input?: unknown; fill?: unknown; imgs?: unknown; spent?: unknown; cap?: unknown }>(req, 3_000_000);
     input = typeof body.input === "string" ? body.input : "";
     fill = body.fill === true;
     spent = typeof body.spent === "number" && isFinite(body.spent) ? Math.max(0, body.spent) : 0;
     if (!input.includes("## p")) throw new AiError("자료가 비어 있어요", "BAD_REQUEST", 400);
+    const nPages = (input.match(/^## p/gm) || []).length;
+    const want = typeof body.cap === "number" && isFinite(body.cap) ? body.cap : SIDE_MAX_USD;
+    cap = Math.min(SIDE_MAX_USD, nPages * PAGE_USD * 2.5, Math.max(0.006, want));
     const bytes = new TextEncoder().encode(input).length;
     if (bytes > SIDE_MAX_BYTES * (fill ? 1.7 : 1.1)) throw new AiError("자료가 너무 커요", "TOO_BIG", 413);
     n = (input.match(/^\[\d+\]/gm) || []).length;
@@ -65,15 +70,18 @@ export async function POST(req: Request) {
   }
   const user = `# 자료${imgs.length ? ` (첨부 이미지 ${imgs.length}장, 차례대로 이미지 1~${imgs.length})` : ""}\n${input}\n\nJSON만 출력. 코드 펜스 없이.`;
   const inTok = estTok(fill ? FILL_PROMPT : SIDE_PROMPT) + estTok(user) + imgT + 20;
+  // 지시문은 캐시로 읽는다 (같은 문서의 다음 편부터 0.1배). 실제 쓴 값은 usage로 기기 장부에 다시 맞춘다
+  const inUsd = (estTok(fill ? FILL_PROMPT : SIDE_PROMPT) * 0.15 + estTok(user) + imgT + 20) * IN;
   let maxTokens: number;
   if (!fill) {
     // 검수 몫: 검수 입력 ≈ 이 입력 + 이 출력, 검수 출력 상한
     const fillOut = fillOutMax(n);
-    const room = Math.floor((SIDE_MAX_USD - 0.002 - inTok * IN * 2 - fillOut * OUT) / (OUT + IN));
+    // 검수는 앱이 빈 곳을 찾을 때만 부른다: 검수 몫은 출력 상한의 1/4만 남긴다 (안 쓰면 다음 편으로 넘어감)
+    const room = Math.floor((cap - 0.001 - inUsd - (inUsd + fillOut * OUT) * 0.25) / (OUT + IN * 0.25));
     maxTokens = Math.min(sideOutMax(n), room);
-    if (maxTokens < OUT_MIN) return jsonError(413, "자료가 너무 커요", "TOO_BIG");
+    if (maxTokens < Math.min(OUT_MIN, 300 + n * 25)) return jsonError(413, "자료가 너무 커요", "TOO_BIG");
   } else {
-    const room = Math.floor((SIDE_MAX_USD - 0.001 - spent - inTok * IN) / OUT);
+    const room = Math.floor((cap - 0.0005 - spent - inUsd) / OUT);
     maxTokens = Math.min(fillOutMax(n), room);
     if (maxTokens < 150) return Response.json({ text: '{"items":[]}', usage: { usd: 0 }, model: "", ms: 0, skipped: true });
   }

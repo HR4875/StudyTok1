@@ -12,6 +12,7 @@ export interface Summary {
   created: number;
   quiz?: { right: number; total: number };
   done?: boolean;
+  series?: { sid: string; k: number; n: number };
 }
 
 const LIST_KEY = "st.pdfm.list";
@@ -99,7 +100,7 @@ export async function saveVideo(v: Omit<Video, "id" | "created">): Promise<strin
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const full: Video = { ...v, id, created: Date.now() };
   await put(full);
-  saveList([{ id, title: v.script.title || v.file, file: v.file, pages: Object.keys(v.pages).map(Number), created: full.created }, ...listVideos()].slice(0, 30));
+  saveList([{ id, title: v.script.title || v.file, file: v.file, pages: Object.keys(v.pages).map(Number), created: full.created, ...(v.series ? { series: v.series } : {}) }, ...listVideos()].slice(0, 60));
   return id;
 }
 
@@ -199,4 +200,42 @@ export function debugOn(): boolean {
   } catch {
     return false;
   }
+}
+
+// ---------- 시리즈 (한 PDF 전체를 여러 편으로, 12/8) ----------
+export type PartState = "wait" | "make" | "done" | "error";
+export interface Series {
+  sid: string;
+  file: string;
+  title?: string;
+  /** 편마다 쪽, 만든 영상 id, 상태 */
+  parts: { pages: number[]; id?: string; state: PartState; title?: string }[];
+  /** 문서 전체 예산과 쓴 돈 (달러): 디버그 창에만 */
+  budget: number;
+  usd: number;
+}
+const SER_KEY = "st.pdfm.series.";
+const sers = new Map<string, Series>();
+export function getSeries(sid: string): Series | null {
+  if (sers.has(sid)) return sers.get(sid)!;
+  try {
+    const v = JSON.parse(localStorage.getItem(SER_KEY + sid) || "null") as Series | null;
+    if (v) {
+      // 탭을 닫아 멈춘 편은 "만드는 중"이 아니다
+      v.parts.forEach((x) => x.state === "make" && (x.state = "wait"));
+      sers.set(sid, v);
+    }
+    return v;
+  } catch {
+    return null;
+  }
+}
+export function setSeries(v: Series) {
+  sers.set(v.sid, { ...v, parts: v.parts.map((x) => ({ ...x })) });
+  try {
+    localStorage.setItem(SER_KEY + v.sid, JSON.stringify(v));
+  } catch {
+    /* 저장 막힘: 메모리에만 */
+  }
+  bump();
 }

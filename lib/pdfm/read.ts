@@ -1,7 +1,7 @@
 "use client";
 // 원본 PDF 모션그래픽 만들기, 기기 쪽 (1202_C app.js에서 옮김): PDF를 기기에서 열어 쪽마다 단어 위치를 읽고,
 // 공식 기호가 가장 몰린 연속 1~3쪽을 앱이 고른다 (사용자에게 쪽 범위를 묻지 않는다). AI는 단어 목록만 받는다.
-import { figBoxes } from "./side";
+import { figBoxes, isPhoto } from "./side";
 import { getPdfJs, openPdf } from "@/lib/pdf";
 import { SEC, SEC_END, SEC_GOAL } from "./prompt";
 import { listed, secMap, type Concept, type ConceptKind, type PageData, type Pages, type Word } from "./types";
@@ -231,12 +231,14 @@ function estBytes(info: OpenDoc["info"], picked: number[]): number {
   return Math.round(bytesOf(t) * 1.06);
 }
 
-export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: number, n: number) => void, fixed?: number[]): Promise<OpenDoc> {
+export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: number, n: number) => void, fixed?: number[], only?: number[]): Promise<OpenDoc> {
   const doc = await openPdf(buf);
   const info: OpenDoc["info"] = {};
-  const n = Math.min(doc.numPages, 80);
-  for (let i = 1; i <= n; i++) {
-    onPage?.(i, n);
+  // 원문 나란히(시리즈)는 고른 쪽만 읽는다 (최대 400쪽). 모션그래픽은 앞 80쪽에서 고른다
+  const n = Math.min(doc.numPages, only ? 400 : 80);
+  const list = only && only.length ? only.filter((p) => p >= 1 && p <= n) : Array.from({ length: n }, (_, k) => k + 1);
+  for (const [k, i] of list.entries()) {
+    onPage?.(k + 1, list.length);
     try {
       const { ws: w, fn, cuts } = await words(doc, i);
       const side = sideOf(w, (await doc.getPage(i)).getViewport({ scale: 1 }).width);
@@ -246,7 +248,7 @@ export async function readDoc(buf: ArrayBuffer, name: string, onPage?: (i: numbe
     }
   }
   const fx = !!fixed && fixed.every((p) => p >= 1 && p <= n);
-  let picked = fx ? fixed! : pickBest(info, n);
+  let picked = fx ? fixed! : only ? list.slice(0, 1) : pickBest(info, n);
   // 3쪽 입력이 너무 크면 그 안의 연속 2쪽(공식 점수 합이 큰 쪽)으로 줄인다: 대본 한 번 값을 낮춰 재요청 여유를 남긴다
   const big = !fx && picked.length === 3 ? estBytes(info, picked) : 0;
   if (big > MAX_INPUT_BYTES) {
@@ -418,6 +420,8 @@ export async function pagesOf(o: OpenDoc, draw: Render = render): Promise<Pages>
       if (gray) {
         const fg = figBoxes(gray, ws, v.width, v.height);
         if (fg.length) d.figs = fg;
+        const ph = fg.map((b, i) => (isPhoto(gray, b, v.width) ? i : -1)).filter((i) => i >= 0);
+        if (ph.length) d.photos = ph;
       }
       for (const c of cs) {
         if (c.kind === "term") ctx.terms.add(normT(c.label));

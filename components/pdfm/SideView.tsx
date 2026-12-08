@@ -5,13 +5,16 @@
 // 쪽에는 지금 장의 줄을 노랗게, 이미 본 블록은 옅은 초록으로 칠하고, 오른쪽 위에 "이 쪽 n/m"을 둔다: 빠진 데가 없는지 눈으로 확인한다.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FLY_DUR, FLY_GAP, OX_REVEAL, blockBoxes, boxesOf, eqH, itemH, panelSec, panelsOf, type Box, type Fit, type Panel, type SBlock, type SideData, type SideItem, type Viz } from "@/lib/pdfm/side";
-import { continueSide, canContinue } from "@/lib/pdfm/sideMake";
-import { markResult } from "@/lib/pdfm/store";
+import { continueSide, canContinue, resumeSeries } from "@/lib/pdfm/sideMake";
+import { getSeries, markResult, usePdfm } from "@/lib/pdfm/store";
+import { Diagram } from "./Diagram";
 import type { PageData, Pages } from "@/lib/pdfm/types";
 import "./pdfm.css";
 
 const W = 1080;
 const H = 1920;
+/** OX: 이 초가 지나면 "답 보기" 버튼 (카운트다운은 보이지 않는다) */
+const OX_PEEK = 10;
 /** 쪽 창: 가로 1000, 세로는 쪽 비율대로 (세로 쪽은 높이 860에 맞춰 가운데) */
 const WIN_X = 40;
 const WIN_Y = 92;
@@ -24,6 +27,7 @@ export interface SideLoaded {
   title: string;
   pages: Pages;
   side: SideData;
+  series?: { sid: string; k: number; n: number };
 }
 
 /** 쪽마다 창 크기 (모든 쪽 중 가장 높은 것으로 아래 칸 시작을 하나로 맞춘다) */
@@ -42,105 +46,6 @@ function cropOf(pd: PageData, box: Box, maxW: number, maxH: number) {
   const b: Box = [Math.max(0, box[0] - pad), Math.max(0, box[1] - pad), Math.min(pd.w, box[2] + pad), Math.min(pd.h, box[3] + pad)];
   const sc = Math.min(maxW / (b[2] - b[0]), maxH / (b[3] - b[1]));
   return { w: (b[2] - b[0]) * sc, h: (b[3] - b[1]) * sc, style: cropStyle(pd, b, sc) };
-}
-
-/** 한눈에 그림 (앱이 그린다, 순서대로 드러난다) */
-const dl = (j: number) => ({ animationDelay: 0.25 + j * 0.55 + "s" });
-function VizView({ v }: { v: Viz }) {
-  if (v.k === "table")
-    return (
-      <div className="svz">
-        <table className="svtab">
-          <thead>
-            <tr className="svin" style={dl(0)}>
-              {v.head.map((h, j) => (
-                <th key={j}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {v.rows.map((r, j) => (
-              <tr key={j} className="svin" style={dl(j + 1)}>
-                {r.map((c, q) => (q === 0 ? <th key={q}>{c}</th> : <td key={q}>{c}</td>))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  if (v.k === "flow")
-    return (
-      <div className="svz svflow">
-        {v.steps.map((st, j) => (
-          <div key={j} className="svin svstep" style={dl(j)}>
-            <span className="svn">{j + 1}</span>
-            <span>{st}</span>
-            {j < v.steps.length - 1 ? <i className="svarrow" style={dl(j + 0.6)} /> : null}
-          </div>
-        ))}
-      </div>
-    );
-  if (v.k === "vs")
-    return (
-      <div className="svz svvs">
-        {[v.a, v.b].map((x, j) => (
-          <div key={j} className={"svin svside " + (j ? "b" : "a")} style={dl(j * (1 + v.a.pts.length))}>
-            <b>{x.t}</b>
-            <ul>
-              {x.pts.map((t, q) => (
-                <li key={q} className="svin" style={dl(j * (1 + v.a.pts.length) + q + 1)}>
-                  {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-        <span className="svvsmark">VS</span>
-      </div>
-    );
-  if (v.k === "bars") {
-    const max = Math.max(...v.items.map((x) => Math.abs(x.v))) || 1;
-    return (
-      <div className="svz svbars">
-        {v.items.map((x, j) => (
-          <div key={j} className="svbar">
-            <span className="svbl">{x.l}</span>
-            <span className="svbt">
-              <i style={{ width: (Math.abs(x.v) / max) * 100 + "%", ...dl(j) }} />
-            </span>
-            <b className="svin" style={dl(j + 0.5)}>
-              {x.v.toLocaleString("ko-KR")}
-              {v.unit || ""}
-            </b>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  if (v.k === "formula")
-    return (
-      <div className="svz svform">
-        <p className="svin svexpr" style={dl(0)}>
-          {math(v.expr, 0)}
-        </p>
-        {v.parts.map((x, j) => (
-          <div key={j} className="svin svpart" style={dl(j + 1)}>
-            <b>{math(x.sym, 0)}</b>
-            <span>{x.mean}</span>
-          </div>
-        ))}
-      </div>
-    );
-  return (
-    <div className="svz svana">
-      <span className="svin svicon" style={dl(0)}>
-        {v.icon}
-      </span>
-      <p className="svin" style={dl(1)}>
-        {rich(v.text)}
-      </p>
-    </div>
-  );
 }
 
 /** ^x = 위첨자, _x = 아래첨자 (원문 식 글자에서 엔진이 붙인 표시, AI도 같은 표시를 쓴다) */
@@ -230,15 +135,30 @@ export default function SideView({ data }: { data: SideLoaded }) {
     [n],
   );
 
-  // 저절로 넘기기 (그림 크게 보기가 있는 장은 2초 더). OX 장은 OX_REVEAL초 뒤 정답을 보인다
+  // 넘기기 (12/4 결정): 장의 모션이 끝나면 멈춰서 넘기기를 기다린다 (자동 넘김은 보기 설정에서 켤 때만).
+  // 모션이 끝나면 아래에 "넘기기" 안내가 살짝 뜬다. OX 장은 10초 지나면 "답 보기" 버튼이 뜬다 (카운트다운 없음)
   const extra = useRef(0);
+  const [auto, setAuto] = useState(false);
   useEffect(() => {
-    if (paused || i >= n) return;
+    try {
+      setAuto(localStorage.getItem("st.side.auto") === "1");
+    } catch {
+      /* storage blocked */
+    }
+  }, []);
+  const [settled, setSettled] = useState(false);
+  const [peek, setPeek] = useState(false);
+  useEffect(() => {
+    setSettled(false);
+    setPeek(false);
+    if (i >= n) return;
     const ts: number[] = [];
-    if (panels[i].kind === "ox") ts.push(window.setTimeout(() => setOx((o) => (i in o ? o : { ...o, [i]: null })), OX_REVEAL * 1000));
-    ts.push(window.setTimeout(() => go(1), (panelSec(panels[i]) + extra.current) * 1000));
+    const sec = panelSec(panels[i]) + extra.current;
+    ts.push(window.setTimeout(() => setSettled(true), Math.min(sec, panels[i].kind === "ox" ? 0.8 : sec) * 1000));
+    if (panels[i].kind === "ox") ts.push(window.setTimeout(() => setPeek(true), OX_PEEK * 1000));
+    if (auto && !paused && panels[i].kind !== "ox") ts.push(window.setTimeout(() => go(1), (sec + 1.2) * 1000));
     return () => ts.forEach((t) => window.clearTimeout(t));
-  }, [i, paused, n, panels, go]);
+  }, [i, paused, n, panels, go, auto]);
 
   useEffect(() => {
     if (i >= n) {
@@ -278,12 +198,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
   const imgH = pd ? pd.h * k : win.h;
   const offX = (1000 - imgW) / 2;
   const offY = (win.h - imgH) / 2;
-  const seen = new Set(i < n ? pn!.blocks : side.blocks.map((b) => b.id));
-  const pageBlocks = side.blocks.filter((b) => b.p === p);
   const boxesOfBlock = (b: SBlock) => (pd ? blockBoxes(pd, b) : []);
-  const done = pageBlocks.filter((b) => seen.has(b.id)).flatMap(boxesOfBlock);
-  const hbBlocks = pn ? pn.hb.map((id) => byId.get(id)).filter((b): b is SBlock => !!b && b.p === p) : [];
-  const card = hbBlocks.flatMap(boxesOfBlock);
   const chips = pn ? pn.items.map((it) => chipOf(pd, it)) : [];
 
   // 카메라: 빽빽한 쪽은 쪽의 첫 장이 아니면 지금 장 블록 쪽으로 확대 (위 쪽은 그대로 한 장, 확대만)
@@ -347,27 +262,43 @@ export default function SideView({ data }: { data: SideLoaded }) {
       const sx = WIN_X + offX + cam.tx + c.box[0] * k * cam.z;
       const sy = WIN_Y + offY + cam.ty + c.box[1] * k * cam.z;
       const sw = (c.box[2] - c.box[0]) * k * cam.z;
-      const el = slot.cloneNode(true) as HTMLElement;
-      el.classList.add("sfly");
-      el.removeAttribute("style");
-      Object.assign(el.style, { left: dx + "px", top: dy + "px", width: r.width / zs + "px", height: r.height / zs + "px" });
-      st.appendChild(el);
-      made.push(el);
-      const s0 = Math.max(0.15, sw / (r.width / zs));
-      const delay = j * FLY_GAP * 1000 + 250 + camWait;
-      const a = el.animate(
+      const sh = (c.box[3] - c.box[1]) * k * cam.z;
+      // EOQ 방식: 쪽에서 그 낱말 자리를 실제 PDF 그림 그대로 잘라 들어 올린다 → 아래 칩 자리로 날아가 → 글자 칩으로 바뀐다
+      const tw = r.width / zs;
+      const th = r.height / zs;
+      const lift = document.createElement("div");
+      lift.className = "sfly slift";
+      const lsc = th / sh; // 도착 높이에 맞춘 배율
+      const cw = sw * lsc;
+      Object.assign(lift.style, {
+        left: dx + "px",
+        top: dy + "px",
+        width: cw + "px",
+        height: th + "px",
+        backgroundImage: `url(${pd.img})`,
+        backgroundSize: `${imgW * cam.z * lsc}px ${imgH * cam.z * lsc}px`,
+        backgroundPosition: `${-c.box[0] * k * cam.z * lsc}px ${-c.box[1] * k * cam.z * lsc}px`,
+      });
+      st.appendChild(lift);
+      made.push(lift);
+      const s0 = 1 / lsc;
+      const delay = j * FLY_GAP * 1000 + 300 + camWait;
+      const a = lift.animate(
         [
-          { transform: `translate(${sx - dx}px, ${sy - dy}px) scale(${s0})`, opacity: 1, boxShadow: "0 0 0 rgba(0,0,0,0)" },
-          { transform: `translate(${(sx - dx) * 0.45}px, ${(sy - dy) * 0.55 - 40}px) scale(${(s0 + 1) / 2 + 0.25})`, opacity: 1, boxShadow: "0 18px 40px rgba(0,23,51,.28)", offset: 0.55 },
-          { transform: "translate(0,0) scale(1)", opacity: 1, boxShadow: "0 0 0 rgba(0,0,0,0)" },
+          { transform: `translate(${sx - dx}px, ${sy - dy}px) scale(${s0})`, boxShadow: "0 0 0 rgba(0,0,0,0)", opacity: 1 },
+          { transform: `translate(${sx - dx}px, ${sy - dy - 14}px) scale(${s0 * 1.18})`, boxShadow: "0 16px 34px rgba(0,23,51,.32)", opacity: 1, offset: 0.22 },
+          { transform: `translate(${(sx - dx) * 0.4}px, ${(sy - dy) * 0.5 - 50}px) scale(${(s0 + 1) / 2 + 0.2})`, boxShadow: "0 22px 44px rgba(0,23,51,.28)", opacity: 1, offset: 0.62 },
+          { transform: "translate(0,0) scale(1)", boxShadow: "0 0 0 rgba(0,0,0,0)", opacity: 1 },
         ],
-        { duration: FLY_DUR * 1000, delay, easing: "cubic-bezier(.3,.7,.2,1)", fill: "both" },
+        { duration: FLY_DUR * 1000 + 250, delay, easing: "cubic-bezier(.3,.7,.2,1)", fill: "both" },
       );
       a.onfinish = () => {
         slot.style.opacity = "1";
-        el.remove();
+        const b2 = lift.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: "both" });
+        b2.onfinish = () => lift.remove();
       };
-      timers.push(window.setTimeout(() => (slot.style.opacity = "1"), delay + FLY_DUR * 1000 + 60));
+      timers.push(window.setTimeout(() => (slot.style.opacity = "1"), delay + FLY_DUR * 1000 + 320));
+      void tw;
     });
     return () => {
       made.forEach((e) => e.remove());
@@ -416,10 +347,27 @@ export default function SideView({ data }: { data: SideLoaded }) {
   const oxDone = panels.map((q, j) => (q.kind === "ox" && j in ox && ox[j] != null ? ox[j] === q.ox!.a : null)).filter((x) => x != null);
   const eqFirst = new Set<number>();
 
+  // 시리즈: 다음 편 상태 (뒤에서 만드는 중이면 다 되는 대로 버튼이 바뀐다)
+  usePdfm();
+  const ser = data.series ? { ...data.series, ...(getSeries(data.series.sid) ? { n: getSeries(data.series.sid)!.parts.length } : {}) } : null;
+  const next = ser ? getSeries(ser.sid)?.parts[ser.k] || null : null;
+  // 틀린 확인 문제: 그 문제 장으로 돌아가 다시 풀기
+  const wrongAt = panels.map((q, j) => (q.kind === "ox" && j in ox && ox[j] !== q.ox!.a ? j : -1)).filter((j) => j >= 0);
+  const retryWrong = () => {
+    const first = wrongAt[0];
+    setOx((o) => {
+      const c = { ...o };
+      for (const j of wrongAt) delete c[j];
+      return c;
+    });
+    setDir(-1);
+    setI(first);
+  };
+
   const answer = (v: boolean) => {
     if (!pn || pn.kind !== "ox" || (i in ox && ox[i] != null)) return;
     setOx((o) => ({ ...o, [i]: v }));
-    flash(v === pn.ox!.a ? "⭕" : "❌");
+    flash(v === pn.ox!.a ? "O" : "X");
   };
 
   return (
@@ -431,6 +379,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
           </svg>
         </button>
         <span className="pt">{data.title}</span>
+        {ser ? <span className="pchip sideser">{ser.k}/{ser.n}편</span> : null}
         <span className="pchip sidecount">{i < n ? `${i + 1}/${n}` : "끝"}</span>
       </header>
       <div className="pmid" ref={mid}>
@@ -453,35 +402,34 @@ export default function SideView({ data }: { data: SideLoaded }) {
               go(e.deltaY > 0 ? 1 : -1);
             }}
             onClick={(e) => {
-              if ((e.target as HTMLElement).closest("button")) return;
-              setPaused((x) => {
-                flash(x ? "▶" : "❚❚");
-                return !x;
-              });
+              if ((e.target as HTMLElement).closest("button, a, .ssheet")) return;
+              if (auto) {
+                setPaused((x) => {
+                  flash(x ? "▶" : "❚❚");
+                  return !x;
+                });
+                return;
+              }
+              // 탭: 왼쪽 3분의 1은 앞 장, 나머지는 다음 장 (OX는 답을 고르거나 답 보기를 눌러야 넘어간다)
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              const left = e.clientX - r.left < r.width / 3;
+              if (left) go(-1);
+              else if (!(pn && pn.kind === "ox" && !(i in ox))) go(1);
             }}
           >
             <div className="tag">
               {data.file} · 원문 p.{p}
-            </div>
-            <div className="sidechip" aria-label="이 쪽에서 짚은 블록">
-              이 쪽 {pageBlocks.filter((b) => seen.has(b.id)).length}/{pageBlocks.length}
             </div>
             {/* 위: 원본 쪽 (고정, 빽빽한 쪽은 지금 자리로 확대) */}
             <div className="win sidewin" style={{ left: WIN_X, top: WIN_Y, height: win.h }}>
               {pd ? (
                 <div key={p} className="sidepg" style={{ left: offX, top: offY, width: imgW, height: imgH, transform: `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.z})` }}>
                   <img src={pd.img} alt={`원문 ${p}쪽`} draggable={false} />
-                  {done.map((b, j) => (
-                    <i key={"d" + j} className="sdone" style={{ left: b[0] * k - 3, top: b[1] * k - 2, width: (b[2] - b[0]) * k + 6, height: (b[3] - b[1]) * k + 4 }} />
-                  ))}
-                  {card.map((b, j) => (
-                    <i key={`c${i}-${j}`} className="scard" style={{ left: b[0] * k - 3, top: b[1] * k - 2, width: (b[2] - b[0]) * k + 6, height: (b[3] - b[1]) * k + 4 }} />
-                  ))}
                   {pn
                     ? pn.items.map((it, j) =>
                         it.w && pd
                           ? boxesOf(pd, [it.w]).map((b, q) => (
-                              <i key={`t${i}-${j}-${q}`} className="scur" style={{ left: b[0] * k - 3, top: b[1] * k - 2, width: (b[2] - b[0]) * k + 6, height: (b[3] - b[1]) * k + 4, animationDelay: j * FLY_GAP * 1000 + "ms" }} />
+                              <i key={`t${i}-${j}-${q}`} className="scur" style={{ left: b[0] * k - 3, top: b[1] * k - 2, width: (b[2] - b[0]) * k + 6, height: (b[3] - b[1]) * k + 4, animationDelay: j * FLY_GAP * 1000 + (cam.z > 1 ? 350 : 0) + "ms" }} />
                             ))
                           : null,
                       )
@@ -512,38 +460,48 @@ export default function SideView({ data }: { data: SideLoaded }) {
                   <p className="shk4">
                     원문 p.{pagesList[0]}
                     {pagesList.length > 1 ? `~${pagesList[pagesList.length - 1]}` : ""}
-                    {rest.length ? ` (다음 편 p.${rest[0]}${rest.length > 1 ? `~${rest[rest.length - 1]}` : ""})` : ""} · 위 쪽이 초록으로 칠해지면 짚은 곳
+                    {ser ? ` · ${ser.k}/${ser.n}편` : ""}
                   </p>
                 </div>
               ) : pn && pn.kind === "ox" ? (
                 <div key={i} className="spanel fwd sox">
-                  <p className="svhead">OX 퀴즈 · p.{pn.p}</p>
+                  <p className="svhead">확인 문제 · p.{pn.p}</p>
                   <p className="soxq">{pn.ox!.q}</p>
                   <div className="soxbtns">
                     {[true, false].map((v) => {
                       const shown = i in ox;
                       const mine = ox[i] === v;
+                      const right = shown && pn.ox!.a === v;
                       return (
-                        <button key={String(v)} type="button" className={"soxb" + (shown && pn.ox!.a === v ? " right" : "") + (mine && pn.ox!.a !== v ? " wrong" : "")} onClick={() => answer(v)} aria-label={v ? "O" : "X"}>
+                        <button key={String(v)} type="button" className={"soxb" + (right ? " right" : "") + (mine && pn.ox!.a !== v ? " wrong" : "") + (shown && !right && !mine ? " dim" : "")} onClick={() => answer(v)} aria-label={v ? "O" : "X"} disabled={shown}>
                           {v ? "O" : "X"}
+                          {shown && mine ? <span className="soxtag">내 답</span> : null}
+                          {right && !mine ? <span className="soxtag">정답</span> : null}
                         </button>
                       );
                     })}
                   </div>
                   {i in ox ? (
-                    <p className="soxwhy">
-                      <b>{ox[i] == null ? "정답" : ox[i] === pn.ox!.a ? "정답!" : "땡!"}</b> {pn.ox!.a ? "O" : "X"} · {pn.ox!.why}
-                    </p>
-                  ) : (
-                    <p className="soxwhy sub">{OX_REVEAL}초 뒤 정답 공개</p>
-                  )}
+                    <div className={"soxres" + (ox[i] != null && ox[i] !== pn.ox!.a ? " bad" : "")}>
+                      <p className="soxt">{ox[i] == null ? `정답은 ${pn.ox!.a ? "O" : "X"}예요` : ox[i] === pn.ox!.a ? "맞았어요!" : `아까워요. 정답은 ${pn.ox!.a ? "O" : "X"}예요`}</p>
+                      <p className="soxwhy">{pn.ox!.why}</p>
+                      {ox[i] != null && ox[i] !== pn.ox!.a ? <p className="soxnote">틀린 문제는 끝에서 다시 풀 수 있어요</p> : null}
+                      <button type="button" className="sbtn soxnext" onClick={() => go(1)}>
+                        다음
+                      </button>
+                    </div>
+                  ) : peek ? (
+                    <button type="button" className="speek" onClick={() => setOx((o) => ({ ...o, [i]: null }))}>
+                      답 보기
+                    </button>
+                  ) : null}
                 </div>
               ) : pn ? (
                 <div key={i} className={"spanel " + (dir > 0 ? "fwd" : "back")}>
                   {pn.viz ? (
                     <>
                       <p className="svhead">한눈에 보기</p>
-                      <VizView v={pn.viz} />
+                      <Diagram v={pn.viz} math={math} rich={rich} />
                     </>
                   ) : null}
                   <ul className="sitems">
@@ -588,30 +546,25 @@ export default function SideView({ data }: { data: SideLoaded }) {
                 </div>
               ) : (
                 <div key="end" className="spanel fwd send">
-                  <p className="sbig">{rest.length ? "이번 편 끝 👏" : "끝까지 다 봤음 🎉"}</p>
-                  {rest.length ? (
-                    <div className="snext">
-                      <p className="sline swarn">
-                        ⚠ 아직 안 본 쪽: <b>p.{rest[0]}{rest.length > 1 ? `~${rest[rest.length - 1]}` : ""}</b> ({rest.length}쪽) · 이어서 만들어야 범위 전체를 봄
-                      </p>
-                      {canContinue(data.file) ? (
-                        <button type="button" className="sbtn" onClick={() => continueSide(data.file, rest)}>
-                          다음 편 만들기 (p.{rest[0]}~)
-                        </button>
-                      ) : (
-                        <p className="sline sub">PDF를 다시 올리고 p.{rest[0]}부터 고르면 이어서 만들 수 있음</p>
-                      )}
-                    </div>
-                  ) : null}
-                  <p className="sline">
-                    원문 p.{pagesList[0]}
-                    {pagesList.length > 1 ? `~${pagesList[pagesList.length - 1]}` : ""}의 글·그림·표 블록 <b>{side.blocks.length}개</b>를 위 쪽에서 모두 짚었음{rest.length ? " (이번 편 범위)" : ""}
-                  </p>
-                  <p className="sline sub">
-                    {oxDone.length ? `OX ${oxDone.filter(Boolean).length}/${oxDone.length} 맞힘` : ""}
-                    {raw ? `${oxDone.length ? " · " : ""}풀이 없이 원문 그대로 보인 블록 ${raw}개` : ""}
-                    {skipN ? `${oxDone.length || raw ? " · " : ""}머리말·쪽 표시 ${skipN}개는 쪽에서만 짚음` : ""}
-                  </p>
+                  <p className="sbig">{oxDone.length && oxDone.every(Boolean) ? "한 편 끝! 잘했어요" : "한 편 끝났어요"}</p>
+                  <div className="sres">
+                    <span className="sresi">
+                      <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M5 12l5 5L20 7" />
+                      </svg>
+                    </span>
+                    <span>
+                      <b>
+                        원문 p.{pagesList[0]}
+                        {pagesList.length > 1 ? `~${pagesList[pagesList.length - 1]}` : ""} 전부 봤어요
+                      </b>
+                      {oxDone.length ? (
+                        <em>
+                          확인 문제 {oxDone.filter(Boolean).length}/{oxDone.length} 맞힘
+                        </em>
+                      ) : null}
+                    </span>
+                  </div>
                   {keys.length ? (
                     <div className="skeys">
                       <p className="svhead">핵심만 다시</p>
@@ -624,9 +577,40 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       </ul>
                     </div>
                   ) : null}
-                  <button type="button" className="sbtn ghost" onClick={() => go(-n)}>
-                    처음부터 다시
-                  </button>
+                  <div className="sends">
+                    {next ? (
+                      next.state === "done" && next.id ? (
+                        <button type="button" className="sbtn" onClick={() => (window.location.hash = "#m-" + next.id)}>
+                          다음 편 보기 ({ser!.k + 1}/{ser!.n}편)
+                        </button>
+                      ) : next.state === "error" ? (
+                        <button type="button" className="sbtn" onClick={() => resumeSeries(ser!.sid) || (window.location.hash = "#make")}>
+                          다음 편 다시 만들기
+                        </button>
+                      ) : (
+                        <button type="button" className="sbtn wait" disabled>
+                          <i className="sspin" /> 다음 편 만드는 중 ({ser!.k + 1}/{ser!.n}편)
+                        </button>
+                      )
+                    ) : rest.length && canContinue(data.file) ? (
+                      <button type="button" className="sbtn" onClick={() => continueSide(data.file, rest)}>
+                        이어서 만들기 (p.{rest[0]}~)
+                      </button>
+                    ) : null}
+                    {wrongAt.length ? (
+                      <button type="button" className="sbtn ghost" onClick={retryWrong}>
+                        틀린 문제 다시 풀기 ({wrongAt.length})
+                      </button>
+                    ) : null}
+                    <button type="button" className="sbtn ghost" onClick={() => go(-n)}>
+                      처음부터 다시 보기
+                    </button>
+                  </div>
+                  {ser && !next ? <p className="sline sub">시리즈 마지막 편이에요. 범위 전체를 다 봤어요.</p> : null}
+                  {raw ? <p className="sline sub">풀이가 짧은 곳 {raw}곳은 원문을 그대로 보여 드렸어요.</p> : null}
+                  <a className="shome" href="#home">
+                    홈으로
+                  </a>
                 </div>
               )}
             </div>
@@ -634,7 +618,11 @@ export default function SideView({ data }: { data: SideLoaded }) {
               <i style={{ width: `${(Math.min(i, n) / Math.max(1, n)) * 100}%` }} />
             </div>
             <div className="sflash" ref={flashEl} aria-hidden="true" />
-            {i === 0 && !paused ? <p className="shint">위로 밀면 다음 · 탭하면 멈춤</p> : null}
+            {pn && settled && !(pn.kind === "ox" && !(i in ox)) ? (
+              <p key={"h" + i} className={"shint" + (i === 0 ? " first" : "")}>
+                <i className="snudge" /> {i === 0 ? "위로 밀거나 탭하면 다음 · 왼쪽 탭은 앞으로" : "다음"}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>

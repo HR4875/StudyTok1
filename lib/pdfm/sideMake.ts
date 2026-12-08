@@ -2,8 +2,8 @@
 // 원문 나란히 보기 만들기 (12/7): 기기에서 PDF 읽기 → 이어진 쪽을 바이트 상한까지 → 쪽 그림 → 글 블록 나누기(코드) →
 // Sonnet 한 번(블록 묶어 쉬운 설명) → 빠진 블록은 원문 그대로 채우기 → 저장 → #m-<id>에서 재생 (components/pdfm/SideView).
 import { pagesOf, readDoc } from "./read";
-import { getJob, saveVideo, setDebug, setJob } from "./store";
-import { IMG_TOK_MAX, SIDE_MAX_BLOCKS, SIDE_MAX_BYTES, SIDE_MAX_PAGES, blocksOf, fillInput, fillRaw, imgTok, mergeFill, missingOf, parseSide, sideInput, sortItems, type SBlock } from "./side";
+import { getJob, getSeries, saveVideo, setDebug, setJob, setSeries, type PartState, type Series } from "./store";
+import { IMG_TOK_MAX, PAGE_USD, SIDE_MAX_BLOCKS, SIDE_MAX_BYTES, SIDE_MAX_PAGES, SIDE_MAX_USD, blocksOf, fillInput, fillNeed, fillRaw, imgTok, mergeFill, missingOf, parseSide, sideInput, sortItems, type SBlock } from "./side";
 import type { Pages } from "./types";
 
 let seq = 0;
@@ -32,7 +32,7 @@ const loadImg = (src: string) =>
 
 /** 그림·식(·표) 블록 자리를 쪽 그림에서 잘라 JPEG base64로. 이미지 토큰 상한 안에서 그림 → 식 → 표 차례로 고르고, 블록 차례로 번호를 매긴다 */
 async function cropsOf(pages: Pages, blocks: SBlock[]): Promise<{ map: Map<number, number>; imgs: string[]; tok: number }> {
-  const want = [...blocks.filter((b) => b.kind === "fig"), ...blocks.filter((b) => b.kind === "eq"), ...blocks.filter((b) => b.kind === "tab")];
+  const want = [...blocks.filter((b) => b.kind === "fig" && !b.photo), ...blocks.filter((b) => b.kind === "eq"), ...blocks.filter((b) => b.kind === "tab")];
   const els = new Map<number, HTMLImageElement>();
   const got: { id: number; d: string }[] = [];
   let tok = 0;
@@ -82,109 +82,206 @@ async function cropsOf(pages: Pages, blocks: SBlock[]): Promise<{ map: Map<numbe
   return { map: new Map(got.map((g, i) => [g.id, i + 1])), imgs: got.map((g) => g.d), tok };
 }
 
-/** PDF → 원문 나란히 보기 한 편. want: 고른 쪽들(범위). 없으면 글자 있는 첫 쪽부터. 바이트·쪽 상한을 넘는 뒤 쪽은 rest로 남긴다 */
-export async function makeSideFromPdf(buf: ArrayBuffer, name: string, want?: number[]): Promise<string | null> {
-  const my = ++seq;
-  const alive = () => my === seq;
-  last = { buf: buf.slice(0), name };
-  const T0 = Date.now();
-  setJob({ stage: "read", file: name, read: [0, 0], picked: [], t0: T0 });
+type Doc = Awaited<ReturnType<typeof readDoc>>;
+type Ask = { input: string; fill?: boolean; imgs?: string[]; spent?: number; cap?: number };
+async function ask(body: Ask) {
+  let res: Response;
   try {
-    const o = await readDoc(buf, name, (i, n) => alive() && setJob({ ...getJob()!, read: [i, n] }));
-    if (!alive()) return null;
-    const all = Object.keys(o.info)
-      .map(Number)
-      .sort((a, b) => a - b);
-    const cand = (want && want.length ? want.filter((p) => o.info[p]) : all).filter((p) => (o.info[p]?.words.length || 0) > 0);
-    if (!cand.some((p) => o.info[p].words.length > 20)) throw { code: "no_text" };
-    // 이어진 쪽을 앞에서부터: 글자 바이트 상한까지 (첫 쪽은 늘 넣는다)
-    const picked: number[] = [];
-    let size = 0;
-    for (const p of cand) {
-      const b = bytes(o.info[p].words.map((w) => w[4]).join(" ")) + 200;
-      if (picked.length && (size + b > SIDE_MAX_BYTES * 0.92 || picked.length >= SIDE_MAX_PAGES)) break;
-      picked.push(p);
-      size += b;
+    res = await fetch("/api/film/pdfm-side", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw { code: "net" };
+  }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw { code: j.code || "net", message: j.error || j.message };
+  return j as { text?: string; usage?: { usd?: number }; model?: string; mock?: boolean; truncated?: boolean; skipped?: boolean };
+}
+
+/** 쪽 글자 바이트 (어림) */
+const pageBytes = (o: Doc, p: number) => bytes(o.info[p].words.map((w) => w[4]).join(" ")) + 200;
+/** 표지·단원 첫 쪽 ("Session 10", "제3장", "Chapter 2", 글자 적은 큰 제목): 여기서 새 편을 시작한다 */
+const isCover = (o: Doc, p: number) => {
+  const ws = o.info[p].words;
+  if (ws.length > 40) return false;
+  const t = ws.map((w) => w[4]).join(" ");
+  return /\b(session|chapter|lecture|part|week|unit)\s*\d+|제\s*\d+\s*[장강부]|\d+\s*강\b/i.test(t);
+};
+/** 편 나누기 (AI 호출 전, 비용 0): 이어진 쪽을 글자 바이트·쪽 수 상한까지. 단원 표지에서는 새 편 (앞 편이 3쪽 넘을 때) */
+export function planParts(o: Doc, cand: number[]): number[][] {
+  const out: number[][] = [];
+  let cur: number[] = [];
+  let size = 0;
+  for (const p of cand) {
+    const b = pageBytes(o, p);
+    const cover = isCover(o, p);
+    if (cur.length && (size + b > SIDE_MAX_BYTES * 0.92 || cur.length >= SIDE_MAX_PAGES || (cover && cur.length >= 3))) {
+      out.push(cur);
+      cur = [];
+      size = 0;
     }
-    const rest = cand.filter((p) => !picked.includes(p));
-    o.picked = picked;
-    setJob({ ...getJob()!, stage: "pick", picked });
-    const pages: Pages = await pagesOf(o);
-    void o.doc.destroy();
-    if (!alive()) return null;
-    const dropped: Record<string, string[]> = {};
-    let blocks = blocksOf(pages, picked, dropped);
-    let input = sideInput(blocks);
-    // 블록 틀(번호)이 붙어 상한을 넘으면 뒤 쪽을 뺀다
-    const dropLast = () => {
-      const p = picked.pop()!;
-      rest.unshift(p);
-      delete pages[p];
-      delete dropped[String(p)];
-      blocks = blocks.filter((b) => b.p !== p);
-    };
-    while ((bytes(input) > SIDE_MAX_BYTES || blocks.length > SIDE_MAX_BLOCKS) && picked.length > 1) {
-      dropLast();
-      input = sideInput(blocks);
-    }
-    const ask = async (body: { input: string; fill?: boolean; imgs?: string[]; spent?: number }) => {
-      let res: Response;
-      try {
-        res = await fetch("/api/film/pdfm-side", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      } catch {
-        throw { code: "net" };
-      }
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw { code: j.code || "net", message: j.error || j.message };
-      return j as { text?: string; usage?: { usd?: number }; model?: string; mock?: boolean; truncated?: boolean };
-    };
-    // 그림·식 이미지를 붙여 묻는다. 서버가 비용 상한($0.08)에 안 든다고 하면(TOO_BIG) 뒤 쪽을 빼고 다시 (AI 호출 전이라 비용 없음)
-    let crops = await cropsOf(pages, blocks);
-    let j: Awaited<ReturnType<typeof ask>>;
-    for (;;) {
-      input = sideInput(blocks, crops.map);
-      setJob({ ...getJob()!, stage: "write", tWrite: Date.now(), chars: input.length });
-      try {
-        j = await ask({ input, imgs: crops.imgs });
-        break;
-      } catch (e) {
-        if ((e as { code?: string }).code !== "TOO_BIG" || picked.length <= 1) throw e;
-        dropLast();
-        crops = await cropsOf(pages, blocks);
-      }
-    }
-    if (!alive()) return null;
-    const { script, aiItems } = parseSide(String(j.text || ""), blocks, pages);
-    sortItems(script, blocks, pages);
-    let usd = j.usage?.usd || 0;
-    // 빠짐·오류 검수 (늘 한다): 검수 AI가 블록 원문·이미지와 붙은 풀이를 대조해 빠진 내용은 더하고 틀린 풀이는 고친다.
-    // 그 뒤에도 풀이가 없는 블록은 앱이 원문 그대로 올린다 (fillRaw)
-    const miss1 = missingOf(blocks, script).length;
-    let fillN = 0;
-    let fixN = 0;
+    cur.push(p);
+    size += b;
+  }
+  if (cur.length) out.push(cur);
+  // 마지막 편이 1~2쪽이면 앞 편에 붙인다 (상한 안일 때)
+  if (out.length > 1 && out[out.length - 1].length <= 2 && out[out.length - 2].length + out[out.length - 1].length <= SIDE_MAX_PAGES) out[out.length - 2].push(...out.pop()!);
+  return out;
+}
+
+/** 한 편 만들기: 쪽 그림 → 블록 → AI 풀이(cap 안) → 앱 대조 → (빈 곳이 있을 때만) 검수 → 저장. 블록 상한에 넘친 뒤 쪽은 left로 돌려준다 */
+async function makePart(o: Doc, picked: number[], name: string, cap: number, alive: () => boolean, series?: { sid: string; k: number; n: number }, first = false): Promise<{ id: string; usd: number; left: number[]; title: string } | null> {
+  const T0 = Date.now();
+  picked = [...picked];
+  const left: number[] = [];
+  o.picked = picked;
+  if (first) setJob({ ...getJob()!, stage: "pick", picked });
+  const pages: Pages = await pagesOf(o);
+  if (!alive()) return null;
+  const dropped: Record<string, string[]> = {};
+  let blocks = blocksOf(pages, picked, dropped);
+  let input = sideInput(blocks);
+  const dropLast = () => {
+    const p = picked.pop()!;
+    left.unshift(p);
+    delete pages[p];
+    delete dropped[String(p)];
+    blocks = blocks.filter((b) => b.p !== p);
+  };
+  while ((bytes(input) > SIDE_MAX_BYTES || blocks.length > SIDE_MAX_BLOCKS) && picked.length > 1) {
+    dropLast();
+    input = sideInput(blocks);
+  }
+  let crops = await cropsOf(pages, blocks);
+  let j: Awaited<ReturnType<typeof ask>>;
+  for (;;) {
+    input = sideInput(blocks, crops.map);
+    if (first) setJob({ ...getJob()!, stage: "write", tWrite: Date.now(), chars: input.length });
     try {
-      const f = await ask({ input: fillInput(blocks, script, crops.map), fill: true, imgs: crops.imgs, spent: usd });
+      j = await ask({ input, imgs: crops.imgs, cap });
+      break;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "TOO_BIG" || picked.length <= 1) throw e;
+      dropLast();
+      crops = await cropsOf(pages, blocks);
+    }
+  }
+  if (!alive()) return null;
+  const { script, aiItems } = parseSide(String(j.text || ""), blocks, pages);
+  sortItems(script, blocks, pages);
+  let usd = j.usage?.usd || 0;
+  // 빠짐·오류 검수: 앱이 빈 곳(풀이 없는 블록, 숫자 안 맞음, 원문 숫자·원어·표 칸이 풀이에 안 보임)을 찾았을 때만, 그 블록만 보낸다
+  const miss1 = missingOf(blocks, script).length;
+  const need = fillNeed(blocks, script);
+  let fillN = 0;
+  let fixN = 0;
+  let fillSkipped = !need.size;
+  if (need.size) {
+    try {
+      const want = new Set(need);
+      const img = new Map([...crops.map].filter(([id]) => want.has(id)));
+      const order = [...img.keys()].sort((a, b) => a - b);
+      const map2 = new Map(order.map((id, k) => [id, k + 1]));
+      const imgs2 = order.map((id) => crops.imgs[crops.map.get(id)! - 1]);
+      const f = await ask({ input: fillInput(blocks, script, map2, want), fill: true, imgs: imgs2, spent: usd, cap });
       usd += f.usage?.usd || 0;
+      if (f.skipped) fillSkipped = true;
       const m = mergeFill(script, String(f.text || ""), blocks, pages);
       fillN = m.added;
       fixN = m.fixed;
     } catch {
       /* 검수 호출 실패: 원문 그대로 채움 */
     }
+  }
+  if (!alive()) return null;
+  const raw = fillRaw(script, blocks);
+  if (first) setJob({ ...getJob()!, stage: "build" });
+  const title = script.title || name.replace(/\.pdf$/i, "");
+  script.title = title;
+  const sideStats = { usd, ms: Date.now() - T0, model: j.model || "", blocks: blocks.length, filled: raw, aiCards: aiItems, pages: picked, mock: !!j.mock, miss1, fillN, fixN, imgs: crops.imgs.length, fillSkipped };
+  const kinds = ["fig", "eq", "tab"].map((k) => blocks.filter((b) => b.kind === k).length);
+  setDebug({ note: `원문 나란히${series ? ` ${series.k}/${series.n}편` : ""}: p.${picked.join(", ")} · 블록 ${blocks.length}개 (그림 ${kinds[0]}·사진 ${blocks.filter((b) => b.photo).length} · 식 ${kinds[1]} · 표 ${kinds[2]}, 이미지 ${crops.imgs.length}장 ≈${crops.tok}토큰) · 항목 ${aiItems} · 첫 호출 뒤 풀이 없는 블록 ${miss1} · 검수 ${fillSkipped ? "안 함" : `블록 ${need.size}개, 더함 ${fillN} · 고침 ${fixN}`} · 끝까지 빠져 원문 그대로 ${raw} · $${usd.toFixed(4)} (상한 $${cap.toFixed(3)})${j.truncated ? " · 출력 잘림" : ""}${left.length ? ` · 다음 편으로 ${left.length}쪽` : ""}` });
+  const id = await saveVideo({ title, file: name, pages, script: { title, scenes: [] }, side: { blocks, script, rest: [], dropped }, sideStats, ...(series ? { series } : {}) });
+  return { id, usd, left, title };
+}
+
+/** PDF → 원문 나란히 보기. want: 고른 쪽들(범위). 범위가 한 편에 안 들면 시리즈로 나눠 첫 편을 먼저 보여 주고, 나머지 편은 뒤에서 차례로 만든다.
+ *  비용: 문서 전체 예산 = 쪽 수 × PAGE_USD. 편마다 남은 예산을 남은 쪽 비율로 나눠 상한(cap)으로 보낸다 */
+export async function makeSideFromPdf(buf: ArrayBuffer, name: string, want?: number[]): Promise<string | null> {
+  const my = ++seq;
+  const alive = () => my === seq;
+  last = { buf: buf.slice(0), name };
+  const T0 = Date.now();
+  setJob({ stage: "read", file: name, read: [0, 0], picked: [], t0: T0 });
+  let o: Doc | null = null;
+  try {
+    o = await readDoc(buf, name, (i, n) => alive() && setJob({ ...getJob()!, read: [i, n] }), undefined, want && want.length ? want : []);
     if (!alive()) return null;
-    const raw = fillRaw(script, blocks);
-    setJob({ ...getJob()!, stage: "build" });
-    const title = script.title || name.replace(/\.pdf$/i, "");
-    script.title = title;
-    const filled = raw;
-    const sideStats = { usd, ms: Date.now() - T0, model: j.model || "", blocks: blocks.length, filled, aiCards: aiItems, pages: picked, mock: !!j.mock, miss1, fillN, fixN, imgs: crops.imgs.length };
-    const kinds = ["fig", "eq", "tab"].map((k) => blocks.filter((b) => b.kind === k).length);
-    setDebug({ note: `원문 나란히: p.${picked.join(", ")} · 블록 ${blocks.length}개 (그림 ${kinds[0]} · 식 ${kinds[1]} · 표 ${kinds[2]}, 이미지 ${crops.imgs.length}장 ≈${crops.tok}토큰) · 항목 ${aiItems} · 첫 호출 뒤 풀이 없는 블록 ${miss1} · 검수가 더한 항목 ${fillN} · 고친 항목 ${fixN} · 끝까지 빠져 원문 그대로 ${raw} · $${usd.toFixed(4)}${j.truncated ? " · 출력 잘림" : ""}${rest.length ? ` · 남은 쪽 ${rest.length}` : ""}` });
-    const id = await saveVideo({ title, file: name, pages, script: { title, scenes: [] }, side: { blocks, script, rest, dropped }, sideStats });
-    if (!alive()) return null;
-    setJob({ ...getJob()!, stage: "done", id });
-    return id;
+    const all = Object.keys(o.info)
+      .map(Number)
+      .sort((a, b) => a - b);
+    // 글자 없는 쪽(그림만 있는 쪽)도 넣는다: 도식이면 이미지로 AI가 읽고, 사진뿐이면 쪽만 보여 준다 (빠짐 없음)
+    const cand = want && want.length ? want.filter((p) => o!.info[p]) : all;
+    if (!cand.some((p) => o!.info[p].words.length > 20)) throw { code: "no_text" };
+    const plan = planParts(o, cand);
+    const budget = cand.length * PAGE_USD;
+    const sid = plan.length > 1 ? T0.toString(36) + Math.random().toString(36).slice(2, 5) : "";
+    const ser: Series | null = sid ? { sid, file: name, parts: plan.map((pages) => ({ pages, state: "wait" as PartState })), budget, usd: 0 } : null;
+    if (ser) setSeries(ser);
+    const capFor = (k: number) => {
+      if (!ser) return Math.min(SIDE_MAX_USD, Math.max(0.012, budget * 1.3));
+      const restPages = ser.parts.slice(k).reduce((s2, x) => s2 + x.pages.length, 0) || 1;
+      const leftUsd = Math.max(0, ser.budget - ser.usd);
+      return Math.min(SIDE_MAX_USD, Math.max(0.006, (leftUsd * ser.parts[k].pages.length * 1.2) / restPages));
+    };
+    const run = async (k: number, first: boolean) => {
+      const part = ser ? ser.parts[k] : { pages: plan[0], state: "wait" as PartState };
+      if (ser) (part.state = "make"), setSeries(ser);
+      let r: Awaited<ReturnType<typeof makePart>> = null;
+      for (let tries = 0; ; tries++) {
+        try {
+          r = await makePart(o!, part.pages, name, capFor(k), alive, ser ? { sid: ser.sid, k: k + 1, n: ser.parts.length } : undefined, first);
+          break;
+        } catch (e) {
+          if (first || tries >= 1 || !alive()) throw e;
+          await new Promise((ok) => setTimeout(ok, 3000));
+        }
+      }
+      if (!r || !ser) return r;
+      ser.usd += r.usd;
+      part.pages = part.pages.filter((p) => !r!.left.includes(p));
+      part.id = r.id;
+      part.title = r.title;
+      part.state = "done";
+      if (!ser.title) ser.title = r.title;
+      // 블록 상한으로 넘친 쪽은 다음 편 앞에 (마지막 편이면 새 편)
+      if (r.left.length) {
+        if (ser.parts[k + 1]) ser.parts[k + 1].pages = [...r.left, ...ser.parts[k + 1].pages];
+        else ser.parts.push({ pages: r.left, state: "wait" });
+      }
+      setSeries(ser);
+      return r;
+    };
+    const r0 = await run(0, true);
+    if (!r0 || !alive()) return null;
+    setJob({ ...getJob()!, stage: "done", id: r0.id });
+    if (ser) {
+      // 나머지 편: 뒤에서 차례로 (사용자는 첫 편을 보는 중)
+      void (async () => {
+        for (let k = 1; k < ser.parts.length && alive(); k++) {
+          try {
+            await run(k, false);
+          } catch (e) {
+            console.warn("[pdfm-side] 편 만들기 실패", k + 1, e);
+            ser.parts[k].state = "error";
+            setSeries(ser);
+          }
+        }
+        setDebug({ note: `시리즈 ${ser.parts.length}편 · ${ser.parts.reduce((s2, x) => s2 + x.pages.length, 0)}쪽 · 합계 $${ser.usd.toFixed(4)} / 예산 $${ser.budget.toFixed(3)}` });
+        void o?.doc.destroy();
+      })();
+    } else void o.doc.destroy();
+    return r0.id;
   } catch (e) {
+    void o?.doc.destroy();
     if (!alive()) return null;
     const x = (e || {}) as { code?: string; message?: string };
     console.warn("[pdfm-side] 만들기 실패", e);
@@ -193,6 +290,16 @@ export async function makeSideFromPdf(buf: ArrayBuffer, name: string, want?: num
     setJob({ ...getJob()!, stage: "error", err: ERR[code] || x.message || "만들지 못했어요. 한 번 더 눌러 주세요.", errCode: code });
     return null;
   }
+}
+
+/** 시리즈의 멈춘 편 다시 만들기 (같은 탭에서 만든 PDF일 때만): 그 편부터 끝까지 */
+export function resumeSeries(sid: string): boolean {
+  const ser = getSeries(sid);
+  if (!ser || !last || last.name !== ser.file) return false;
+  const want = ser.parts.filter((x) => x.state !== "done").flatMap((x) => x.pages);
+  if (!want.length) return false;
+  void makeSideFromPdf(last.buf.slice(0), last.name, want);
+  return true;
 }
 
 /** 남은 쪽 이어서 만들기 (같은 탭에서 만든 PDF일 때만) */

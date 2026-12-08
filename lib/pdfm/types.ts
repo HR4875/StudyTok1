@@ -13,6 +13,8 @@ export interface PageData {
   concepts?: Concept[];
   /** 그림 자리 (쪽 좌표 [x0,y0,x1,y1]): 쪽 그림에서 글자 아닌 잉크가 모인 곳 (원문 나란히가 그림을 AI에 이미지로 보낸다) */
   figs?: [number, number, number, number][];
+  /** figs 가운데 사진인 것의 번호 (AI에 이미지로 보내지 않는다) */
+  photos?: number[];
 }
 /** rule = 판정 규칙 문장 ("NPV > 0이면 채택", "~할수록 ~"): read.ts가 늘 ★로 낸다 */
 export type ConceptKind = "term" | "equation" | "table" | "figure" | "example" | "goal" | "heading" | "box" | "point" | "rule";
@@ -181,7 +183,9 @@ export interface Video {
   done?: boolean;
   /** 원문 나란히 보기 (12/7): 있으면 script는 비어 있고 이것으로 재생한다 (lib/pdfm/side.ts) */
   side?: import("./side").SideData;
-  sideStats?: { usd: number; ms: number; model: string; blocks: number; filled: number; aiCards: number; pages: number[]; mock?: boolean; miss1?: number; fillN?: number; fixN?: number; imgs?: number };
+  sideStats?: { usd: number; ms: number; model: string; blocks: number; filled: number; aiCards: number; pages: number[]; mock?: boolean; miss1?: number; fillN?: number; fixN?: number; imgs?: number; fillSkipped?: boolean };
+  /** 시리즈 (한 PDF 전체를 여러 편으로): 묶음 id, 몇 번째 편(1부터), 전체 편 수 */
+  series?: { sid: string; k: number; n: number };
 }
 /** 토큰 어림 (보수적): 한글 음절·그 밖 비ASCII 1토큰, 단어 번호 [n] 3토큰, 나머지 ASCII 3자 1토큰, ×1.15 여유. 비용 상한 계산에만 쓴다 */
 export function estTok(s: string): number {

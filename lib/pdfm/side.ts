@@ -4,6 +4,10 @@
 // 그래도 빠지면 블록 글을 그대로 올린다. 원문 칸은 따로 두지 않는다 (위 쪽이 원문이다).
 // 이 파일은 서버(경로)와 기기(만들기·재생) 양쪽에서 쓴다: pdf.js·DOM을 부르지 않는다.
 import type { Pages, PageData, Word } from "./types";
+import { ICONS, ICON_NAMES } from "./icons";
+
+/** AI가 고른 아이콘 이름 (목록에 있는 것만) */
+const iconOf = (x: unknown) => (typeof x === "string" && ICONS[x.trim()] ? x.trim() : undefined);
 
 export type Box = [number, number, number, number];
 /** 쪽 글 블록 하나: 번호는 자료 전체에서 1부터 (쪽을 넘어도 이어진다) */
@@ -23,6 +27,8 @@ export interface SBlock {
   box?: Box;
   /** 곁글(날개 주석·사이드바) 블록: 쪽 본문 다음에 읽는다 */
   aside?: boolean;
+  /** 그림 블록 가운데 사진 (꾸밈): AI에 이미지로 보내지 않고, 글자가 없으면 앱이 넘긴다 */
+  photo?: boolean;
 }
 /** 설명 항목: PDF에 있는 낱말·구절(t, 원문 그대로)과 쉬운 말(s). 재생할 때 t 자리가 쪽에서 아래로 날아와 "t = s"가 된다 */
 export interface SideItem {
@@ -48,7 +54,25 @@ export type Viz =
   | { k: "vs"; a: { t: string; pts: string[] }; b: { t: string; pts: string[] } }
   | { k: "bars"; unit?: string; items: { l: string; v: number }[] }
   | { k: "formula"; expr: string; parts: { sym: string; mean: string }[] }
-  | { k: "analogy"; icon: string; text: string };
+  | { k: "analogy"; icon: string; text: string; i?: string }
+  /** 순환 (끝 단계가 처음으로 돌아감) */
+  | { k: "cycle"; steps: string[] }
+  /** 위계·분류: 뿌리 하나, 가지 2~5개 (가지마다 잎 0~4개) */
+  | { k: "tree"; root: string; kids: { t: string; sub: string[] }[] }
+  /** 2×2: 가로축 두 값, 세로축 두 값, 칸 4개 (왼위·오위·왼아래·오아래) */
+  | { k: "matrix"; x: [string, string]; y: [string, string]; cells: [string, string, string, string]; xl?: string; yl?: string }
+  /** 두 원 겹침: 왼쪽만·겹침·오른쪽만 */
+  | { k: "venn"; ta: string; tb: string; a: string; ab: string; b: string }
+  /** 저울: 두 쪽 비교 (기운 쪽: "<" 오른쪽이 무거움, ">" 왼쪽, "=" 균형) */
+  | { k: "scale"; a: { t: string; pts: string[] }; b: { t: string; pts: string[] }; tilt: "<" | ">" | "=" }
+  /** 피라미드: 위에서 아래로 */
+  | { k: "pyramid"; levels: string[] }
+  /** 아이콘 카드: 목록·종류를 그림 카드로 */
+  | { k: "icons"; items: { i?: string; t: string; d: string }[] }
+  /** 모양 그래프 (숫자 없이 모양만): up·down·u(U자)·n(∩자)·s(S자)·cross(두 선이 엇갈림) */
+  | { k: "curve"; shape: "up" | "down" | "u" | "n" | "s" | "cross"; x: string; y: string; a?: string; b?: string; note?: string }
+  /** 연표·순서 점 */
+  | { k: "timeline"; items: { t: string; d: string }[] };
 /** 카드: 한 쪽 안의 이어진 블록 묶음과 그 항목들, 필요하면 한눈에 그림 하나 */
 export interface SideCard {
   p: number;
@@ -165,6 +189,33 @@ export interface GrayPx {
   w: number;
   h: number;
 }
+/** 사진인가 (앱 규칙): 중간 밝기 화소가 많고, 밝기 단계가 넓게 퍼지고, 이웃 화소와 매끈하게 같은 곳이 적으면 사진.
+ *  도식(선·상자·글자)은 흰 바탕에 평평한 색이라 걸리지 않는다. 사진은 AI에 이미지로 보내지 않는다 (비용) */
+export function isPhoto(g: GrayPx, b: Box, pw: number): boolean {
+  const s = g.w / pw;
+  const x0 = Math.max(0, Math.floor(b[0] * s));
+  const x1 = Math.min(g.w - 1, Math.floor(b[2] * s));
+  const y0 = Math.max(0, Math.floor(b[1] * s));
+  const y1 = Math.min(g.h - 1, Math.floor(b[3] * s));
+  const buck = new Uint32Array(16);
+  let n = 0;
+  let mid = 0;
+  let flat = 0;
+  for (let y = y0; y <= y1; y += 3)
+    for (let x = x0; x < x1; x += 3) {
+      const v = g.d[y * g.w + x];
+      const v2 = g.d[y * g.w + x + 1];
+      n++;
+      buck[v >> 4]++;
+      if (v > 30 && v < 225) mid++;
+      if (Math.abs(v - v2) < 3) flat++;
+    }
+  if (n < 200) return false;
+  let used = 0;
+  for (const c of buck) if (c > n * 0.01) used++;
+  return mid / n > 0.25 && used >= 7 && flat / n < 0.8;
+}
+
 /** 그림 자리 찾기 (앱 규칙, AI 아님): 쪽 그림에서 배경색과 다른 잉크 중 글자 상자 밖에 있는 것을 모아 덩어리로 묶는다.
  *  너무 작은 것·쪽 전체 테두리·가로 띠(머리말 장식)·글이 40단어 넘게 든 것(표·글 상자)·색칠한 글 상자는 뺀다. 최대 6개, 쪽 좌표 */
 export function figBoxes(g: GrayPx, ws: Word[], pw: number, ph: number): Box[] {
@@ -394,7 +445,7 @@ export function pageBlocks(pd: PageData, p: number, start: number, dropped?: str
       .filter((i) => inFig[i] === fi)
       .sort((a, b) => ws[a][1] - ws[b][1] || ws[a][0] - ws[b][0]);
     const lns = ids.length ? linesOf(ids.map((i) => ws[i])).map((x) => x.map((k) => ids[k])) : [];
-    mk(ids, lns, ids.length ? lns.map((l) => textOf(ws, l)).join(" / ") : "", { kind: "fig", box: f });
+    mk(ids, lns, ids.length ? lns.map((l) => textOf(ws, l)).join(" / ") : "", { kind: "fig", box: f, ...(pd.photos?.includes(fi) ? { photo: true } : {}) });
   });
   const ordered = readOrder(out, pd.w);
   ordered.forEach((b, k) => (b.id = start + k));
@@ -453,10 +504,10 @@ const KIND: Record<string, string> = { fig: "그림", eq: "식", tab: "표" };
 /** 블록 머리표: [번호] 뒤에 # 제목, 〈그림·이미지 2〉 같은 꼬리표 */
 const tagOf = (b: SBlock, img?: Map<number, number>) => {
   const n = img?.get(b.id);
-  const k = b.kind ? `〈${KIND[b.kind]}${n ? `·이미지 ${n}` : ""}〉` : "";
+  const k = b.photo ? "〈사진〉" : b.kind ? `〈${KIND[b.kind]}${n ? `·이미지 ${n}` : ""}〉` : "";
   return `[${b.id}]${b.head ? "#" : ""}${k}${b.aside ? "〈곁글〉" : ""}`;
 };
-const bodyOf = (b: SBlock) => (b.kind === "fig" ? (b.text ? "그림 속 글자: " + b.text : "(글자 없음: 이미지를 봐라)") : b.text);
+const bodyOf = (b: SBlock) => (b.kind === "fig" ? (b.text ? "그림 속 글자: " + b.text : b.photo ? "(글자 없음)" : "(글자 없음: 이미지를 봐라)") : b.text);
 
 /** AI에 보내는 자료: 쪽마다 블록 번호와 글자. img = 블록 번호 → 이미지 차례 (1부터) */
 export function sideInput(blocks: SBlock[], img?: Map<number, number>): string {
@@ -472,37 +523,46 @@ export function sideInput(blocks: SBlock[], img?: Map<number, number>): string {
   return out.join("\n");
 }
 
-export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 한눈에 정리해 주는 요약 장인이다. 학생은 이 풀이만 보고 기말고사를 본다.
-자료는 PDF 쪽을 블록으로 나눈 것이다. [번호] = 블록 번호, # = 제목, 〈곁글〉 = 쪽 옆 상자.
-〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리를 잘라 온 것이다. 글자가 깨졌으면 이미지를 믿어라.
+export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 한눈에 정리해 주는 요약 장인이자 인포그래픽 디자이너다. 학생은 이 풀이만 보고 기말고사를 본다.
+자료는 PDF 쪽(강의 슬라이드일 수도 있다)을 블록으로 나눈 것이다. [번호] = 블록 번호, # = 제목, 〈곁글〉 = 쪽 옆 상자.
+〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리를 잘라 온 것이다. 글자가 깨졌으면 이미지를 믿어라. 〈사진〉은 꾸밈 사진(이미지 안 보냄).
 〈표〉 블록은 행을 " / ", 칸을 " | "로 이은 것이다.
-화면 위쪽에 원본 쪽이 그대로 보이고, 네가 고른 낱말이 쪽에서 아래로 날아와 "낱말 = 쉬운 말" 한 줄이 된다. 식 블록은 원본 식 그림이 아래에 크게 같이 뜬다.
+화면 위쪽에 원본 쪽이 그대로 보이고, 네가 고른 낱말이 쪽에서 아래로 날아와 "낱말 = 쉬운 말" 한 줄이 된다. 그림(v)은 앱이 코드로 그리고 움직인다.
 
-할 일: 블록을 앞에서부터 차례대로 카드로 묶고, 카드마다 항목(items)을 쓴다.
+할 일: 블록을 앞에서부터 차례대로 카드로 묶고, 카드마다 항목(items)과 그림(v)을 쓴다.
 - 카드 = 한 쪽 안의 이어진 블록 묶음. 모든 블록 번호가 정확히 한 카드에, 늘 커지는 차례로.
-- 항목 {"t":"…","s":"…"}: t = 그 카드 블록 글에 있는 낱말·구절을 글자 그대로 복사 (15자 이내, 띄어쓰기도 원문대로, 낱말 중간에서 자르지 마라). 식 블록은 t = 기호나 식 이름(등호 왼쪽), s = 바른 식 한 줄 ("= FV_n / (1 + r)^n", 분모는 괄호로). 그림 속 글자가 이미지에만 있으면 이미지에 보이는 글자 그대로.
-  s = 그 t가 있는 바로 그 블록의 내용만 풀이 (다른 블록·다른 식 내용 섞지 마라).
-- 빠짐 금지 (가장 중요): 모든 블록마다 그 블록에서 t를 딴 항목이 1개 이상. 정의·기호 줄("Q : …")은 줄마다 항목 하나.
-  식은 기호마다 뜻 (^는 위첨자, _는 아래첨자. 첨자·Σ 범위까지 이미지대로), 목록은 항목마다, 표는 행마다(연도·단위 같은 머리 칸도, 칸 내용은 이미지에서 같은 칸인지 확인), 그림은 축·곡선·화살표와 그림 속 글자 꼬리표 하나하나 전부(8개면 8개), 숫자·조건·예외·출처(법 조항 번호 등)는 원문 그대로.
-- 정의는 원문 뜻을 바꾸지 마라. 영어 원문은 낱말 하나하나 정확히 옮겨라 (title = 명칭, position = 직위처럼 헷갈리는 말 주의). 대비(A는 ~, B는 ~)가 있으면 대비째로.
-- s 말투: 최대한 짧게 요약형. "= 뜻", "→ 결과", "A↑ → B↓", "vs". 끝은 명사형(~함·~음·~됨·~임), 존댓말 금지.
-  예: {"t":"로트","s":"= 한 번에 만들거나 사는 양"} {"t":"공정성에 대한 의심","s":"= 권위 손상"}
+- 항목 {"t":"…","s":"…"}: t = 그 카드 블록 글에 있는 낱말·구절을 글자 그대로 복사 (15자 이내, 띄어쓰기·대소문자도 원문대로, 낱말 중간에서 자르지 마라). 영어 원문이면 t는 영어 그대로, s는 한국어. 식 블록은 t = 기호나 식 이름(등호 왼쪽), s = 바른 식 한 줄 ("= FV_n / (1 + r)^n").
+  s = 그 t가 있는 바로 그 블록의 내용만 풀이 (다른 블록 내용 섞지 마라).
+- 빠짐 금지 (가장 중요): 모든 블록마다 그 블록에서 t를 딴 항목이 1개 이상. 정의 줄은 줄마다, 목록은 항목마다, 표는 행마다(머리 칸 포함), 그림은 꼬리표 하나하나, 식은 기호마다(^ 위첨자, _ 아래첨자), 숫자·조건·예외·출처·날짜·장소는 원문 그대로. 그림(v)에 넣은 내용도 항목에서 빼지 마라.
+- 정의는 원문 뜻 그대로. 영어는 낱말 하나하나 정확히 옮겨라 (title = 명칭, position = 직위처럼 헷갈리는 말 주의). 대비(A는 ~, B는 ~)는 대비째로.
+- s 말투: 최대한 짧게 요약형. "= 뜻", "→ 결과", "A↑ → B↓", "vs". 끝은 명사형(~함·~음·~됨·~임), 존댓말 금지. 한 항목 25자 안팎.
+  예: {"t":"Halo","s":"= 하나 좋으면 전부 좋게 봄"} {"t":"공정성에 대한 의심","s":"= 권위 손상"}
   문장형은 요약만으론 이해 안 되는 곳(낯선 개념, 왜 그런지)에만 한 문장. 같은 말 되풀이 금지. MZ 말투는 가끔만 ("국룰", "찐").
 - "k":1 = 시험에 꼭 나올 핵심 (정의·식·결론·판정 규칙). 카드마다 1~2개만.
 - 숫자·기호·조항 번호는 자료(이미지 포함)에 있는 것만, 한 글자도 바꾸지 마라.
 - skip: 쪽 머리말·꼬리말·쪽 표시·저작권·강의자 이름처럼 공부할 게 없는 짧은 블록 번호만. 표·그림·식 안은 skip 금지.
-- v (선택, 카드 3장에 1장꼴): 그림 하나로 보면 훨씬 빨리 이해될 때만. 그림은 앱이 그린다. 너는 종류와 짧은 글자만:
-  {"k":"table","head":["구분","A","B"],"rows":[["…","…","…"]]} 비교·분류 (행 8개, 열 4개까지)
-  {"k":"flow","steps":["…","…"]} 원문에 순서·과정·인과가 있을 때만 (2~5단계)
+- v (그림, 학생이 그림으로 배우게 하는 게 핵심): 공부할 내용이 있는 쪽마다 1개 이상, 글이 많은 쪽은 카드마다. 바로 앞 그림과 다른 종류로. 내용 구조에 맞는 종류를 골라라:
+  {"k":"icons","items":[{"i":"star","t":"Halo","d":"하나 좋으면 다 좋게"}]} 종류·목록 2~6개 (i = 아래 아이콘 이름)
+  {"k":"tree","root":"보상","kids":[{"t":"금전","sub":["임금","성과급"]},{"t":"비금전","sub":["복리후생"]}]} 분류·위계
+  {"k":"flow","steps":["…","…"]} 순서·과정·인과 (2~6단계)
+  {"k":"cycle","steps":["…","…","…"]} 돌고 도는 과정 (3~6단계)
   {"k":"vs","a":{"t":"…","pts":["…"]},"b":{"t":"…","pts":["…"]}} 두 개념 맞대결
+  {"k":"table","head":["구분","A","B"],"rows":[["…","…","…"]]} 여러 축 비교 (행 8개, 열 4개까지)
+  {"k":"matrix","x":["낮음","높음"],"y":["A","B"],"cells":["왼위","오위","왼아래","오아래"],"xl":"가로축 이름","yl":"세로축 이름"} 2×2 분류
+  {"k":"venn","ta":"원 A","tb":"원 B","a":"A만","ab":"겹침","b":"B만"} 겹침·교집합
+  {"k":"scale","a":{"t":"…","pts":["…"]},"b":{"t":"…","pts":["…"]},"tilt":"<"} 저울 비교·균형 ("<" 오른쪽이 큼, ">" 왼쪽, "=" 같음)
+  {"k":"pyramid","levels":["꼭대기","…","바닥"]} 단계·계층
+  {"k":"curve","shape":"up","x":"가로축","y":"세로축","a":"선 이름","b":"둘째 선","note":"한 줄"} 관계 모양 (숫자 없이 모양만: up·down·u·n·s·cross=두 선 엇갈림)
+  {"k":"timeline","items":[{"t":"…","d":"…"}]} 시간 순서·단계적 절차
   {"k":"bars","unit":"%","items":[{"l":"…","v":40}]} 자료에 있는 숫자 비교만
-  {"k":"formula","expr":"EOQ = √(2DS/H)","parts":[{"sym":"D","mean":"연간 수요"}]} 식을 이미지대로 바르게
-  {"k":"analogy","icon":"🍕","text":"…"} 일상 비유 한 줄 (재밌게, 쪽마다 1개 넘게)
-  칸당 12자 안팎. 빈 칸 금지.
-- title: 자료 전체를 한 줄로 (20자 이내, 자료에 실제로 있는 내용으로). hook: 첫 화면 한 줄 질문 (궁금하게, 30자 이내, 예: "주문을 자주 할까, 왕창 할까?").
-- ox: 쪽마다 OX 한 문제, 블록 15개 넘는 쪽은 2문제 {"p":쪽,"b":근거 블록 번호,"q":"…","a":true,"why":"짧은 이유"}. 헷갈리기 쉬운 대비·조건·계산으로 (같은 말 되풀이 문제 금지, 자료 내용만).
+  {"k":"formula","expr":"EOQ = √(2DS/H)","parts":[{"sym":"D","mean":"연간 수요"}]} 식 (이미지대로 바르게)
+  {"k":"analogy","i":"coffee","text":"…"} 일상 비유 한 줄 (재밌게, 이해가 확 되는 것)
+  칸당 12자 안팎, 빈 칸 금지. 그림 글자도 자료 내용대로 (지어내지 마라).
+  아이콘 이름 (i): ${ICON_NAMES.join(" ")}
+- title: 자료 전체를 한 줄로 (20자 이내, 자료에 실제로 있는 내용으로). hook: 첫 화면 한 줄 질문 (궁금하게, 30자 이내).
+- ox: 쪽마다 OX 한 문제(공부할 내용이 없는 쪽은 빼고), 블록 15개 넘는 쪽은 2문제 {"p":쪽,"b":근거 블록 번호,"q":"…","a":true,"why":"짧은 이유"}. 헷갈리기 쉬운 대비·조건으로 (같은 말 되풀이 금지, 자료 내용만).
 
-출력은 JSON 하나만: {"title":"…","hook":"…","skip":[3],"cards":[{"b":[1,2],"items":[{"t":"로트","s":"= 한 번에 만들거나 사는 양","k":1},{"t":"Q","s":"= 한 번 주문량"}],"v":{"k":"analogy","icon":"🛒","text":"코스트코 대량 구매 = 큰 로트"}}],"ox":[{"p":1,"q":"로트가 크면 주문 횟수도 늘어난다","a":false,"why":"한 번에 많이 사니 횟수는 줆"}]}`;
+출력은 JSON 하나만 (줄바꿈·띄어쓰기 없이 짧게): {"title":"…","hook":"…","skip":[3],"cards":[{"b":[1,2],"items":[{"t":"Training","s":"= 지금 일에 필요한 능력 키움","k":1},{"t":"Development","s":"= 미래에 필요한 능력 준비"}],"v":{"k":"vs","a":{"t":"Training","pts":["현재 직무","즉시"]},"b":{"t":"Development","pts":["미래 직무","장기"]}}}],"ox":[{"p":1,"b":2,"q":"Development는 지금 직무의 부족한 점을 고친다","a":false,"why":"그건 Training, 개발은 미래 대비"}]}`;
 
 /** 빠짐·오류 검수 (두 번째 호출, 늘 한다): 블록 원문과 지금 붙은 풀이를 나란히 받아, 빠진 내용은 더하고 틀린 풀이는 고친다 */
 export const FILL_PROMPT = `너는 빠짐·오류 검수 담당이다. 학생은 이 풀이만 보고 시험을 본다. 원문에 있는데 풀이에 없거나, 풀이가 원문과 다르면 학생이 틀린다.
@@ -522,6 +582,8 @@ export const sideOutMax = (n: number) => Math.min(2800, 500 + n * 55);
 export const fillOutMax = (n: number) => Math.min(1500, 300 + n * 30);
 /** 편당 비용 상한 (두 호출 합, 재시도 포함) */
 export const SIDE_MAX_USD = 0.08;
+/** 문서 전체 예산: 쪽당 (144쪽 ≈ $0.65 ≈ 940원). 기기가 편마다 남은 예산을 남은 쪽 비율로 나눠 준다 */
+export const PAGE_USD = 0.0045;
 /** 이미지 토큰 어림 (가로×세로/750) */
 export const imgTok = (w: number, h: number) => Math.ceil((w * h) / 750);
 /** 한 호출에 붙이는 이미지 토큰 상한 */
@@ -600,7 +662,70 @@ export function vizOf(x: unknown, src: string): Viz | undefined {
     }
     case "analogy": {
       const text = str(o.text, 80);
-      return text ? { k: "analogy", icon: str(o.icon, 4) || "💡", text } : undefined;
+      const i = iconOf(o.i);
+      return text ? { k: "analogy", icon: str(o.icon, 4) || "💡", text, ...(i ? { i } : {}) } : undefined;
+    }
+    case "cycle": {
+      const steps = strs(o.steps, 6, 30);
+      return steps.length >= 3 ? { k: "cycle", steps } : undefined;
+    }
+    case "tree": {
+      const root = str(o.root, 30);
+      const kids = (Array.isArray(o.kids) ? o.kids : [])
+        .map((y) => (typeof y === "string" ? { t: y } : (y || {})) as Record<string, unknown>)
+        .map((y) => ({ t: str(y.t, 30), sub: strs(y.sub, 4, 30) }))
+        .filter((y) => y.t)
+        .slice(0, 5);
+      return root && kids.length >= 2 ? { k: "tree", root, kids } : undefined;
+    }
+    case "matrix": {
+      const x = strs(o.x, 2, 20);
+      const y = strs(o.y, 2, 20);
+      const cells = (Array.isArray(o.cells) ? o.cells : []).map((c) => str(c, 40)).slice(0, 4);
+      return x.length === 2 && y.length === 2 && cells.length === 4 && cells.every(Boolean)
+        ? { k: "matrix", x: [x[0], x[1]], y: [y[0], y[1]], cells: [cells[0], cells[1], cells[2], cells[3]], ...(str(o.xl, 20) ? { xl: str(o.xl, 20) } : {}), ...(str(o.yl, 20) ? { yl: str(o.yl, 20) } : {}) }
+        : undefined;
+    }
+    case "venn": {
+      const v = { ta: str(o.ta, 24), tb: str(o.tb, 24), a: str(o.a, 40), ab: str(o.ab, 40), b: str(o.b, 40) };
+      return v.ta && v.tb && v.ab ? { k: "venn", ...v } : undefined;
+    }
+    case "scale": {
+      const side = (y: unknown) => {
+        const q = (y || {}) as Record<string, unknown>;
+        return { t: str(q.t, 24), pts: strs(q.pts, 3, 30) };
+      };
+      const a = side(o.a);
+      const b = side(o.b);
+      const tilt = o.tilt === "<" || o.tilt === ">" ? o.tilt : "=";
+      return a.t && b.t ? { k: "scale", a, b, tilt } : undefined;
+    }
+    case "pyramid": {
+      const levels = strs(o.levels, 5, 30);
+      return levels.length >= 2 ? { k: "pyramid", levels } : undefined;
+    }
+    case "icons": {
+      const items = (Array.isArray(o.items) ? o.items : [])
+        .map((y) => (y || {}) as Record<string, unknown>)
+        .map((y) => ({ i: iconOf(y.i), t: str(y.t, 24), d: str(y.d, 40) }))
+        .filter((y) => y.t)
+        .slice(0, 6)
+        .map((y) => ({ ...(y.i ? { i: y.i } : {}), t: y.t, d: y.d }));
+      return items.length >= 2 ? { k: "icons", items } : undefined;
+    }
+    case "curve": {
+      const shape = ["up", "down", "u", "n", "s", "cross"].includes(String(o.shape)) ? (String(o.shape) as "up") : undefined;
+      const x = str(o.x, 20);
+      const y = str(o.y, 20);
+      return shape && x && y ? { k: "curve", shape, x, y, ...(str(o.a, 20) ? { a: str(o.a, 20) } : {}), ...(str(o.b, 20) ? { b: str(o.b, 20) } : {}), ...(str(o.note, 40) ? { note: str(o.note, 40) } : {}) } : undefined;
+    }
+    case "timeline": {
+      const items = (Array.isArray(o.items) ? o.items : [])
+        .map((y) => (y || {}) as Record<string, unknown>)
+        .map((y) => ({ t: str(y.t, 20), d: str(y.d, 40) }))
+        .filter((y) => y.t)
+        .slice(0, 6);
+      return items.length >= 2 ? { k: "timeline", items } : undefined;
     }
   }
   return undefined;
@@ -710,6 +835,7 @@ export function missingOf(blocks: SBlock[], script: SideScript): SBlock[] {
 /** skip으로 받는 블록: 40자 이하, 표·그림·식이 아니고, 쪽 위·아래 끝(머리말·꼬리말 자리)에 있거나 아주 짧은 것.
  *  본문 한가운데의 짧은 블록("※ 시산표의 …", "않는다.")은 문장 조각일 수 있어 넘기지 않는다 */
 const skippable = (b: SBlock | undefined, pages?: Pages) => {
+  if (b?.photo && !b.text) return true;
   if (!b || b.kind || b.text.length > SKIP_MAX) return false;
   const ph = pages?.[b.p]?.h;
   // 장·절 제목, 표·그림 번호 줄은 넘기지 않는다
@@ -783,6 +909,8 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
     .map((x) => (x || {}) as Record<string, unknown>)
     .map((x) => ({ p: Number(x.p), q: str(x.q, 80), a: x.a === true || x.a === "O" || x.a === "o", why: str(x.why, 80), ...(typeof x.b === "number" ? { b: x.b } : {}) }))
     .filter((x) => pagesIn.has(x.p) && x.q && x.why);
+  // 앱 규칙: 글자 없는 사진(꾸밈)은 쪽에서만 보인다
+  for (const b of blocks) if (b.photo && !b.text) skip.push(b.id);
   // 앱 규칙: 앞 쪽과 같은 글자의 머리 블록(슬라이드마다 되풀이되는 제목)은 넘기고 그 항목도 뺀다. 식·표 번호만인 항목 ("(4-2)")도 뺀다
   for (const b of blocks) {
     const ph = pages[b.p]?.h || 0;
@@ -839,14 +967,30 @@ export function gapsOf(b: SBlock, its: SideItem[]): string[] {
   return out.slice(0, 12);
 }
 
-/** 검수 호출 입력: 모든 블록 원문 + 지금 붙은 풀이 */
-export function fillInput(blocks: SBlock[], script: SideScript, img?: Map<number, number>): string {
+/** 검수가 볼 블록 (앱 대조, AI 아님): 풀이가 없는 블록, 숫자가 원문과 안 맞는 풀이가 있는 블록, 원문의 숫자·원어·표 칸이 풀이에 안 보이는 블록.
+ *  하나도 없으면 검수 호출을 하지 않는다 (비용). */
+export function fillNeed(blocks: SBlock[], script: SideScript): Set<number> {
+  const by = new Map<number, SideItem[]>();
+  for (const c of script.cards) for (const it of c.items) if (it.b != null) by.set(it.b, [...(by.get(it.b) || []), it]);
+  const skip = new Set(script.skip || []);
+  const out = new Set<number>();
+  for (const b of blocks) {
+    if (skip.has(b.id)) continue;
+    const its = by.get(b.id) || [];
+    if (!its.length || its.some((it) => it.chk) || gapsOf(b, its).length) out.add(b.id);
+  }
+  return out;
+}
+
+/** 검수 호출 입력: 블록 원문 + 지금 붙은 풀이 (only가 있으면 그 블록만) */
+export function fillInput(blocks: SBlock[], script: SideScript, img?: Map<number, number>, only?: Set<number>): string {
   const by = new Map<number, SideItem[]>();
   for (const c of script.cards) for (const it of c.items) if (it.b != null) by.set(it.b, [...(by.get(it.b) || []), it]);
   const skip = new Set(script.skip || []);
   let p = -1;
   const out: string[] = [];
   for (const b of blocks) {
+    if (only && !only.has(b.id)) continue;
     if (b.p !== p) {
       p = b.p;
       out.push(`## p${p}`);
@@ -1080,7 +1224,37 @@ export function blockBoxes(pd: PageData, b: SBlock): Box[] {
 /** 낱말이 하나씩 날아오는 간격(초)과 날아오는 시간 */
 export const FLY_GAP = 0.6;
 export const FLY_DUR = 0.55;
-const vizN = (v: Viz) => (v.k === "table" ? v.rows.length + 1 : v.k === "flow" ? v.steps.length : v.k === "vs" ? 2 + v.a.pts.length + v.b.pts.length : v.k === "bars" ? v.items.length : v.k === "formula" ? v.parts.length + 1 : 2);
+export const vizN = (v: Viz): number => {
+  switch (v.k) {
+    case "table":
+      return v.rows.length + 1;
+    case "flow":
+    case "cycle":
+      return v.steps.length;
+    case "vs":
+      return 2 + v.a.pts.length + v.b.pts.length;
+    case "scale":
+      return 3 + v.a.pts.length + v.b.pts.length;
+    case "bars":
+    case "icons":
+    case "timeline":
+      return v.items.length;
+    case "formula":
+      return v.parts.length + 1;
+    case "tree":
+      return 1 + v.kids.length + v.kids.reduce((s, k) => s + k.sub.length, 0) / 2;
+    case "matrix":
+      return 5;
+    case "venn":
+      return 4;
+    case "pyramid":
+      return v.levels.length;
+    case "curve":
+      return 3;
+    default:
+      return 2;
+  }
+};
 /** OX 장: 답을 안 누르면 이 초에 정답을 보인다 */
 export const OX_REVEAL = 5;
 /** 장 하나를 보는 초: 날아오기 + 쉬운 말 1자 0.085초 (+ 원본 식 1.5초), 최소 3.5초 최대 18초 */
@@ -1096,6 +1270,6 @@ export const panelSec = (pn: Panel) =>
 /** 자료 글자 바이트 상한 (입력 비용 상한): 이보다 크면 뒤 쪽은 다음에 */
 export const SIDE_MAX_BYTES = 15_000;
 /** 한 번에 넣는 쪽 상한 */
-export const SIDE_MAX_PAGES = 6;
+export const SIDE_MAX_PAGES = 8;
 /** 한 편 블록 상한: 블록마다 풀이를 다 받으려면 출력이 블록 수에 비례한다 ($0.08 안 출력 ≈ 2,000토큰 ≈ 블록 45개). 넘는 뒤 쪽은 다음 편 */
 export const SIDE_MAX_BLOCKS = 45;

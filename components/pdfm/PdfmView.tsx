@@ -71,7 +71,7 @@ export default function PdfmView({ id }: { id: string }) {
           return;
         }
         if (v.side) {
-          setSide({ id, file: v.file, title: v.script.title || v.side.script.title || v.file, pages: v.pages, side: v.side });
+          setSide({ id, file: v.file, title: v.script.title || v.side.script.title || v.file, pages: v.pages, side: v.side, ...(v.series ? { series: v.series } : {}) });
           return;
         }
         if (v.stats) setDebug({ stats: v.stats, script: v.script, note: "" });
@@ -100,7 +100,7 @@ export default function PdfmView({ id }: { id: string }) {
     };
   }, []);
 
-  if (side) return <SideView data={side} />;
+  if (side) return <SideView key={side.id} data={side} />;
   return (
     <div className="pdfm" role="dialog" aria-modal="true" aria-label={data?.title || "숏폼"}>
       {data ? (
