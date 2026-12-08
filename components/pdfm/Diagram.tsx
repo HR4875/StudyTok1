@@ -156,18 +156,18 @@ function FragmentRow({ y, a, b, j, hot }: { y: string; a: string; b: string; j: 
 
 function Venn({ v }: { v: Extract<Viz, { k: "venn" }> }) {
   const W = 1000;
-  const H = 560;
+  const H = 600;
   return (
     <div className="dg" style={{ height: H }}>
       <svg width={W} height={H} className="dgsvg">
-        <circle cx={380} cy={300} r={230} fill={BLUE} fillOpacity={0.12} stroke={BLUE} strokeWidth={5} className="dgdraw" pathLength={1} style={dl(0)} />
-        <circle cx={620} cy={300} r={230} fill={RED} fillOpacity={0.1} stroke={RED} strokeWidth={5} className="dgdraw" pathLength={1} style={dl(1)} />
+        <circle cx={380} cy={350} r={230} fill={BLUE} fillOpacity={0.12} stroke={BLUE} strokeWidth={5} className="dgdraw" pathLength={1} style={dl(0)} />
+        <circle cx={620} cy={350} r={230} fill={RED} fillOpacity={0.1} stroke={RED} strokeWidth={5} className="dgdraw" pathLength={1} style={dl(1)} />
       </svg>
-      <Lab x={300} y={8} w={360} j={0} cls="dgvt a">{v.ta}</Lab>
-      <Lab x={700} y={8} w={360} j={1} cls="dgvt b">{v.tb}</Lab>
-      {v.a ? <Lab x={260} y={250} w={190} j={2} cls="dgvx">{v.a}</Lab> : null}
-      <Lab x={500} y={250} w={200} j={3} cls="dgvx mid">{v.ab}</Lab>
-      {v.b ? <Lab x={740} y={250} w={190} j={4} cls="dgvx">{v.b}</Lab> : null}
+      <Lab x={270} y={0} w={440} j={0} cls="dgvt a">{v.ta}</Lab>
+      <Lab x={730} y={0} w={440} j={1} cls="dgvt b">{v.tb}</Lab>
+      {v.a ? <Lab x={260} y={300} w={190} j={2} cls="dgvx">{v.a}</Lab> : null}
+      <Lab x={500} y={300} w={200} j={3} cls="dgvx mid">{v.ab}</Lab>
+      {v.b ? <Lab x={740} y={300} w={190} j={4} cls="dgvx">{v.b}</Lab> : null}
     </div>
   );
 }

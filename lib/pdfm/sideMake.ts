@@ -61,7 +61,7 @@ async function cropsOf(pages: Pages, blocks: SBlock[]): Promise<{ map: Map<numbe
     if (bw < 8 || bh < 8) continue;
     // 글자 없는 큰 그림 (그림으로 박힌 표·양식): 글자를 읽을 수 있게 크게
     const big = b.kind === "fig" && !b.photo && !b.text && (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) > pd.w * pd.h * 0.3;
-    const maxSide = b.photo ? ((b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) > pd.w * pd.h * 0.2 ? 520 : 360) : big ? 1000 : b.kind === "fig" ? 640 : b.kind === "eq" ? 760 : 820;
+    const maxSide = b.photo ? ((b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) > pd.w * pd.h * 0.2 ? 420 : 340) : big ? 1000 : b.kind === "fig" ? 640 : b.kind === "eq" ? 760 : 820;
     let sc = Math.min(1, maxSide / Math.max(bw, bh));
     let t = imgTok(bw * sc, bh * sc);
     if (tok + t > IMG_TOK_MAX) {

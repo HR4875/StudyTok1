@@ -3,6 +3,7 @@
 // 아래 칸만 넘어간다: 다음 장은 아래에서 올라오고 앞 장은 위로 사라진다. 위 쪽은 그대로 (쪽이 바뀔 때만 바뀐다).
 // 손동작: 위로 밀기·휠·→/↓ = 다음 장, 아래로 밀기·←/↑ = 앞 장, 탭 = 멈춤/재생. 장마다 읽는 시간만큼 지나면 저절로 넘어간다.
 // 쪽에는 지금 장의 줄을 노랗게, 이미 본 블록은 옅은 초록으로 칠하고, 오른쪽 위에 "이 쪽 n/m"을 둔다: 빠진 데가 없는지 눈으로 확인한다.
+import { recordLoose } from "@/lib/film/study";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FLY_DUR, FLY_GAP, OX_REVEAL, blockBoxes, boxesOf, eqH, itemH, panelSec, panelsOf, type Box, type Fit, type Panel, type SBlock, type SideData, type SideItem, type Viz } from "@/lib/pdfm/side";
 import { continueSide, canContinue, resumeSeries } from "@/lib/pdfm/sideMake";
@@ -83,7 +84,7 @@ function FitBox({ room, children }: { room: number; children: React.ReactNode })
     const kk = nat > 0 ? Math.max(0.7, Math.min(1, want / nat)) : 1;
     setK(kk);
     setH(nat * kk);
-    setTop(Math.max(0, Math.min(90, (want - nat * kk) / 3)));
+    setTop(Math.max(0, Math.min(180, (want - nat * kk) / 2.5)));
   }, [room, children]);
   return (
     <div style={{ height: h, position: "relative", marginTop: top }}>
@@ -147,6 +148,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
   const [i, setI] = useState(0); // n = 끝 장
   const [dir, setDir] = useState(1);
   const [paused, setPaused] = useState(false);
+  const [wrongOpen, setWrongOpen] = useState(false);
   /** OX: 장 번호 → 고른 답 (null = 안 고르고 정답만 봄) */
   const [ox, setOx] = useState<Record<number, boolean | null>>({});
   const mid = useRef<HTMLDivElement>(null);
@@ -414,6 +416,11 @@ export default function SideView({ data }: { data: SideLoaded }) {
     if (!pn || pn.kind !== "ox" || (i in ox && ox[i] != null)) return;
     setOx((o) => ({ ...o, [i]: v }));
     flash(v === pn.ox!.a ? "O" : "X");
+    // 오답노트·간격 복습(1·3·7일)에 넣는다: 앱의 복습 탭에서 다시 나온다 (O/X 두 고르기)
+    const ok = v === pn.ox!.a;
+    const xsid = ("x" + data.id).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24);
+    const k = panels.slice(0, i).filter((q) => q.kind === "ox").length;
+    if (xsid.length > 1 && k < 1000) recordLoose(xsid, k, { q: pn.ox!.q, choices: ["O 맞다", "X 아니다"], answer: pn.ox!.a ? 0 : 1, why: pn.ox!.why, title: `${data.title} · 확인 문제 ${k + 1}` }, ok);
   };
 
   return (
@@ -617,22 +624,6 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       ) : null}
                     </span>
                   </div>
-                  {wrongAt.length ? (
-                    <div className="swrong">
-                      <p className="svhead">틀린 문제</p>
-                      <ul>
-                        {wrongAt.slice(0, 4).map((j) => (
-                          <li key={j}>
-                            <span className="swa" title="정답">{panels[j].ox!.a ? "O" : "X"}<small>정답</small></span>
-                            <span>
-                              {panels[j].ox!.q}
-                              <em>{panels[j].ox!.why}</em>
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
                   {side.script.hook && side.script.ans ? (
                     <div className="sans">
                       <p className="sansq">{rich(side.script.hook)}</p>
@@ -651,6 +642,27 @@ export default function SideView({ data }: { data: SideLoaded }) {
                               </li>
                             ))}
                       </ul>
+                    </div>
+                  ) : null}
+                  {wrongAt.length ? (
+                    <div className="swrong">
+                      <p className="svhead">틀린 문제 {wrongAt.length}개</p>
+                      <ul>
+                        {wrongAt.slice(0, wrongOpen ? 8 : 1).map((j) => (
+                          <li key={j}>
+                            <span className="swa" title="정답">{panels[j].ox!.a ? "O" : "X"}<small>정답</small></span>
+                            <span>
+                              {panels[j].ox!.q}
+                              <em>{panels[j].ox!.why}</em>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {wrongAt.length > 1 && !wrongOpen ? (
+                        <button type="button" className="swmore" onClick={() => setWrongOpen(true)}>
+                          {wrongAt.length - 1}개 더 보기
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                   <div className="sends">
