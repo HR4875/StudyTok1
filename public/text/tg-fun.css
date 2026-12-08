@@ -1,62 +1,24 @@
 /* StudyTok · tg-fun.css — 톡냥 mascot, number punch, sfx captions, next-episode teaser, 썰 목소리 toggle */
-:root { --ny-fur: #FFC86B; --ny-ink: #2B2118; --ny-blush: #FF9AA2; --ny-bub: #FFFFFF; --ny-bubfg: #191F28; --ny-acc: #3182F6; --ny-bad: #F04452; }
+:root { --ny-bub: #FFFFFF; --ny-bubfg: #191F28; --ny-bad: #F04452; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ny-bub: #2C2C35; --ny-bubfg: #F2F4F6; } }
 :root[data-theme="dark"] { --ny-bub: #2C2C35; --ny-bubfg: #F2F4F6; }
-
-.ny { width: 100%; height: 100%; overflow: visible; }
-.ny .ny-head { fill: var(--ny-fur); stroke: var(--ny-ink); stroke-width: 2.2; }
-.ny .ny-ear { fill: var(--ny-fur); stroke: var(--ny-ink); stroke-width: 2.2; stroke-linejoin: round; }
-.ny .ny-l { fill: none; stroke: var(--ny-ink); stroke-width: 2.4; stroke-linecap: round; }
-.ny .ny-l.thin { stroke-width: 1.4; }
-.ny .ny-k { fill: var(--ny-ink); }
-.ny .ny-w { fill: #fff; stroke: var(--ny-ink); stroke-width: 1.8; }
-.ny .ny-blush { fill: var(--ny-blush); opacity: .8; }
-.ny .ny-tear { fill: none; stroke: var(--ny-acc); stroke-width: 3; stroke-linecap: round; }
-.ny .ny-drop { fill: #8EC5FF; stroke: var(--ny-ink); stroke-width: 1.2; }
-.ny .ny-mad { fill: none; stroke: var(--ny-bad); stroke-width: 2.6; stroke-linecap: round; }
-.ny .ny-q { font: 800 18px/1 system-ui, sans-serif; fill: var(--ny-acc); }
-
-.tgny { position: absolute; right: 12px; bottom: 84px; z-index: 30; display: flex; align-items: flex-end; flex-direction: row-reverse; gap: 6px; pointer-events: none; animation: tgny-in .42s cubic-bezier(.2, 1.6, .4, 1) both; max-width: calc(100% - 24px); }
-.tgny > .ny { width: 58px; height: 58px; flex: 0 0 58px; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .18)); }
-.tgny.m-shock > .ny { animation: tgny-shake .5s .1s 2; }
-.tgny.m-proud > .ny, .tgny.m-think > .ny { animation: tgny-bob 1.2s ease-in-out infinite; }
-.tgny.center { right: 50%; transform: translateX(50%); bottom: 38%; flex-direction: column-reverse; align-items: center; }
-.tgny.center > .ny { width: 84px; height: 84px; flex-basis: 84px; }
-.tgny.out { animation: tgny-out .35s ease-in both; }
-.tgny-b { pointer-events: auto; background: var(--ny-bub); color: var(--ny-bubfg); border-radius: 16px 16px 4px 16px; padding: 8px 12px; font: 700 14px/1.35 inherit; box-shadow: 0 6px 18px rgba(0, 0, 0, .16); max-width: 230px; }
-.tgny.center .tgny-b { border-radius: 16px; text-align: center; font-size: 16px; }
-.tgny-b p { margin: 0; word-break: keep-all; }
-.tgny-b small { display: block; font-size: 11px; font-weight: 600; opacity: .6; margin-bottom: 2px; }
-.tgny-b b { color: var(--ny-bad); }
-.tgny-v { display: flex; gap: 6px; margin-top: 8px; }
-.tgny-v button { flex: 1; min-height: 36px; border: 0; border-radius: 10px; font: 700 14px/1 inherit; cursor: pointer; background: #E8F3FF; color: #1B64DA; }
-.tgny-v button[data-v="1"] { background: #FFEEEE; color: #E42939; }
 
 .tgsfx { position: absolute; left: 50%; top: 30%; z-index: 31; transform: translate(-50%, -50%) rotate(-6deg); pointer-events: none; font: 900 34px/1 inherit; color: #fff; -webkit-text-stroke: 2px #191F28; paint-order: stroke fill; text-shadow: 0 4px 0 #191F28; animation: tgsfx 1.2s cubic-bezier(.2, 1.4, .4, 1) both; letter-spacing: -.02em; }
 .film .tgcbox.tgpunch { animation: tgpunch .45s cubic-bezier(.2, 1.5, .4, 1); }
 
-.tgnext { margin: 0 0 16px; padding: 18px 18px 14px; border-radius: 20px; background: linear-gradient(135deg, #191F28, #333D4B); color: #fff; position: relative; overflow: hidden; animation: tgny-in .5s .15s cubic-bezier(.2, 1.4, .4, 1) both; text-align: left; }
+.tgnext { margin: 0 0 16px; padding: 18px 18px 14px; border-radius: 20px; background: linear-gradient(135deg, #191F28, #333D4B); color: #fff; position: relative; overflow: hidden; animation: tgcmt-in .5s .15s cubic-bezier(.2, 1.4, .4, 1) both; text-align: left; }
 .tgnext-k { margin: 0 0 6px; font: 800 12px/1 inherit; letter-spacing: .08em; color: #FFC86B; }
-.tgnext-t { margin: 0; padding-right: 64px; font: 800 20px/1.35 inherit; word-break: keep-all; }
+.tgnext-t { margin: 0; font: 800 20px/1.35 inherit; word-break: keep-all; }
 .tgnext-t b { color: #FFD43B; font-size: 1.15em; }
-.tgnext > .ny { position: absolute; right: 10px; bottom: 8px; width: 56px; height: 56px; }
 
 .tgvo .tgr-c svg { width: 22px; height: 22px; }
 .tgvo svg .f { fill: currentColor; stroke: none; }
 .tgvo svg .w { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .tgvo[aria-pressed="true"] { color: #3182F6; }
 .tgnext.float { position: absolute; left: 14px; right: 14px; top: 56px; z-index: 28; margin: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .3); }
-@keyframes tgny-in { from { opacity: 0; transform: translateY(14px) scale(.6); } to { opacity: 1; transform: none; } }
-.tgny.center { animation-name: tgny-in-c; }
-@keyframes tgny-in-c { from { opacity: 0; transform: translateX(50%) scale(.5); } to { opacity: 1; transform: translateX(50%); } }
-@keyframes tgny-out { to { opacity: 0; transform: translateY(10px) scale(.8); } }
-.tgny.center.out { animation-name: tgny-out-c; }
-@keyframes tgny-out-c { to { opacity: 0; transform: translateX(50%) scale(.8); } }
-@keyframes tgny-shake { 0%, 100% { transform: none; } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
-@keyframes tgny-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
 @keyframes tgsfx { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-6deg) scale(.3); } 25% { opacity: 1; transform: translate(-50%, -50%) rotate(-6deg) scale(1.15); } 70% { opacity: 1; transform: translate(-50%, -50%) rotate(-6deg) scale(1); } 100% { opacity: 0; transform: translate(-50%, -60%) rotate(-6deg) scale(1); } }
 @keyframes tgpunch { 0% { transform: scale(1); } 35% { transform: scale(1.06) rotate(-.6deg); } 60% { transform: scale(.99) rotate(.4deg); } 100% { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .tgny, .tgny > .ny, .tgnext, .tgsfx, .film .tgcbox.tgpunch { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .tgcmt, .tgnext, .tgsfx, .film .tgcbox.tgpunch { animation: none !important; } }
 /* 썰 목소리 caption: burned-in subtitle style (white, heavy black stroke), one spoken phrase at a time */
 .tgcap2 { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 29; max-width: 92%; padding: 2px 6px; text-align: center; pointer-events: none; font: 900 24px/1.25 inherit; color: #fff; -webkit-text-stroke: 5px #000; paint-order: stroke fill; letter-spacing: -.02em; word-break: keep-all; white-space: nowrap; animation: tgcap2 .14s ease-out both; }
 @keyframes tgcap2 { from { opacity: .3; transform: translateX(-50%) translateY(4px); } to { opacity: 1; transform: translateX(-50%); } }
@@ -77,3 +39,35 @@
 .tgdrop-s { font-size: 14px; color: var(--dz-sub); }
 .tgdrop-go { margin-top: 10px; display: inline-block; padding: 9px 16px; border-radius: 999px; background: #3182F6; color: #fff; font-size: 14px; font-weight: 700; }
 .tgdrop-dup { display: none !important; }
+
+/* 베스트 댓글 투표 (trap) */
+.tgcmt { position: absolute; left: 12px; right: 12px; bottom: 84px; z-index: 30; padding: 12px 14px; border-radius: 16px; background: var(--ny-bub); color: var(--ny-bubfg); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); animation: tgcmt-in .38s cubic-bezier(.2, 1.4, .4, 1) both; }
+.tgcmt.out { animation: tgcmt-out .3s ease-in both; }
+.tgcmt-h { margin: 0 0 4px; font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.tgcmt-h b { color: #fff; background: #F04452; border-radius: 6px; padding: 2px 6px; font-size: 11px; }
+.tgcmt-h span { color: #8B95A1; font-weight: 600; }
+.tgcmt-t { margin: 0; font: 700 15px/1.4 inherit; word-break: keep-all; }
+.tgcmt-v { display: flex; gap: 8px; margin-top: 10px; }
+.tgcmt-v button { flex: 1; min-height: 40px; border: 0; border-radius: 10px; font: 700 14px/1 inherit; cursor: pointer; background: #FFEEEE; color: #E42939; }
+.tgcmt-v button[data-v="0"] { background: #E8F3FF; color: #1B64DA; }
+.tgcmt-r { margin: 8px 0 0; font: 700 14px/1.4 inherit; }
+.tgcmt-r b { color: #F04452; }
+.tgcmt-r small { color: #8B95A1; font-weight: 600; }
+.tgcmt.ok { box-shadow: 0 0 0 2px #3182F6, 0 10px 28px rgba(0, 0, 0, .22); }
+.tgcmt.no { box-shadow: 0 0 0 2px #F04452, 0 10px 28px rgba(0, 0, 0, .22); }
+@keyframes tgcmt-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes tgcmt-out { to { opacity: 0; transform: translateY(10px); } }
+.tgsfx.big { top: 42%; font-size: 40px; }
+.tgsfx.ok { color: #FFE500; }
+.tgsfx.no { color: #fff; }
+.tgnext-s { margin: 8px 0 0; font-size: 12px; color: #9EA4AD; font-weight: 600; }
+
+/* 쇼츠 폰트 (보기 설정): titles, hooks, captions, sfx */
+:root { --tg-shorts-font: "Jua", "BM JUA", "Pretendard Variable", sans-serif; }
+:root[data-tgfont="dohyeon"] { --tg-shorts-font: "Do Hyeon", "Pretendard Variable", sans-serif; }
+:root[data-tgfont="bhs"] { --tg-shorts-font: "Black Han Sans", "Pretendard Variable", sans-serif; }
+:root[data-tgfont="base"] { --tg-shorts-font: "Wanted Sans Variable", "Pretendard Variable", sans-serif; }
+:root:not([data-tgfont="base"]) .tge .s-title, :root:not([data-tgfont="base"]) .tgc .tgt, :root:not([data-tgfont="base"]) .tgsfx, :root:not([data-tgfont="base"]) .tgcap2, :root:not([data-tgfont="base"]) .tgnext-t { font-family: var(--tg-shorts-font); font-weight: 400; letter-spacing: -.01em; }
+:root:not([data-tgfont="base"]) .tge .s-hook { font-family: var(--tg-shorts-font); font-weight: 400; font-size: calc(17px * var(--tge-scale, 1)); }
+:root:not([data-tgfont="base"]) .tgi-band b { font-weight: 400; }
+:root[data-tgfont="base"] .tgi-band b { font-weight: 900; }

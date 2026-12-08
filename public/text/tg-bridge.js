@@ -592,7 +592,7 @@
         route.eps.push({ t: clip(nm.join(" · "), 28), now: i === opt.epi });
       });
     } catch (e) {}
-    cards.push({ k: "hook", p: first, title: opt.hookTitle || (hookQ ? clip(hookQ, 44) : "오늘 배울 것"), kick: hookQ ? (HOOK_KICK[c0.hookType] || "오늘 배울 것") : "", lines: [], route: route });
+    cards.push({ k: "hook", p: first, title: opt.hookTitle || (hookQ ? clip(hookQ, 44) : "오늘 배울 것"), kick: hookQ ? (HOOK_KICK[c0.hookType] || "오늘 배울 것") : "", lines: [], route: route, band: opt.band || null, board: opt.board || clip(flat((plan && plan.title) || ""), 14) });
     var quiz = [];
     /* strategy #24 / planning #17 #33: quizzes stay where the engine put them (every 2-3 explanation cards).
        The last quiz of the episode becomes the feed's quiz page when it can be answered as text; every other
@@ -955,9 +955,9 @@
     '<text x="340" y="80" class="t-label end accent b" data-step="6">ST − K</text>' +
     "</svg>";
   var DERIV_EX = {
-    id: "tgx4", kicker: "예시 · 파생증권론", series: "파생증권론 · 옵션시장의 기초", after: "옵션 매입자의 최대 손실이 프리미엄인 이유 말하기 / 레버리지가 양날의 검인 이유 말하기 / CT = max(ST − K, 0) 계산하기",
+    id: "tgx4", board: "파생증권론", kicker: "예시 · 파생증권론", series: "파생증권론 · 옵션시장의 기초", after: "옵션 매입자의 최대 손실이 프리미엄인 이유 말하기 / 레버리지가 양날의 검인 이유 말하기 / CT = max(ST − K, 0) 계산하기",
     eps: [{
-      title: "수강철회 = 옵션?", pages: [3, 4], next: "다음 편: 1,000원이 하루 만에 505,000원 된 날",
+      title: "옵션의 정의와 최대 손실", pages: [3, 4], band: ["중간고사 망치고 누른", "수강철회, 사실 옵션임"], next: "다음 편: 1,000원이 하루 만에 505,000원 된 날",
       hookTitle: "POV: 중간고사 망치고\n{{수강철회}} 누른 나\n…그거 사실 옵션 구조임",
       concepts: [
         { id: "d1", name: "옵션(권리)", pages: [3, 4], what: "정해진 기간에 약정한 가격으로 사거나 팔 수 있는 권리예요. 의무는 없어요.", hook: "철회할까 말까, 고르는 건 나", hookType: "POV", answer: "철회할지 말지 고르는 '권리'라서 옵션 구조 (p.3)", keep: "옵션 = 사거나 팔 수 있는 권리", def: "미리 정해진 기간 동안 특정 자산을 미리 약정한 가격에 사거나 팔 수 있는 권리가 부여된 증권", weight: 3, trap: "옵션 매입자도 만기에 반드시 거래해야 한다", analogy: "수강철회 버튼: 기간 안에 누를지 말지 내 맘", limit: "옵션은 이 버튼을 프리미엄 내고 사요" },
@@ -970,7 +970,7 @@
         { kind: "quiz", c: ["d2"], quiz: { type: "mcq", q: "옵션 산 사람, 최악의 날 최대 손실은?", opts: ["프리미엄 수준", "이론적으로 무제한", "행사가격 K만큼", "기초자산 가격 전부"], a: 0, why: "불리하면 포기하면 끝이라 잃는 건 낸 프리미엄까지(p.4 표). '무제한'은 선도·선물 매입자 쪽이에요.", hint: "옵션 산 사람은 불리하면 안 써도 돼요." } }
       ]
     }, {
-      title: "하루 만에 504배", pages: [10, 11], next: "다음 편: 폭락장에서도 0에서 딱 멈추는 그래프",
+      title: "레버리지와 풋옵션 사례", pages: [10, 11], band: ["하루 만에 504배 된", "1,000원짜리 옵션"], next: "다음 편: 폭락장에서도 0에서 딱 멈추는 그래프",
       hookTitle: "2001년 9월, 하루 만에\n{{1,000원}}짜리 옵션이\n{{505,000원}}이 됐다",
       concepts: [
         { id: "d3", name: "레버리지", pages: [9, 10], what: "적은 돈(프리미엄)으로 주식 직접 투자와 비슷한 크기의 손익을 얻는 성질이에요.", hook: "주식 33% 떡상할 때 옵션은 몇 %?", hookType: "숫자", answer: "1,000원 콜옵션은 +900%, 대신 떨어지면 −100% (p.10)", keep: "레버리지 = 수익률도 손실률도 확대", def: "기초자산에 직접 투자하는 경우에 비해 적은 금액으로 유사한 규모의 손익 노출을 얻을 수 있는 성질", weight: 3, trap: "레버리지는 수익률만 키우고 손실률은 그대로다", analogy: "한정판 굿즈 예약금만 걸고 리셀가 차익 노리기", limit: "굿즈는 손에 남지만, 옵션은 안 오르면 0원" },
@@ -983,7 +983,7 @@
         { kind: "quiz", c: ["d4"], quiz: { type: "mcq", q: "1,000원 풋옵션이 505,000원이 됐어요. 1일 수익률은?", opts: ["504배", "505배", "50.4배", "5,040배"], a: 0, why: "(505,000 − 1,000) ÷ 1,000 = 504배(50,400%). 505배는 처음 낸 돈까지 센 함정이에요. p.11.", hint: "수익률 = 번 돈 ÷ 처음 낸 돈" } }
       ]
     }, {
-      title: "0에서 꺾이는 그래프", pages: [15, 16], next: "다음 편: 반대로 '팔 권리' 풋옵션은 어디서 꺾일까?",
+      title: "콜옵션 만기 가치", pages: [15, 16], band: ["주가가 아무리 떡락해도", "0원 밑으론 안 간다고?"], next: "다음 편: 반대로 '팔 권리' 풋옵션은 어디서 꺾일까?",
       hookTitle: "주가가 아무리 떡락해도\n콜옵션 만기 가치는\n{{0원}} 아래로 안 감",
       concepts: [
         { id: "d5", name: "콜옵션 만기 가치", pages: [15, 16], what: "만기 주가가 행사가격보다 높으면 ST − K, 아니면 0이에요.", hook: "3만 원에 사는 권리, 주가 4만 원이면?", hookType: "예측", answer: "CT = max(ST − K, 0)이라 0 아래로 안 가요 (p.15)", keep: "CT = max(ST − K, 0)", def: "CT = max[ ST − K, 0 ]", weight: 3, trap: "주가가 K보다 낮으면 콜옵션 가치가 음수가 된다", analogy: "중고거래 '3만 원에 넘길게' 약속: 시세 4만이면 1만 이득", limit: "그 약속은 공짜지만, 콜은 프리미엄 내고 사요" }
@@ -1048,7 +1048,7 @@
       var decks = s.eps.map(function (ep) {
         var plan = ep.plan || { title: s.series, design: { world: "" }, concepts: ep.concepts };
         var shorts = E.validate(ep.shorts).deck.shorts;
-        var deck = toDeck(shorts, ep.concepts, plan, ep.pages, { ex: true, hookTitle: ep.hookTitle, next: ep.next });
+        var deck = toDeck(shorts, ep.concepts, plan, ep.pages, { ex: true, hookTitle: ep.hookTitle, next: ep.next, band: ep.band, board: s.board || "" });
         deck.title = clip(ep.title, 40);
         if (s.id === "tgx2") deck.cards.forEach(function (c) { c.src = "민법 제245조 ①"; c.srcText = LAW245; delete c.p; });
         return ST.normalizeDeck(Object.assign(deck, { ex: true }), ep.pages);

@@ -706,6 +706,7 @@
     why: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>',
     save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
     share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v8h14v-8"/></svg>',
+    map: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="6" cy="19" r="2"/><path d="M11 5h9M11 12h9M11 19h9"/></svg>',
     wrong: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>'
   };
 
@@ -759,7 +760,7 @@
       feed && feed.setAttribute("data-tgrail", g.rail ? "1" : "0");
       if (!info || !memoAllowed(info) || !g.rail) { rail.hidden = true; return g; }
       rail.hidden = false;
-      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기");
+      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "개념맵", "개념맵 열기");
       if (info.kind === "card") {
         var sv = isSaved(info.sid, info.k, info.ci);
         html += railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유");
@@ -1031,7 +1032,53 @@
         return;
       }
       if (act === "wrong") { location.hash = "#x-" + info.sid; }
+      if (act === "map") openMap(bt);
     });
+
+    /* ---------- 개념맵 (12/9 owner): the whole series as one vertical map; tap a concept to jump to its short ---------- */
+    function mapData() {
+      var eps = [], byEp = {};
+      Array.prototype.forEach.call(sc.children, function (s, j) {
+        var d = s.dataset || {}; if (!d.sid) return;
+        var key = d.sid + ":" + d.k, ep = byEp[key];
+        var deck = ST.feedDeck ? ST.feedDeck(d.sid, +d.k || 0) : null;
+        if (!ep) { ep = byEp[key] = { key: key, title: deck ? plain(deck.title) : "", j: j, cs: deck && deck.tge && deck.tge.cs ? deck.tge.cs : [], at: {}, quiz: -1 }; eps.push(ep); }
+        if (d.kind === "card" && deck) {
+          var card = deck.cards[+d.ci || 0] || {};
+          if (card.k === "quiz" && ep.quiz < 0) ep.quiz = j;
+          ((card.tge && card.tge.c) || []).forEach(function (id) { if (ep.at[id] == null) ep.at[id] = j; });
+        } else if (d.kind === "quiz" && ep.quiz < 0) ep.quiz = j;
+      });
+      return eps;
+    }
+    function openMap(from) {
+      var old = wcol.querySelector(".tgmap"); if (old) { old.remove(); return; }
+      var here = cur(), hi = pageInfo(here), eps = mapData().filter(function (ep) { return ep.cs.length && (!hi || !hi.sid || ep.key.split(":")[0] === hi.sid); });
+      var wrap = h("div", "tgmap"); wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "개념맵");
+      var html = '<div class="tgmap-scrim"></div><div class="tgmap-sheet"><div class="tgmap-h"><b>개념맵</b><span>누르면 그 쇼츠로 가요</span><button type="button" class="tgmap-x" aria-label="닫기">✕</button></div><ol class="tgmap-eps">';
+      eps.forEach(function (ep, ei) {
+        var nowEp = here >= ep.j && (!eps[ei + 1] || here < eps[ei + 1].j);
+        html += '<li class="tgmap-ep' + (nowEp ? " now" : "") + '"><button type="button" class="tgmap-et" data-j="' + ep.j + '"><i>' + (ei + 1) + "편</i>" + esc(ep.title || "") + "</button><ol>";
+        ep.cs.forEach(function (c) {
+          var j = ep.at[c.id] != null ? ep.at[c.id] : ep.j;
+          html += '<li class="' + (j < here ? "done" : j === here ? "here" : "") + '"><button type="button" data-j="' + j + '"><span class="dot" aria-hidden="true"></span><b>' + esc(c.name) + (c.w >= 3 ? ' <em>★</em>' : "") + "</b>" + (c.keep ? "<small>" + esc(plain(c.keep)) + "</small>" : "") + "</button></li>";
+        });
+        if (ep.quiz >= 0) html += '<li class="q' + (ep.quiz < here ? " done" : "") + '"><button type="button" data-j="' + ep.quiz + '"><span class="dot" aria-hidden="true"></span><b>확인 퀴즈</b></button></li>';
+        html += "</ol></li>";
+      });
+      html += "</ol></div>";
+      wrap.innerHTML = html;
+      wcol.appendChild(wrap);
+      var close = function () { wrap.remove(); try { from && from.focus({ preventScroll: true }); } catch (x) {} };
+      wrap.addEventListener("click", function (e) {
+        if (e.target.closest(".tgmap-x") || e.target.classList.contains("tgmap-scrim")) { close(); return; }
+        var b = e.target.closest("button[data-j]"); if (!b) return;
+        close(); to(+b.dataset.j);
+      });
+      ["pointerdown", "pointerup", "touchstart", "touchmove", "wheel"].forEach(function (ev) { wrap.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
+      wrap.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+      setTimeout(function () { var n = wrap.querySelector("li.here button, .tgmap-ep.now button"); if (n) { n.scrollIntoView({ block: "center" }); try { n.focus({ preventScroll: true }); } catch (x) {} } }, 30);
+    }
 
     function relayout() { idx = -1; sync(true); }
     var ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(function () { if (!anim && !d) { var i = idx >= 0 ? idx : cur(); sc.scrollTop = i * Hh(); } relayout(); }) : null;

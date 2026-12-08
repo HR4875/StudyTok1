@@ -99,7 +99,7 @@
   /* ---------------- prefs (text feed only; speed/sound/review stay in the bundle's film.prefs) ---------------- */
   var PK = "st.tg.prefs";
   /* memo: 추가 정보 여는 법 (both | swipe | button, owner 12/4 A/B test); dev: 카드 개발 정보. Stored pace / speed are ignored. */
-  var prefDefault = { tts: false, again: true, tsize: "m", memo: "both", dev: false, cram: false };
+  var prefDefault = { tts: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
   ST.pref = function (k, v) {
     var p = Object.assign({}, prefDefault, ls(PK) || {});
     if (arguments.length === 1) return p[k];
@@ -306,7 +306,8 @@
     if (!n) return { n: 0, ok: 0, head: "", miss: "" };
     var when = ST.pref && ST.pref("cram") ? "오늘 안에" : "내일";
     if (!miss) return { n: n, ok: ok, head: wrong ? "이번엔 다 맞혔어요" : "다 맞혔어요, 잘했어요", miss: wrong ? "전에 틀린 " + wrong + "개는 " + when + " 다시 나와요" : "" };
-    return { n: n, ok: ok, head: n + "문제 중 " + ok + "개 맞혔어요", miss: "틀린 " + miss + "개는 오답노트에 담았어요 · " + when + " 다시 나와요" };
+    /* red team: the 오답노트 count is the truth (a retried and fixed question is no longer waiting) */
+    return { n: n, ok: ok, head: n + "문제 중 " + ok + "개 맞혔어요", miss: wrong ? "틀린 " + wrong + "개는 오답노트에 담았어요 · " + when + " 다시 나와요" : "틀린 문제는 다시 풀어서 오답노트에서 뺐어요" };
   };
   ST.noteText = function () { return "오답노트에 담았어요 · " + (ST.pref("cram") ? "오늘 안에 다시 나와요" : "내일 다시 나와요"); };
   var comboEl = null, comboT = 0;
@@ -503,7 +504,37 @@
     if (deck && deck.pages && deck.pages.length) return "원문 p." + deck.pages[0];
     return "";
   }
+  /* 12/9 owner: the episode opener is a 썰 channel intro (짧주 style): a black band with a two-line headline
+     (white, then yellow), a white 'community post' capture with the hook title, and today's concepts on black. */
+  function clip(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+  function bandLines(card) {
+    if (Array.isArray(card.band) && card.band.length) return [plain(card.band[0] || ""), plain(card.band[1] || "")];
+    var t = plain(String(card.title || "")).replace(/\s+/g, " ").trim();
+    if (t.length <= 12) return ["", t];
+    var w = t.split(" "), best = [t, ""], bd = 1e9;
+    for (var i = 1; i < w.length; i++) { var a = w.slice(0, i).join(" "), b = w.slice(i).join(" "), d = Math.abs(a.length - b.length); if (d < bd) { bd = d; best = [a, b]; } }
+    return best;
+  }
+  function renderIntro(card, el, rc) {
+    var items = [];
+    var bl = bandLines(card), m = Math.max(bl[0].length, bl[1].length, 8);
+    var fs = Math.max(18, Math.min(34, Math.floor(318 / m)));
+    var band = h("div", "tgi-band", (bl[0] ? '<b>' + esc(bl[0]) + "</b>" : "") + '<b class="y">' + esc(bl[1]) + "</b>");
+    band.style.setProperty("--bfs", fs + "px");
+    el.appendChild(band); items.push(band);
+    var post = h("div", "tgi-post", '<p class="tgi-board"><span aria-hidden="true">🔥</span>| ' + esc(clip(plain(card.board || "전공"), 14)) + ' · 썰 게시판 ›</p><p class="tgi-t">' + String(card.title || "").split("\n").map(function (s) { return esc(plain(s)); }).join("<br>") + "</p>");
+    el.appendChild(post); items.push(post);
+    var now = (card.route && card.route.now) || [];
+    if (now.length) {
+      var lr = h("div", "tgi-learn", '<p>오늘 배울 것 <b>' + now.length + "개</b></p><ol>" + now.slice(0, 4).map(function (c) { return "<li><b>" + esc(plain(c.n)) + "</b>" + (c.w >= 3 ? "<em>★ 시험</em>" : "") + (c.p ? "<small>p." + esc(c.p) + "</small>" : "") + "</li>"; }).join("") + "</ol>");
+      el.appendChild(lr); items.push(lr);
+    }
+    var go = h("p", "tgi-go", "↑ 올리면 본론 시작");
+    el.appendChild(go); items.push(go);
+    return items;
+  }
   function renderBasic(card, el, rc) {
+    if (card.k === "hook" && card.route) { var nd = el.closest && el.closest(".tgc"); if (nd) nd.classList.add("intro"); return renderIntro(card, el, rc); }
     var items = [];
     function add(node) { el.appendChild(node); items.push(node); return node; }
     var k = card.k;
@@ -842,7 +873,7 @@
   /* 내 시리즈 header: '숏폼 N편 · 약 X원' (cost only when something was recorded) */
   ST.usageLine = function () {
     var u = ST.usage(); if (!u.files) return "";
-    return "숏폼 " + u.shorts + "편" + (u.usd > 0 ? " · 약 " + won(u.usd) : "");
+    return "숏폼 " + u.shorts + "편" + (u.usd > 0 && ST.pref("dev") ? " · 약 " + won(u.usd) : ""); /* 12/3: cost only in the debug view */
   };
   ST.usageText = function () {
     var u = ST.usage(), out = ["StudyTok 사용 기록 (" + day(Date.now()) + " · 이 기기)", "자료 " + u.files + "개 · 숏폼 " + u.shorts + "편 · Claude 비용 " + costText(u.usd, u.missing, u.usd > 0), "비용: Vercel에서는 서버가 받은 실제 토큰 × 모델 요금(Claude Console 청구 기준), claude.ai 안에서는 글자 수 추정, 1달러 = " + KRW.toLocaleString("ko-KR") + "원", ""];

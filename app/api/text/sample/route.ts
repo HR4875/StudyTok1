@@ -6,6 +6,7 @@ import { AiError, callText, type Effort } from "@/lib/server/claude";
 import { clientIp } from "@/lib/server/http";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { findModel } from "@/lib/models";
+import { callGemini, geminiEnabled, geminiPlanModel } from "@/lib/server/gemini";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,6 +74,7 @@ interface Body {
   modelTier?: unknown;
   effort?: unknown;
   model?: unknown;
+  provider?: unknown;
 }
 
 const isMockMode = () => process.env.TEXT_SAMPLE_MOCK === "1";
@@ -115,6 +117,8 @@ export async function POST(req: Request) {
   if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
   // 노력은 서버가 정한다 (설계 low, 제작 medium). 앱이 보낸 effort는 쓰지 않는다
   const effort: Effort = tier.effort;
+  // 설계(complex)만 Gemini로: Vercel 환경변수 DESIGN_PROVIDER=gemini 이거나, 시험용 ?plan=gemini (키가 있을 때만)
+  const useGemini = tierName === "complex" && geminiEnabled() && (process.env.DESIGN_PROVIDER === "gemini" || body.provider === "gemini");
 
   if (!mock) {
     // lib/rateLimit.ts: IP당 하루 한도 (DAILY_LIMIT, 기본 150). 생각을 켜는 complex는 2회로 센다
@@ -143,6 +147,25 @@ export async function POST(req: Request) {
           return;
         }
         let sent = 0;
+        const onText = (seen: string) => {
+          if (seen.length > sent) {
+            write({ t: seen.slice(sent) });
+            sent = seen.length;
+          }
+        };
+        if (useGemini) {
+          try {
+            const g = await callGemini({ model: geminiPlanModel(), user: input, images, maxTokens: tier.maxTokens, deadlineMs: 285_000, signal: req.signal, onText });
+            if (g.text.length > sent) write({ t: g.text.slice(sent) });
+            write({ done: true, truncated: g.truncated, model: g.model, usage: g.usage });
+            return;
+          } catch (ge) {
+            // 글을 하나도 못 받았으면 Claude 설계로 넘어간다 (받은 뒤라면 그대로 오류)
+            const gerr = ge instanceof AiError ? ge : null;
+            if (sent > 0 || gerr?.code === "CANCELLED" || gerr?.code === "REFUSED") throw ge;
+            console.warn("[text/sample] Gemini 실패, Claude로 설계", gerr?.code, gerr?.message);
+          }
+        }
         const res = await callText({
           model: tier.model,
           effort,

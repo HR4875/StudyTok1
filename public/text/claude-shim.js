@@ -93,9 +93,11 @@
     var onText = typeof opts.onText === "function" ? opts.onText : null;
     return packImages(opts.images).then(function (images) {
       var body = { input: input, modelTier: opts.modelTier || "default" };
-      // 시험용: 주소에 ?plan=haiku|sonnet (설계), ?make=haiku|sonnet (제작) — 서버는 Sonnet·Haiku만 받는다
+      // 시험용: 주소에 ?plan=haiku|sonnet|gemini (설계), ?make=haiku|sonnet (제작) — 서버는 Opus를 주소로 받지 않는다
       var pick = (body.modelTier === "complex" ? QS.get("plan") : QS.get("make")) || "";
       if (/^(haiku|sonnet)$/.test(pick)) body.model = "claude-" + pick + "-5-5";
+      // 시험용: ?plan=gemini 이면 설계를 Gemini로 (서버에 GEMINI_API_KEY가 있을 때만, 없으면 Claude로 그대로)
+      if (body.modelTier === "complex" && pick === "gemini") body.provider = "gemini";
       if (opts.effort) body.effort = opts.effort;
       if (images) body.images = images;
       return nativeFetch(ENDPOINT, {
