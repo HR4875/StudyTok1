@@ -94,6 +94,12 @@ function FitBox({ room, children }: { room: number; children: React.ReactNode })
   );
 }
 
+/** 칩 글: 길면 낱말 경계에서 30자 안팎으로 자르고 "…" (낱말 중간에서 끊지 않는다) */
+const shortT = (t: string) => {
+  if (t.length <= 32) return t;
+  const cut = t.lastIndexOf(" ", 30);
+  return (cut > 12 ? t.slice(0, cut) : t.slice(0, 30)).replace(/[\s,·:;(/&-]+$/, "") + "…";
+};
 /** 낱말 칩: 쪽 그림에서 낱말 자리(첫 줄)를 잘라 높이 CHIP_H로 */
 const CHIP_H = 66;
 function chipOf(pd: PageData | undefined, it: SideItem): { box: Box; sc: number; w: number; h: number } | null {
@@ -569,10 +575,10 @@ export default function SideView({ data }: { data: SideLoaded }) {
                               <span className="sraw2t">{math(it.t, 0)}</span>
                             </div>
                           ) : (
-                            <div className={"sitem" + (it.k ? " key" : " small") + (it.t.length > 14 ? " swide" : "")} style={{ animationDelay: (anyFly ? j * FLY_GAP + 0.25 : j * 0.12) + "s" }}>
+                            <div className={"sitem" + (it.k ? " key" : " small") + (shortT(it.t).length > 14 ? " swide" : "")} style={{ animationDelay: (anyFly ? j * FLY_GAP + 0.25 : j * 0.12) + "s" }}>
                               <span className={"schip txt" + (c ? "" : " nofly") + (PIC.test(it.t.trim()) ? " spic" : "")} ref={(el) => void (slots.current[j] = el)} style={{ opacity: c && anyFly ? 0 : 1 }}>
                                 {PIC.test(it.t.trim()) ? <Icon name={/사진/.test(it.t) ? "eye" : "layers"} size={40} color="#4E5968" /> : null}
-                                {math(it.t, 0)}
+                                {math(shortT(it.t), 0)}
                               </span>
                               <span className="ss" style={{ animationDelay: t0 + "s" }}>
                                 {rich(it.s)}
@@ -617,7 +623,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       <ul>
                         {wrongAt.slice(0, 4).map((j) => (
                           <li key={j}>
-                            <span className="swa">{panels[j].ox!.a ? "O" : "X"}</span>
+                            <span className="swa" title="정답">{panels[j].ox!.a ? "O" : "X"}<small>정답</small></span>
                             <span>
                               {panels[j].ox!.q}
                               <em>{panels[j].ox!.why}</em>
@@ -667,20 +673,22 @@ export default function SideView({ data }: { data: SideLoaded }) {
                         이어서 만들기 (p.{rest[0]}~)
                       </button>
                     ) : null}
-                    {wrongAt.length ? (
-                      <button type="button" className="sbtn ghost" onClick={retryWrong}>
-                        틀린 문제 다시 풀기 ({wrongAt.length})
+                    <div className="sends2">
+                      {wrongAt.length ? (
+                        <button type="button" className="sbtn ghost" onClick={retryWrong}>
+                          틀린 문제 ({wrongAt.length})
+                        </button>
+                      ) : null}
+                      <button type="button" className="sbtn ghost" onClick={() => go(-n)}>
+                        처음부터
                       </button>
-                    ) : null}
-                    <button type="button" className="sbtn ghost" onClick={() => go(-n)}>
-                      처음부터 다시 보기
-                    </button>
+                      <a className="sbtn ghost" href="#home">
+                        홈
+                      </a>
+                    </div>
                   </div>
                   {ser && !next ? <p className="sline sub">시리즈 마지막 편이에요. 범위 전체를 다 봤어요.</p> : null}
                   {raw ? <p className="sline sub">풀이가 짧은 곳 {raw}곳은 원문을 그대로 보여 드렸어요.</p> : null}
-                  <a className="shome" href="#home">
-                    홈으로
-                  </a>
                 </div>
               )}
             </div>

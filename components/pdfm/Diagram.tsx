@@ -377,7 +377,7 @@ export function Diagram({ v, math, rich }: { v: Viz; math: (t: string, k: string
             </thead>
             <tbody>
               {v.rows.map((r, j) => (
-                <tr key={j} className="svin" style={dl(j + 1)}>
+                <tr key={j} className="svin" style={{ animationDelay: 0.25 + (j + 1) * Math.min(0.5, 3 / v.rows.length) + "s" }}>
                   {r.map((c, q) => (q === 0 ? <th key={q}>{c}</th> : <td key={q}>{c}</td>))}
                 </tr>
               ))}
