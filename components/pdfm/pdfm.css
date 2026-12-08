@@ -460,7 +460,7 @@
 .pdfm .soxb:first-child, .pdfm .soxb:last-child { color: var(--ink); }
 .pdfm .soxb.right { background: var(--blue); color: #fff; }
 .pdfm .soxb.wrong { background: #fff; color: #E5484D; box-shadow: inset 0 0 0 6px #E5484D; }
-.pdfm .soxb.dim { opacity: .45; }
+.pdfm .soxb.soff { opacity: .45; }
 .pdfm .soxb:disabled { cursor: default; }
 .pdfm .soxtag { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font: 800 26px/1 var(--F); background: rgba(255,255,255,.92); color: var(--ink); padding: 8px 14px; border-radius: 999px; }
 .pdfm .soxb.wrong .soxtag { background: #E5484D; color: #fff; }
@@ -483,3 +483,60 @@
 @keyframes sspin { to { transform: rotate(360deg); } }
 .pdfm .shome { font: 700 32px/1 var(--F); color: var(--sub); text-decoration: underline; text-underline-offset: 6px; padding: 14px; }
 .pdfm .sline b { color: var(--blue); }
+
+/* 2라운드: 끝 화면은 무대 전체 (위 쪽 창 위로), 내용이 길면 핵심 목록만 스크롤 */
+.pdfm .sidebot.endm { z-index: 6; background: #fff; border-radius: 28px; }
+.pdfm .sidebot.endm .send { position: absolute; inset: 0; justify-content: flex-start; gap: 22px; padding: 40px 0 20px; }
+.pdfm .sidebot.endm .skeys { max-height: none; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.pdfm .sidebot.endm .skeys li { font-size: 38px; }
+.pdfm .sidebot.endm .sends { flex: none; }
+.pdfm .sidebot.endm .shome { flex: none; }
+.pdfm .sans { width: 100%; text-align: left; border-left: 8px solid var(--blue); padding: 6px 0 6px 26px; }
+.pdfm .sansq { margin: 0; font: 700 32px/1.4 var(--F); color: var(--sub); }
+.pdfm .sansa { margin: 8px 0 0; font: 800 44px/1.35 var(--F); color: var(--ink); }
+/* OX: 답한 뒤에는 단추를 낮춰 풀이가 잘리지 않게 */
+.pdfm .sox.done { gap: 22px; }
+.pdfm .sox.done .soxq { font-size: 48px; }
+.pdfm .sox.done .soxb { height: 120px; font-size: 80px; transition: height .3s, font-size .3s; }
+.pdfm .sox.done .soxtag { bottom: 50%; transform: translate(-50%, 50%); left: auto; right: 24px; transform: translateY(50%); }
+/* 쪽만 보이는 장 */
+.pdfm .snote { margin: 0; font: 700 40px/1.4 var(--F); color: var(--sub); background: #F2F4F6; border-radius: 24px; padding: 24px 28px; }
+.pdfm .dg, .pdfm .dg * { word-break: keep-all; overflow-wrap: normal; }
+
+/* 3라운드 */
+.pdfm .shk5 { margin: 0; font: 700 34px/1.3 var(--F); color: var(--blue); background: #E8F3FF; border-radius: 999px; padding: 12px 26px; align-self: flex-start; }
+.pdfm .soxb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.pdfm .soxsym { font: inherit; line-height: 1; }
+.pdfm .soxtag, .pdfm .sox.done .soxtag { position: static; transform: none; font: 800 30px/1 var(--F); padding: 8px 16px; }
+.pdfm .sox.done .soxb { height: 150px; }
+.pdfm .soxb.right .soxtag { background: rgba(255,255,255,.95); color: var(--blue); }
+.pdfm .svvs { gap: 70px; }
+.pdfm .svvsmark { width: 62px; height: 62px; font-size: 24px; top: 70px; }
+.pdfm .schip.spic { background: #F2F4F6; box-shadow: none; color: #4E5968; gap: 10px; }
+.pdfm .spanel.roomy .sitems { gap: 40px; }
+.pdfm .spanel.roomy .sitem .schip.txt { height: 84px; font-size: 52px; padding: 0 22px; }
+.pdfm .spanel.roomy .sitem .ss { font-size: 58px; }
+.pdfm .spanel.roomy .sitem.small .ss { font-size: 50px; }
+
+/* 4라운드 */
+.pdfm .svtab th, .pdfm .svtab td { word-break: keep-all; overflow-wrap: normal; }
+.pdfm .svtab tbody th { min-width: 170px; }
+.pdfm .sitem.small .schip.txt { height: 64px; font-size: 40px; padding: 0 16px; }
+.pdfm .sitem.small .ss { font-size: 44px; }
+.pdfm .swrong { width: 100%; text-align: left; background: #FFF4F4; border-radius: 24px; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px; flex: none; }
+.pdfm .swrong ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.pdfm .swrong li { display: flex; gap: 16px; font: 700 34px/1.4 var(--F); color: var(--ink); }
+.pdfm .swrong li em { display: block; font: 600 28px/1.4 var(--F); font-style: normal; color: var(--sub); margin-top: 4px; }
+.pdfm .swa { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font: 900 30px/1 var(--F); }
+
+/* 5라운드: 열이 많은 표는 글자를 줄여 낱말이 쪼개지지 않게 */
+.pdfm .svtab.c4 { font-size: 30px; }
+.pdfm .svtab.c4 th, .pdfm .svtab.c4 td { padding: 14px 14px; }
+.pdfm .svtab.c5 { font-size: 26px; }
+.pdfm .svtab.c5 th, .pdfm .svtab.c5 td { padding: 12px 10px; }
+.pdfm .svtab.c4 tbody th, .pdfm .svtab.c5 tbody th { min-width: 130px; }
+/* 5라운드: 끝 화면은 통째로 스크롤, 버튼은 아래에 붙어 있게 (요약 줄이 버튼 뒤에 숨지 않게) */
+.pdfm .sidebot.endm .send { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+.pdfm .sidebot.endm .skeys { flex: none; overflow: visible; max-height: none; }
+.pdfm .sidebot.endm .sends { position: sticky; bottom: 0; background: linear-gradient(rgba(255,255,255,0), #fff 28px); padding-top: 34px; width: 100%; z-index: 2; }
+.pdfm .sidebot.endm .shome { padding-bottom: 20px; }

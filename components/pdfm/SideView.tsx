@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { FLY_DUR, FLY_GAP, OX_REVEAL, blockBoxes, boxesOf, eqH, itemH, panelSec, panelsOf, type Box, type Fit, type Panel, type SBlock, type SideData, type SideItem, type Viz } from "@/lib/pdfm/side";
 import { continueSide, canContinue, resumeSeries } from "@/lib/pdfm/sideMake";
 import { getSeries, markResult, usePdfm } from "@/lib/pdfm/store";
-import { Diagram } from "./Diagram";
+import { Diagram, Icon } from "./Diagram";
 import type { PageData, Pages } from "@/lib/pdfm/types";
 import "./pdfm.css";
 
@@ -65,6 +65,35 @@ const math = (t: string, key: string | number) => {
 const rich = (t: string) =>
   t.split(/(\*\*[^*]+\*\*)/g).map((x, i) => (x.startsWith("**") && x.endsWith("**") ? <b key={i}>{math(x.slice(2, -2), i)}</b> : math(x, i)));
 
+/** 글자 없는 그림·사진 풀이의 낱말 ("그림", "사진"): 노란 칩 대신 회색 그림 표시 */
+const PIC = /^(그림|사진|이미지|만화|도식|표)\s*\d*$/;
+
+/** 그림을 남는 높이에 맞춘다: 넘치면 줄이고(0.7배까지), 남으면 조금 내린다 */
+function FitBox({ room, children }: { room: number; children: React.ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(1);
+  const [h, setH] = useState<number | undefined>(undefined);
+  const [top, setTop] = useState(0);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const nat = el.scrollHeight;
+    const want = room - 60;
+    // 넘치면 줄이고 (가로가 꽉 찬 그림은 키울 수 없다), 남으면 위아래 가운데쯤으로
+    const kk = nat > 0 ? Math.max(0.7, Math.min(1, want / nat)) : 1;
+    setK(kk);
+    setH(nat * kk);
+    setTop(Math.max(0, Math.min(90, (want - nat * kk) / 3)));
+  }, [room, children]);
+  return (
+    <div style={{ height: h, position: "relative", marginTop: top }}>
+      <div ref={inner} style={{ transform: `scale(${k})`, transformOrigin: "50% 0", width: "100%" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** 낱말 칩: 쪽 그림에서 낱말 자리(첫 줄)를 잘라 높이 CHIP_H로 */
 const CHIP_H = 66;
 function chipOf(pd: PageData | undefined, it: SideItem): { box: Box; sc: number; w: number; h: number } | null {
@@ -74,13 +103,21 @@ function chipOf(pd: PageData | undefined, it: SideItem): { box: Box; sc: number;
   const first = ws[0];
   const hh = first[3] - first[1];
   // 첫 줄에 든 단어만 (여러 줄에 걸친 구절은 첫 줄 조각)
-  const line = ws.filter((w) => Math.min(w[3], first[3]) - Math.max(w[1], first[1]) > hh * 0.4);
+  const line0 = ws.filter((w) => Math.min(w[3], first[3]) - Math.max(w[1], first[1]) > hh * 0.4);
+  // 긴 구절은 앞 26자 안팎(낱말 경계)까지만 칩으로: 칩이 작아져 읽기 힘들어지지 않게
+  const line: typeof line0 = [];
+  let len = 0;
+  for (const w of line0) {
+    if (line.length && len + w[4].length > 26) break;
+    line.push(w);
+    len += w[4].length + 1;
+  }
   const last = line[line.length - 1];
   const [fa, fb] = it.cut && line.length === ws.length ? it.cut : [it.cut?.[0] ?? 0, 1];
   const x0 = first[0] + (first[2] - first[0]) * fa;
   const x1 = last[0] + (last[2] - last[0]) * fb;
   // 글자 자리는 글자 수 비례 어림이라 좌우를 조금 넉넉히
-  const box: Box = [Math.max(0, x0 - hh * 0.3), Math.min(...line.map((w) => w[1])) - hh * 0.12, Math.min(pd.w, x1 + hh * 0.3), Math.max(...line.map((w) => w[3])) + hh * 0.08];
+  const box: Box = [Math.max(0, x0 - hh * 0.3), Math.min(...line.map((w) => w[1])) - hh * 0.25, Math.min(pd.w, x1 + hh * 0.3), Math.max(...line.map((w) => w[3])) + hh * 0.15];
   const bw = box[2] - box[0];
   const bh = box[3] - box[1];
   const sc = Math.min(CHIP_H / bh, 640 / bw);
@@ -338,6 +375,9 @@ export default function SideView({ data }: { data: SideLoaded }) {
     }
   });
   const pagesList = Object.keys(pages).map(Number).sort((a, b) => a - b);
+  // 예상 시간: 장마다 보는 초 + 넘기는 1.5초
+  const mins = Math.max(1, Math.round(panels.reduce((t, q) => t + panelSec(q) + 1.5, 0) / 60));
+  const oxN = panels.filter((q) => q.kind === "ox").length;
   const all = side.script.cards.flatMap((c) => c.items);
   const raw = all.filter((it) => it.filled).length;
   const skipN = (side.script.skip || []).length;
@@ -374,7 +414,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
     <div className="pdfm side" role="dialog" aria-modal="true" aria-label={data.title}>
       <header className="ptop">
         <button type="button" className="pib" aria-label="닫기" onClick={() => (window.location.hash = "#home")}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg viewBox="0 0 24 24" style={{ fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }}>
             <path d="M15 5l-7 7 7 7" />
           </svg>
         </button>
@@ -451,7 +491,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
               ) : null}
             </div>
             {/* 아래: 장 (이것만 넘어간다) */}
-            <div className="sidebot" style={{ top: win.botY, height: BOT_END - win.botY }}>
+            <div className={"sidebot" + (pn ? "" : " endm")} style={pn ? { top: win.botY, height: BOT_END - win.botY } : { top: WIN_Y, height: BOT_END - WIN_Y }}>
               {pn && pn.kind === "hook" ? (
                 <div key={i} className="spanel fwd shook">
                   <p className="shk1">오늘 정복할 것</p>
@@ -462,9 +502,12 @@ export default function SideView({ data }: { data: SideLoaded }) {
                     {pagesList.length > 1 ? `~${pagesList[pagesList.length - 1]}` : ""}
                     {ser ? ` · ${ser.k}/${ser.n}편` : ""}
                   </p>
+                  <p className="shk5">
+                    약 {mins}분 · 확인 문제 {oxN}개
+                  </p>
                 </div>
               ) : pn && pn.kind === "ox" ? (
-                <div key={i} className="spanel fwd sox">
+                <div key={i} className={"spanel fwd sox" + (i in ox ? " done" : "")}>
                   <p className="svhead">확인 문제 · p.{pn.p}</p>
                   <p className="soxq">{pn.ox!.q}</p>
                   <div className="soxbtns">
@@ -473,10 +516,9 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       const mine = ox[i] === v;
                       const right = shown && pn.ox!.a === v;
                       return (
-                        <button key={String(v)} type="button" className={"soxb" + (right ? " right" : "") + (mine && pn.ox!.a !== v ? " wrong" : "") + (shown && !right && !mine ? " dim" : "")} onClick={() => answer(v)} aria-label={v ? "O" : "X"} disabled={shown}>
-                          {v ? "O" : "X"}
-                          {shown && mine ? <span className="soxtag">내 답</span> : null}
-                          {right && !mine ? <span className="soxtag">정답</span> : null}
+                        <button key={String(v)} type="button" className={"soxb" + (right ? " right" : "") + (mine && pn.ox!.a !== v ? " wrong" : "") + (shown && !right && !mine ? " soff" : "")} onClick={() => answer(v)} aria-label={v ? "O" : "X"} disabled={shown}>
+                          <span className="soxsym">{v ? "O" : "X"}</span>
+                          {shown && (mine || right) ? <span className="soxtag">{right ? (mine ? "내 답 · 정답" : "정답") : "내 답"}</span> : null}
                         </button>
                       );
                     })}
@@ -497,13 +539,16 @@ export default function SideView({ data }: { data: SideLoaded }) {
                   ) : null}
                 </div>
               ) : pn ? (
-                <div key={i} className={"spanel " + (dir > 0 ? "fwd" : "back")}>
+                <div key={i} className={"spanel " + (dir > 0 ? "fwd" : "back") + (!pn.viz && pn.items.length && pn.items.length <= 3 && !fig && !pn.eq?.length ? " roomy" : "")}>
                   {pn.viz ? (
                     <>
                       <p className="svhead">한눈에 보기</p>
-                      <Diagram v={pn.viz} math={math} rich={rich} />
+                      <FitBox room={BOT_END - win.botY - 70}>
+                        <Diagram v={pn.viz} math={math} rich={rich} />
+                      </FitBox>
                     </>
                   ) : null}
+                  {pn.note ? <p className="snote">{pn.note}</p> : null}
                   <ul className="sitems">
                     {pn.items.map((it, j) => {
                       const c = chips[j];
@@ -525,7 +570,8 @@ export default function SideView({ data }: { data: SideLoaded }) {
                             </div>
                           ) : (
                             <div className={"sitem" + (it.k ? " key" : " small") + (it.t.length > 14 ? " swide" : "")} style={{ animationDelay: (anyFly ? j * FLY_GAP + 0.25 : j * 0.12) + "s" }}>
-                              <span className={"schip txt" + (c ? "" : " nofly")} ref={(el) => void (slots.current[j] = el)} style={{ opacity: c && anyFly ? 0 : 1 }}>
+                              <span className={"schip txt" + (c ? "" : " nofly") + (PIC.test(it.t.trim()) ? " spic" : "")} ref={(el) => void (slots.current[j] = el)} style={{ opacity: c && anyFly ? 0 : 1 }}>
+                                {PIC.test(it.t.trim()) ? <Icon name={/사진/.test(it.t) ? "eye" : "layers"} size={40} color="#4E5968" /> : null}
                                 {math(it.t, 0)}
                               </span>
                               <span className="ss" style={{ animationDelay: t0 + "s" }}>
@@ -549,7 +595,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
                   <p className="sbig">{oxDone.length && oxDone.every(Boolean) ? "한 편 끝! 잘했어요" : "한 편 끝났어요"}</p>
                   <div className="sres">
                     <span className="sresi">
-                      <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                      <svg viewBox="0 0 24 24" width="44" height="44" style={{ fill: "none", stroke: "#fff", strokeWidth: 3, strokeLinecap: "round", strokeLinejoin: "round" }}>
                         <path d="M5 12l5 5L20 7" />
                       </svg>
                     </span>
@@ -565,15 +611,39 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       ) : null}
                     </span>
                   </div>
-                  {keys.length ? (
+                  {wrongAt.length ? (
+                    <div className="swrong">
+                      <p className="svhead">틀린 문제</p>
+                      <ul>
+                        {wrongAt.slice(0, 4).map((j) => (
+                          <li key={j}>
+                            <span className="swa">{panels[j].ox!.a ? "O" : "X"}</span>
+                            <span>
+                              {panels[j].ox!.q}
+                              <em>{panels[j].ox!.why}</em>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {side.script.hook && side.script.ans ? (
+                    <div className="sans">
+                      <p className="sansq">{rich(side.script.hook)}</p>
+                      <p className="sansa">{rich(side.script.ans)}</p>
+                    </div>
+                  ) : null}
+                  {side.script.sum?.length || keys.length ? (
                     <div className="skeys">
                       <p className="svhead">핵심만 다시</p>
                       <ul>
-                        {keys.map((it, j) => (
-                          <li key={j}>
-                            <b>{math(it.t, 0)}</b> {rich(it.s)}
-                          </li>
-                        ))}
+                        {side.script.sum?.length
+                          ? side.script.sum.map((x, j) => <li key={j}>{rich(x)}</li>)
+                          : keys.map((it, j) => (
+                              <li key={j}>
+                                <b>{math(it.t, 0)}</b> {rich(it.s)}
+                              </li>
+                            ))}
                       </ul>
                     </div>
                   ) : null}
@@ -618,7 +688,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
               <i style={{ width: `${(Math.min(i, n) / Math.max(1, n)) * 100}%` }} />
             </div>
             <div className="sflash" ref={flashEl} aria-hidden="true" />
-            {pn && settled && !(pn.kind === "ox" && !(i in ox)) ? (
+            {pn && settled && pn.kind !== "ox" ? (
               <p key={"h" + i} className={"shint" + (i === 0 ? " first" : "")}>
                 <i className="snudge" /> {i === 0 ? "위로 밀거나 탭하면 다음 · 왼쪽 탭은 앞으로" : "다음"}
               </p>

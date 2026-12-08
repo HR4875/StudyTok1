@@ -28,7 +28,8 @@ export function Icon({ name, size = 40, color, style }: { name?: string; size?: 
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      style={style}
+      // 재생기는 .film 안에 있어 svg 표시 속성이 all: revert로 지워진다: 인라인 스타일로 다시 준다
+      style={{ fill: "none", stroke: color || "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", ...style }}
       dangerouslySetInnerHTML={{ __html: body }}
     />
   );
@@ -366,7 +367,7 @@ export function Diagram({ v, math, rich }: { v: Viz; math: (t: string, k: string
     case "table":
       return (
         <div className="svz">
-          <table className="svtab">
+          <table className={"svtab" + (v.head.length >= 5 ? " c5" : v.head.length === 4 ? " c4" : "")}>
             <thead>
               <tr className="svin" style={dl(0)}>
                 {v.head.map((h, j) => (
@@ -441,7 +442,7 @@ export function Diagram({ v, math, rich }: { v: Viz; math: (t: string, k: string
       return (
         <div className="svz svana">
           <span className="svin svicon" style={dl(0)}>
-            {ic ? <Icon name={ic} size={120} color={BLUE} /> : v.icon}
+            <Icon name={ic || "lightbulb"} size={120} color={BLUE} />
           </span>
           <p className="svin" style={dl(1)}>
             {rich(v.text)}

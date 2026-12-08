@@ -1,9 +1,9 @@
 "use client";
 // 원문 나란히 보기 만들기 (12/7): 기기에서 PDF 읽기 → 이어진 쪽을 바이트 상한까지 → 쪽 그림 → 글 블록 나누기(코드) →
 // Sonnet 한 번(블록 묶어 쉬운 설명) → 빠진 블록은 원문 그대로 채우기 → 저장 → #m-<id>에서 재생 (components/pdfm/SideView).
-import { pagesOf, readDoc } from "./read";
+import { pagesOf, readDoc, render } from "./read";
 import { getJob, getSeries, saveVideo, setDebug, setJob, setSeries, type PartState, type Series } from "./store";
-import { IMG_TOK_MAX, PAGE_USD, SIDE_MAX_BLOCKS, SIDE_MAX_BYTES, SIDE_MAX_PAGES, SIDE_MAX_USD, blocksOf, fillInput, fillNeed, fillRaw, imgTok, mergeFill, missingOf, parseSide, sideInput, sortItems, type SBlock } from "./side";
+import { IMG_TOK_MAX, PAGE_USD, SIDE_MAX_BLOCKS, SIDE_MAX_BYTES, SIDE_MAX_PAGES, SIDE_MAX_USD, blocksOf, coverPage, fillInput, thumbDiff, thumbOf, fillNeed, fillRaw, imgTok, mergeFill, missingOf, parseSide, sideInput, sortItems, type SBlock } from "./side";
 import type { Pages } from "./types";
 
 let seq = 0;
@@ -32,12 +32,13 @@ const loadImg = (src: string) =>
 
 /** 그림·식(·표) 블록 자리를 쪽 그림에서 잘라 JPEG base64로. 이미지 토큰 상한 안에서 그림 → 식 → 표 차례로 고르고, 블록 차례로 번호를 매긴다 */
 async function cropsOf(pages: Pages, blocks: SBlock[]): Promise<{ map: Map<number, number>; imgs: string[]; tok: number }> {
-  const want = [...blocks.filter((b) => b.kind === "fig" && !b.photo), ...blocks.filter((b) => b.kind === "eq"), ...blocks.filter((b) => b.kind === "tab")];
+  // 차례: 도식 그림 → 식 → 표 → 사진 (사진은 작게: 무엇을 보여 주는지만 알면 된다)
+  const want = [...blocks.filter((b) => b.kind === "fig" && !b.photo), ...blocks.filter((b) => b.kind === "eq"), ...blocks.filter((b) => b.kind === "tab"), ...blocks.filter((b) => b.photo)];
   const els = new Map<number, HTMLImageElement>();
   const got: { id: number; d: string }[] = [];
   let tok = 0;
   for (const b of want) {
-    if (got.length >= 12) break;
+    if (got.length >= 14) break;
     const pd = pages[b.p];
     if (!pd || !b.box) continue;
     let el = els.get(b.p);
@@ -58,7 +59,9 @@ async function cropsOf(pages: Pages, blocks: SBlock[]): Promise<{ map: Map<numbe
     const bw = x1 - x0;
     const bh = y1 - y0;
     if (bw < 8 || bh < 8) continue;
-    const maxSide = b.kind === "fig" ? 640 : b.kind === "eq" ? 760 : 820;
+    // 글자 없는 큰 그림 (그림으로 박힌 표·양식): 글자를 읽을 수 있게 크게
+    const big = b.kind === "fig" && !b.photo && !b.text && (b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) > pd.w * pd.h * 0.3;
+    const maxSide = b.photo ? ((b.box[2] - b.box[0]) * (b.box[3] - b.box[1]) > pd.w * pd.h * 0.2 ? 520 : 360) : big ? 1000 : b.kind === "fig" ? 640 : b.kind === "eq" ? 760 : 820;
     let sc = Math.min(1, maxSide / Math.max(bw, bh));
     let t = imgTok(bw * sc, bh * sc);
     if (tok + t > IMG_TOK_MAX) {
@@ -99,7 +102,33 @@ async function ask(body: Ask) {
 /** 쪽 글자 바이트 (어림) */
 const pageBytes = (o: Doc, p: number) => bytes(o.info[p].words.map((w) => w[4]).join(" ")) + 200;
 /** 표지·단원 첫 쪽 ("Session 10", "제3장", "Chapter 2", 글자 적은 큰 제목): 여기서 새 편을 시작한다 */
+/** 표지 쪽 (문서 전체, 앱 규칙): 글자로 알아본 표지("Session 11" 등)와, 글자 층이 거의 없는데(글자를 그림으로 그린 쪽) 작게 그린 모습이 그 표지와 닮은 쪽 */
+let covers = new Set<number>();
+async function coversOf(o: Doc, cand: number[]): Promise<Set<number>> {
+  const known = cand.filter((p) => coverPage(o.info[p].words));
+  const out = new Set(known);
+  const maybe = cand.filter((p) => o.info[p].words.length <= 3);
+  // 문서 첫 쪽이 글자 층 없는 쪽이면 표지로 본다 (강의 자료는 첫 쪽이 표지): 닮은 쪽을 찾는 기준
+  const first = Math.min(...Object.keys(o.info).map(Number));
+  if (o.info[first] && o.info[first].words.length <= 3 && !known.includes(first)) known.unshift(first), out.add(first);
+  if (!known.length || !maybe.length) return out;
+  const th = async (p: number) => {
+    try {
+      const dr = await render(o.doc, p, 240, 0.6);
+      return typeof dr === "string" || !dr.gray ? null : thumbOf(dr.gray);
+    } catch {
+      return null;
+    }
+  };
+  const refs = (await Promise.all(known.slice(0, 6).map(th))).filter((x): x is number[] => !!x);
+  for (const p of maybe) {
+    const t = await th(p);
+    if (t && refs.some((r) => thumbDiff(r, t) < 5)) out.add(p);
+  }
+  return out;
+}
 const isCover = (o: Doc, p: number) => {
+  if (covers.has(p)) return true;
   const ws = o.info[p].words;
   if (ws.length > 40) return false;
   const t = ws.map((w) => w[4]).join(" ");
@@ -113,7 +142,13 @@ export function planParts(o: Doc, cand: number[]): number[][] {
   for (const p of cand) {
     const b = pageBytes(o, p);
     const cover = isCover(o, p);
-    if (cur.length && (size + b > SIDE_MAX_BYTES * 0.92 || cur.length >= SIDE_MAX_PAGES || (cover && cur.length >= 3))) {
+    // 단원 표지 앞에 1~2쪽만 남았으면 앞 편에 붙이고 표지에서 새 편
+    if (cover && cur.length && cur.length < 3 && out.length && out[out.length - 1].length + cur.length <= SIDE_MAX_PAGES + 2) {
+      out[out.length - 1].push(...cur);
+      cur = [];
+      size = 0;
+    }
+    if (cur.length && (size + b > SIDE_MAX_BYTES * 0.92 || cur.length >= SIDE_MAX_PAGES || cover)) {
       out.push(cur);
       cur = [];
       size = 0;
@@ -136,6 +171,7 @@ async function makePart(o: Doc, picked: number[], name: string, cap: number, ali
   if (first) setJob({ ...getJob()!, stage: "pick", picked });
   const pages: Pages = await pagesOf(o);
   if (!alive()) return null;
+  for (const p of picked) if (covers.has(p) && pages[p]) pages[p].cover = true;
   const dropped: Record<string, string[]> = {};
   let blocks = blocksOf(pages, picked, dropped);
   let input = sideInput(blocks);
@@ -150,10 +186,12 @@ async function makePart(o: Doc, picked: number[], name: string, cap: number, ali
     dropLast();
     input = sideInput(blocks);
   }
-  let crops = await cropsOf(pages, blocks);
+  // 표지 쪽은 AI에 보내지 않는다 (쪽만 한 장 보인다, 비용 0)
+  const forAi = () => blocks.filter((b) => !pages[b.p]?.cover);
+  let crops = await cropsOf(pages, forAi());
   let j: Awaited<ReturnType<typeof ask>>;
   for (;;) {
-    input = sideInput(blocks, crops.map);
+    input = sideInput(forAi(), crops.map);
     if (first) setJob({ ...getJob()!, stage: "write", tWrite: Date.now(), chars: input.length });
     try {
       j = await ask({ input, imgs: crops.imgs, cap });
@@ -161,7 +199,7 @@ async function makePart(o: Doc, picked: number[], name: string, cap: number, ali
     } catch (e) {
       if ((e as { code?: string }).code !== "TOO_BIG" || picked.length <= 1) throw e;
       dropLast();
-      crops = await cropsOf(pages, blocks);
+      crops = await cropsOf(pages, forAi());
     }
   }
   if (!alive()) return null;
@@ -221,6 +259,7 @@ export async function makeSideFromPdf(buf: ArrayBuffer, name: string, want?: num
     // 글자 없는 쪽(그림만 있는 쪽)도 넣는다: 도식이면 이미지로 AI가 읽고, 사진뿐이면 쪽만 보여 준다 (빠짐 없음)
     const cand = want && want.length ? want.filter((p) => o!.info[p]) : all;
     if (!cand.some((p) => o!.info[p].words.length > 20)) throw { code: "no_text" };
+    covers = await coversOf(o, cand);
     const plan = planParts(o, cand);
     const budget = cand.length * PAGE_USD;
     const sid = plan.length > 1 ? T0.toString(36) + Math.random().toString(36).slice(2, 5) : "";
@@ -254,8 +293,10 @@ export async function makeSideFromPdf(buf: ArrayBuffer, name: string, want?: num
       if (!ser.title) ser.title = r.title;
       // 블록 상한으로 넘친 쪽은 다음 편 앞에 (마지막 편이면 새 편)
       if (r.left.length) {
-        if (ser.parts[k + 1]) ser.parts[k + 1].pages = [...r.left, ...ser.parts[k + 1].pages];
-        else ser.parts.push({ pages: r.left, state: "wait" });
+        // 다음 편 앞에 붙인다 (다음 편이 또 넘치면 그다음으로 밀린다). 다음 편이 단원 표지로 시작하면 넘친 쪽만으로 새 편 (단원이 섞이지 않게)
+        const nx = ser.parts[k + 1];
+        if (nx && !isCover(o!, nx.pages[0])) nx.pages = [...r.left, ...nx.pages];
+        else ser.parts.splice(k + 1, 0, { pages: r.left, state: "wait" });
       }
       setSeries(ser);
       return r;

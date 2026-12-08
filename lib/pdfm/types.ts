@@ -15,6 +15,8 @@ export interface PageData {
   figs?: [number, number, number, number][];
   /** figs 가운데 사진인 것의 번호 (AI에 이미지로 보내지 않는다) */
   photos?: number[];
+  /** 표지·단원 첫 쪽 (앱 판정) */
+  cover?: boolean;
 }
 /** rule = 판정 규칙 문장 ("NPV > 0이면 채택", "~할수록 ~"): read.ts가 늘 ★로 낸다 */
 export type ConceptKind = "term" | "equation" | "table" | "figure" | "example" | "goal" | "heading" | "box" | "point" | "rule";

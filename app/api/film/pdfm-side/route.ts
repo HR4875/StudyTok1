@@ -38,6 +38,7 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   let input = "";
   let n = 0;
+  let nOut = 0;
   let fill = false;
   let spent = 0;
   let imgs: string[] = [];
@@ -56,6 +57,8 @@ export async function POST(req: Request) {
     const bytes = new TextEncoder().encode(input).length;
     if (bytes > SIDE_MAX_BYTES * (fill ? 1.7 : 1.1)) throw new AiError("자료가 너무 커요", "TOO_BIG", 413);
     n = (input.match(/^\[\d+\]/gm) || []).length;
+    // 글자 없는 그림(이미지 속 표·양식)은 풀어 쓸 게 많다: 블록 8개 몫으로 센다
+    nOut = n + 8 * (input.match(/〈그림·이미지 \d+〉[^\n]*\(글자 없음/g) || []).length;
     if (!n) throw new AiError("자료가 비어 있어요", "BAD_REQUEST", 400);
     imgs = (Array.isArray(body.imgs) ? body.imgs : []).filter((x): x is string => typeof x === "string" && x.length < IMG_B64_MAX && /^[A-Za-z0-9+/=]+$/.test(x.slice(0, 200))).slice(0, IMG_MAX);
     for (const d of imgs) {
@@ -63,7 +66,7 @@ export async function POST(req: Request) {
       if (!sz) throw new AiError("이미지를 읽지 못했어요", "BAD_REQUEST", 400);
       imgT += imgTok(sz[0], sz[1]);
     }
-    if (imgT > 3000) throw new AiError("이미지가 너무 커요", "TOO_BIG", 413);
+    if (imgT > 3800) throw new AiError("이미지가 너무 커요", "TOO_BIG", 413);
   } catch (e) {
     const err = e instanceof AiError ? e : new AiError("요청을 읽지 못했어요", "BAD_REQUEST", 400);
     return jsonError(err.status, err.message, err.code);
@@ -78,7 +81,7 @@ export async function POST(req: Request) {
     const fillOut = fillOutMax(n);
     // 검수는 앱이 빈 곳을 찾을 때만 부른다: 검수 몫은 출력 상한의 1/4만 남긴다 (안 쓰면 다음 편으로 넘어감)
     const room = Math.floor((cap - 0.001 - inUsd - (inUsd + fillOut * OUT) * 0.25) / (OUT + IN * 0.25));
-    maxTokens = Math.min(sideOutMax(n), room);
+    maxTokens = Math.min(sideOutMax(nOut), room);
     if (maxTokens < Math.min(OUT_MIN, 300 + n * 25)) return jsonError(413, "자료가 너무 커요", "TOO_BIG");
   } else {
     const room = Math.floor((cap - 0.0005 - spent - inUsd) / OUT);

@@ -274,7 +274,7 @@ export interface Gray {
 /** 쪽 그림 그리기: data URL만, 또는 회색조 화소와 함께 */
 export type Render = (doc: PdfDoc, n: number, width: number, q: number) => Promise<string | { img: string; gray?: Gray }>;
 
-const render: Render = async (doc, n, width, q) => {
+export const render: Render = async (doc, n, width, q) => {
   const pg = await doc.getPage(n);
   const v1 = pg.getViewport({ scale: 1 });
   const vp = pg.getViewport({ scale: width / v1.width });
