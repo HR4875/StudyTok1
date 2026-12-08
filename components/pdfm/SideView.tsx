@@ -98,9 +98,9 @@ function FitBox({ room, children }: { room: number; children: React.ReactNode })
 /** 칩 글: 길면 낱말 경계에서 30자 안팎으로 자르고 "…" (낱말 중간에서 끊지 않는다) */
 const shortSame = new Set<string>();
 const shortT = (t: string) => {
-  if (t.length <= 32) return t;
-  const cut = t.lastIndexOf(" ", 30);
-  return (cut > 12 ? t.slice(0, cut) : t.slice(0, 30)).replace(/[\s,·:;(/&-]+$/, "") + "…";
+  if (t.length <= 48) return t;
+  const cut = t.lastIndexOf(" ", 44);
+  return (cut > 16 ? t.slice(0, cut) : t.slice(0, 44)).replace(/[\s,·:;(/&-]+$/, "") + "…";
 };
 /** 낱말 칩: 쪽 그림에서 낱말 자리(첫 줄)를 잘라 높이 CHIP_H로 */
 const CHIP_H = 66;

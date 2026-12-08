@@ -554,3 +554,6 @@
 /* 8라운드: 줄 끝 외톨이 글자 줄이기 */
 .pdfm .ss, .pdfm .svtab td, .pdfm .svtab th, .pdfm .skeys li, .pdfm .snote, .pdfm .dglab, .pdfm .swrong li { text-wrap: pretty; }
 .pdfm .swa small { margin: 0 0 2px; }
+/* 9라운드: 머리 알약 글자 세로 가운데, 끝 화면 영어 낱말 안 쪼개기 */
+.pdfm .ptop .pchip { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; line-height: 1; }
+.pdfm .skeys li, .pdfm .sans p, .pdfm .swrong li { word-break: keep-all; overflow-wrap: normal; }
