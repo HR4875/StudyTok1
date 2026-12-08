@@ -594,7 +594,7 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 - 질문 슬라이드(?·Q.로 끝나는 제목·문장)는 s에 질문의 답을 써라 (이 편의 다른 쪽에 답이 있으면 그 답, 없으면 "= 강의 토론 질문: …를 생각해 보라는 뜻") ("= 교육이냐 개발이냐 가르는 기준").
 - 〈…·이미지 n〉은 바로 그 [번호] 블록 자리를 잘라 온 그림이다. 그 그림의 풀이는 그 블록이 있는 쪽 카드에만 (다른 쪽 그림 내용을 섞지 마라).
 - 그림·만화·사진: 무엇을 보여 주는지·왜 거기 있는지 1~2 항목 (t = 그림 속 글자, 글자가 없으면 "그림" 또는 "사진"). 그림 속 글자 꼬리표가 여럿이면(아이콘 7개 등) 꼬리표마다 다룬다 (icons v 추천). 그림만 있는 쪽도 반드시 다룬다.
-- 표·양식(글자 표든 이미지 속 표든): 모든 행·열을 table v로 옮겨라 (원문이 표면 반드시 table, flow·tree로 바꾸지 마라). 행 수 = 원문 행 수 (한 행도 버리지 마라). 머리 칸은 원문 열 이름 그대로 (영어면 "Outcome 결과"처럼). 합친 칸(병합 셀)은 "—" 대신 위 칸 값을 다시 쓴다. 칸 글은 한국어 핵심어로 짧게(15자 안팎, 원어는 머리 칸·첫 열에만), 한 칸에 여럿이면 " · "로 모두 (원문 항목을 하나도 빼지 마라). 이미지 글자를 읽을 수 없으면 지어내지 말고 그 표가 무엇인지 한 항목만. 16행이 넘으면 v를 배열로 나눠라 [{"k":"table",…},{"k":"table",…}] (최대 3개). 칸의 단서("but", "unless", "however" 뒤)는 지우지 마라 ("겉보기엔 투자 적음, 실제론 비쌀 수 있음"). 양식은 칸 이름을 빠짐없이. 예시 양식 쪽은 표에 더해 "왜 이 양식이 그 개념의 예인지" 항목 1개 (예: "= 착안사항·등급 뜻이 적혀 있어 구체적임").
+- 표·양식(글자 표든 이미지 속 표든): 모든 행·열을 table v로 옮겨라 (원문이 표면 반드시 table, flow·tree로 바꾸지 마라). 행 수 = 원문 행 수 (한 행도 버리지 마라). 머리 칸은 원문 열 이름 그대로 (영어면 "Outcome 결과"처럼). 합친 칸(병합 셀)은 "—" 대신 위 칸 값을 다시 쓴다. 칸 글은 한국어 핵심어로 짧게(15자 안팎, 원어는 머리 칸·첫 열에만), 한 칸에 여럿이면 " · "로 모두 (원문 항목을 하나도 빼지 마라). 이미지 글자를 읽을 수 없으면 지어내지 말고 그 표가 무엇인지 한 항목만. 16행이 넘으면 v를 배열로 나눠라 [{"k":"table",…},{"k":"table",…}] (최대 3개). 칸의 단서("but", "unless", "however" 뒤)는 지우지 마라 ("겉보기엔 투자 적음, 실제론 비쌀 수 있음"). 양식은 칸 이름을 빠짐없이. 이미지 속 표·양식은 table v에 모두 옮기고 items는 2~3개만 (무슨 양식인지·왜 그 개념의 예인지). 예시 양식 쪽은 표에 더해 "왜 이 양식이 그 개념의 예인지" 항목 1개 (예: "= 착안사항·등급 뜻이 적혀 있어 구체적임").
 - 쉬운 영어 낱말(Focus, Scope처럼 뜻만 아는 말)을 하나씩 늘어놓지 마라. 의미 단위(정의·대비·이유·예시)로 묶어 항목 하나 (t = 그 단위의 핵심어).
 - 사람 이름·기관 이름은 원문 철자 그대로 (한글 음역 지어내기 금지).
 - 표지·강의자 소개·끝인사 쪽은 skip, OX 없음. 목차 쪽은 항목 1~2개로 짧게, OX 없음.
@@ -604,7 +604,7 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 - 셋째 값 1 = 시험에 꼭 나올 핵심 (정의·식·결론·판정 규칙). 카드마다 1~2개만.
 - 숫자·기호·조항 번호는 자료(이미지 포함)에 있는 것만, 한 글자도 바꾸지 마라.
 - skip: 쪽 머리말·꼬리말·쪽 표시·저작권·강의자 이름처럼 공부할 게 없는 짧은 블록 번호만. 표·그림·식 안은 skip 금지.
-- v (그림, 학생이 그림으로 배우게 하는 게 핵심): 공부할 내용이 있는 쪽마다 1개 이상, 글이 많은 쪽은 카드마다. 바로 앞 그림과 다른 종류로. 내용 구조에 맞는 종류를 골라라:
+- v (그림, 학생이 그림으로 배우게 하는 게 핵심): 공부할 내용이 있는 쪽마다 1개 안팎 (구조(순서·대비·포함·위계·여러 축 비교)가 있는 곳에만, 항목을 되풀이할 뿐인 그림·한쪽이 같은 말인 VS는 그리지 마라). 바로 앞 그림과 다른 종류로. 내용 구조에 맞는 종류를 골라라:
   {"k":"icons","items":[{"i":"star","t":"Halo","d":"하나 좋으면 다 좋게"}]} 종류·목록 2~6개 (i = 아래 아이콘 이름)
   {"k":"tree","root":"보상","kids":[{"t":"금전","sub":["임금","성과급"]},{"t":"비금전","sub":["복리후생"]}]} 분류·위계
   {"k":"flow","steps":["…","…"]} 순서·과정·인과 (2~6단계)
@@ -629,13 +629,15 @@ export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 �
 - 원문에 없는 분류·순서·대비를 만들지 마라: flow·timeline은 원문에 화살표·번호·단계가 있을 때만 (글머리 목록·학습 목표 나열은 flow 금지). 여러 요인이 한 곳에 영향을 주는 도식(위·아래에서 화살표가 들어오는 그림)은 flow로 일렬로 잇지 말고 table(요인 | 영향 주는 곳)로. tree의 root·kids는 원문 상자 이름 그대로, kids 수 = 원문 가지 수. 원문에 차례가 있는 목록은 차례대로. vs·scale은 원문이 둘을 맞세울 때만, tree는 원문이 묶어 놓았을 때만. 순서 없는 목록은 icons(8개까지) 또는 table.
 - 그림만 있는 쪽(설명 글 없는 그래프·사진·만화)은 그 그림이 무엇인지만 (예: "옵션 손익 그래프 4종"). 원문에 없는 해석·추측 금지. 쪽 제목이 질문이면 그 질문을 풀어 준다.
 - 같은 한국어 용어를 다른 원어에 쓰지 마라 (예: Strategic congruence = 전략적 일치성, Acceptability = 수용성, Specificity = 구체성, Validity = 타당도, Reliability = 신뢰도, Required = 필수 참여). 한 편 안에서 같은 원어는 같은 번역으로.
+- "Already covered" 같은 말은 "= 지난 강의에서 다룸". s에 쪽 번호를 쓰지 마라.
 - 풀이에 메모·변명("문장 잘림", "이미지 참고", "정의는 원문에 없음")을 쓰지 마라. 원문에 없는 번호(①, 1단계)를 붙이지 마라.
-- 강의 내용과 이어지지 않는 꾸밈 사진·만화·장식 도형(책상·태블릿·악수·농담 만화)은 skip, 도식·OX 금지. 사진 풀이는 사진에 실제로 보이는 것(누가·무엇을·어떤 장면)을 구체적으로 ("회의실에서 발표하는 직원들"). "관련 사진"처럼 내용 없는 말 금지.
-- 용어 짝을 섞지 마라: Training = 훈련, Education = 교육, Development = 개발, Knowledge transfer = 지식 이전, Turnover = 이직, Task Analysis = 과업 분석, Job analysis = 직무 분석, Needs Assessment = 요구 분석, Affective = 정서적. 한 편 안에서 한 원어는 한 번역만, 한 번역은 한 원어에만.
+- 글자 없는 클립아트·도형(별·화살표 상자)·만화는 skip (항목 금지). 이미지 속 표·그래프·도식은 skip 금지.
+- 강의 내용과 이어지지 않는 꾸밈 사진·만화·장식 도형(책상·태블릿·악수·농담 만화)은 skip, 도식·OX 금지. 만화 대사·그림 속 장식 글자("I Quit!")는 칩으로 쓰지 마라. 사진 풀이는 사진에 실제로 보이는 것(누가·무엇을·어떤 장면)을 구체적으로 ("회의실에서 발표하는 직원들"). "관련 사진"처럼 내용 없는 말 금지.
+- 용어 짝을 섞지 마라: Training = 훈련, Education = 교육, Development = 개발, Knowledge transfer = 지식 이전, Turnover = 이직, Task Analysis = 과업 분석, Job analysis = 직무 분석, Needs Assessment = 요구 분석, Affective = 정서적, Usually = 대체로, Moderate = 중간, Equity = 형평, Justice = 공정성. 원문에 없는 법률 등급어(1심·2심 등)를 만들지 말고 원문대로 ("1단계 지방노동위원회"). 한 편 안에서 한 원어는 한 번역만, 한 번역은 한 원어에만.
 - 그림(v)은 항목을 되풀이하지 말고 구조(순서·대비·포함·위계·관계)를 보여라. 원문 뜻과 다른 인상을 주는 그림(맞지 않는 저울·비유)은 그리지 마라.
 - title: 자료 전체를 한 줄로 (20자 이내, 자료에 실제로 있는 내용으로).
-- sum은 시험에 나올 비교·정의·순서를 담아라 (단계가 있으면 단계 이름까지, 최대 8줄). hook: 첫 화면 한 줄 질문 (궁금하게, 30자 이내). ans: hook의 답 한 줄 (40자 이내). sum: 이 자료 핵심 4~6줄 (줄마다 25자 안팎, "A = B" 꼴).
-- ox: 편마다 4~6문제 (시험에 나올 내용이 많은 쪽부터, 쪽당 최대 1문제. 학습 목표·Agenda·목차·표지·꾸밈 그림 쪽은 금지) {"p":쪽,"b":근거 블록 번호,"q":"…","a":true,"why":"이유 한 문장"}. 시험에 나올 개념·대비·조건·적용 사례로 (예: "새 직원이 같은 일을 빨리 배우게 하는 건 Development다"). O와 X는 비슷한 수로 (X = 헷갈리는 짝 바꿔치기: A의 특징을 B라고 하기, 조건 빼기). 원문의 질문 슬라이드는 OX로 바꿔 낸다. 편마다 사례형 1개 이상 ("모든 직원에게 높은 점수를 준 평가자 = 관대화 오류다"). 표지·그림만·목차 쪽은 OX 없음. why는 왜 맞고 틀린지 완결된 한 문장 (30자 안팎) (X면 바른 답과 헷갈린 짝을 함께: "그건 Training의 특징이고, Development는 미래 직무 준비임"). 자료 밖 상식·과목 밖 문제 금지. 학생이 이 편 화면(항목·그림)만 보고 맞힐 수 있는 것만 (근거 블록 글에 답이 있어야 함). 정의를 그대로 되묻는 쉬운 문제보다 헷갈리는 짝·조건·사례 적용을 묻는다 (사례형 편마다 2개 이상). 원문 문장을 그대로 옮긴 O 문제, 각주·"앞에서 다룸" 같은 메타 문제 금지. 원문에 질문(Q., ?)이 있으면 그 답을 묻는 문제 1개, 두 쪽 내용을 잇는 문제 1개. 상황 문제는 조건을 빠짐없이 (예: "같은 도구로 시간 간격을 두고").
+- sum은 시험에 나올 비교·정의·순서를 담아라 (단계가 있으면 단계 이름까지, 최대 8줄). hook: 첫 화면 한 줄 질문 (궁금하게, 30자 이내). ans: hook의 답 한 줄 (40자 이내). sum: 이 자료 핵심 4~6줄 (큰 주제(쪽 제목)마다 1줄, 흐름은 한 줄에 다) (줄마다 25자 안팎, "A = B" 꼴).
+- ox: 편마다 4~6문제 (시험에 나올 내용이 많은 쪽부터, 쪽당 최대 1문제. 학습 목표·Agenda·목차·표지·꾸밈 그림 쪽은 금지) {"p":쪽,"b":근거 블록 번호,"q":"…","a":true,"why":"이유 한 문장"}. 시험에 나올 개념·대비·조건·적용 사례로 (예: "새 직원이 같은 일을 빨리 배우게 하는 건 Development다"). O와 X는 비슷한 수로 (X = 헷갈리는 짝 바꿔치기: A의 특징을 B라고 하기, 조건 빼기). 원문의 질문 슬라이드는 OX로 바꿔 낸다. 편마다 사례형 1개 이상 ("모든 직원에게 높은 점수를 준 평가자 = 관대화 오류다"). 표지·그림만·목차 쪽은 OX 없음. why는 왜 맞고 틀린지 완결된 한 문장 (30자 안팎) (X면 바른 답과 헷갈린 짝을 함께: "그건 Training의 특징이고, Development는 미래 직무 준비임"). 자료 밖 상식·과목 밖 문제 금지. 학생이 이 편 화면(항목·그림)만 보고 맞힐 수 있는 것만 (근거 블록 글에 답이 있어야 함). 정의를 그대로 되묻는 쉬운 문제보다 헷갈리는 짝·조건·사례 적용을 묻는다 (사례형 편마다 2개 이상). 원문 문장을 그대로 옮긴 O 문제, 원문이 답을 정하지 않은 토론 질문(Q.)·논쟁거리 분류(예: 권고사직이 자발인지), 각주·"앞에서 다룸" 같은 메타 문제 금지. 원문에 질문(Q., ?)이 있으면 그 답을 묻는 문제 1개, 두 쪽 내용을 잇는 문제 1개. 표 내용을 묻는 문제는 표 칸 낱말 그대로 쓴다. 상황 문제는 조건을 빠짐없이 (예: "같은 도구로 시간 간격을 두고").
 
 출력은 JSON 하나만 (줄바꿈·띄어쓰기 없이 짧게): {"title":"…","hook":"…","ans":"…","sum":["…"],"skip":[3],"cards":[{"b":[1,2],"items":[["Training","= 지금 일에 필요한 능력 키움",1],["Development","= 미래에 필요한 능력 준비"]],"v":{"k":"vs","a":{"t":"Training","pts":["현재 직무","즉시"]},"b":{"t":"Development","pts":["미래 직무","장기"]}}}],"ox":[{"p":1,"b":2,"q":"Development는 지금 직무의 부족한 점을 고친다","a":false,"why":"지금 직무의 부족함을 고치는 건 Training이고, Development는 미래 직무를 준비함"}]}`;
 
@@ -787,7 +789,7 @@ export function vizOf(x: unknown, src: string): Viz | undefined {
       const root = str(o.root, 30);
       const kids = (Array.isArray(o.kids) ? o.kids : [])
         .map((y) => (typeof y === "string" ? { t: y } : (y || {})) as Record<string, unknown>)
-        .map((y) => ({ t: str(y.t, 30), sub: strs(y.sub, 4, 30) }))
+        .map((y) => ({ t: str(y.t, 30), sub: strs(y.sub, 6, 30) }))
         .filter((y) => y.t)
         .slice(0, 8);
       // 가지가 5개 넘으면 나무 칸이 좁아 글자가 겹친다: 아이콘 카드로 (가지 = 카드, 잎 = 설명)
@@ -830,6 +832,8 @@ export function vizOf(x: unknown, src: string): Viz | undefined {
         .filter((y) => y.t)
         .slice(0, 8)
         .map((y) => ({ ...(y.i ? { i: y.i } : {}), t: y.t, d: y.d }));
+      // 설명이 모두 같으면(“부당해고등” ×5) 되풀이라 뺀다
+      if (items.length >= 3 && items.every((y) => y.d === items[0].d)) items.forEach((y) => (y.d = ""));
       return items.length >= 2 ? { k: "icons", items } : undefined;
     }
     case "curve": {
@@ -974,7 +978,8 @@ export function shownIn(text: string, ws: Set<string> | undefined, need = 0.7): 
 /** skip으로 받는 블록: 40자 이하, 표·그림·식이 아니고, 쪽 위·아래 끝(머리말·꼬리말 자리)에 있거나 아주 짧은 것.
  *  본문 한가운데의 짧은 블록("※ 시산표의 …", "않는다.")은 문장 조각일 수 있어 넘기지 않는다 */
 const skippable = (b: SBlock | undefined, pages?: Pages) => {
-  if (b?.photo && !b.text) return true;
+  // 글자 없는 사진·그림(클립아트·만화): AI가 꾸밈이라 본 것만 넘긴다 (이미지 속 표는 AI가 표로 옮긴다)
+  if ((b?.photo || b?.kind === "fig") && !b.text) return true;
   if (!b || b.kind || b.text.length > SKIP_MAX) return false;
   const ph = pages?.[b.p]?.h;
   // 장·절 제목, 표·그림 번호 줄은 넘기지 않는다
@@ -983,12 +988,14 @@ const skippable = (b: SBlock | undefined, pages?: Pages) => {
   return b.box[1] < ph * 0.12 || b.box[3] > ph * 0.9 || (b.text.length <= 12 && !/[다음함됨임.]$/.test(b.text));
 };
 
+/** 슬라이드 모양 설명 메모("(제목 배너)", "(빨간 글씨 강조)")는 학생에게 쓸모없다 */
+const META_RE = /\s*\((?:[^()]*?(?:배너|글씨|그림 상자|슬라이드|이어지는 중간|강조 표시))[^()]*\)/g;
 const itemsOf = (x: unknown): SideItem[] =>
   (Array.isArray(x) ? x : [])
     // 짧은 꼴 ["t","s",1] (출력 토큰 절약)도 받는다
     .map((o) => (Array.isArray(o) ? { t: o[0], s: o[1], k: o[2] } : o || {}) as { t?: unknown; s?: unknown; b?: unknown; k?: unknown })
     .filter((o) => typeof o.t === "string" && o.t.trim() && typeof o.s === "string" && o.s.trim())
-    .map((o) => ({ t: String(o.t).trim().slice(0, 80), s: String(o.s).trim().slice(0, 160), ...(typeof o.b === "number" ? { b: o.b } : {}), ...(o.k === 1 || o.k === true ? { k: 1 as const } : {}) }));
+    .map((o) => ({ t: String(o.t).trim().slice(0, 80), s: String(o.s).replace(META_RE, "").trim().slice(0, 160), ...(typeof o.b === "number" ? { b: o.b } : {}), ...(o.k === 1 || o.k === true ? { k: 1 as const } : {}) }));
 
 /** 첫 호출 출력 → 카드 (항목을 블록에 붙여서). 카드 밖 블록은 앞 카드에 넣거나 새 카드로 */
 export function parseSide(text: string, blocks: SBlock[], pages: Pages): { script: SideScript; aiItems: number } {
@@ -1014,8 +1021,15 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
       const pb = blocks.filter((b) => b.p === p);
       const src = cb.map((b) => b.text).join(" ");
       // 앱 규칙: 사진·만화만 있는 카드에는 도식을 그리지 않는다 (꾸밈 그림 풀이로 장을 늘리지 않게. 이미지 속 표는 표로 받는다)
-      const deco = cb.every((b) => b.photo);
-      const vs = first ? (Array.isArray(o.v) ? o.v : [o.v]).slice(0, 3).map((x) => vizOf(x, src)).filter((x): x is Viz => !!x && !(deco && x.k !== "table")) : [];
+      const deco = cb.some((b) => b.photo) && cb.every((b) => b.photo || b.head || b.text.length <= 14);
+      // 앱 규칙: 항목 글을 되풀이할 뿐인 아이콘·흐름 도식(낱말 85% 이상이 같은 카드 항목에 있음)은 그리지 않는다
+      const itemW = new Set(wordsOf(items.map((it) => it.t + " " + it.s).join(" ")));
+      const echo = (x: Viz) => {
+        if (!["icons", "flow", "timeline"].includes(x.k) || items.length < 2) return false;
+        const w = wordsOf(JSON.stringify(x).replace(/"(k|i|t|d|steps|items)":/g, " "));
+        return w.length >= 3 && w.filter((y) => itemW.has(y)).length >= w.length * 0.85;
+      };
+      const vs = first ? (Array.isArray(o.v) ? o.v : [o.v]).slice(0, 3).map((x) => vizOf(x, src)).filter((x): x is Viz => !!x && !(deco && x.k !== "table") && !echo(x)) : [];
       first = false;
       cards.push({ p, b: part, items: items.map((it) => anchor(it, cb, pb, pages)).filter((it) => it.b == null || byId.get(it.b)!.p === p), ...(vs[0] ? { v: vs[0] } : {}), ...(vs.length > 1 ? { more: vs.slice(1) } : {}) });
     }
@@ -1050,7 +1064,7 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
   const pagesIn = new Set(blocks.map((b) => b.p));
   const ox: OX[] = (Array.isArray(r.ox) ? r.ox : [])
     .map((x) => (x || {}) as Record<string, unknown>)
-    .map((x) => ({ p: Number(x.p), q: str(x.q, 80), a: x.a === true || x.a === "O" || x.a === "o", why: str(x.why, 80), ...(typeof x.b === "number" ? { b: x.b } : {}) }))
+    .map((x) => ({ p: Number(x.p), q: str(x.q, 160), a: x.a === true || x.a === "O" || x.a === "o", why: str(x.why, 180), ...(typeof x.b === "number" ? { b: x.b } : {}) }))
     .filter((x) => pagesIn.has(x.p) && x.q && x.why.replace(/\s/g, "").length >= 6 && !/원문\s?그대로|자료\s?참고/.test(x.why));
   // 앱 규칙: 앞 쪽과 같은 글자의 머리 블록(슬라이드마다 되풀이되는 제목)은 넘기고 그 항목도 뺀다. 식·표 번호만인 항목 ("(4-2)")도 뺀다
   {
@@ -1096,7 +1110,7 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
     });
   const ox2 = ox.filter((x) => !covers.has(x.p));
   const ans = str(r.ans, 80);
-  const sum = (Array.isArray(r.sum) ? r.sum : []).map((y: unknown) => cell(y, 80)).filter(Boolean).slice(0, 6);
+  const sum = (Array.isArray(r.sum) ? r.sum : []).map((y: unknown) => cell(y, 120)).filter(Boolean).slice(0, 6);
   const script: SideScript = { title, cards, skip: [...skipSet], ...(hook ? { hook } : {}), ...(ans ? { ans } : {}), ...(sum.length ? { sum } : {}), ...(ox2.length ? { ox: ox2.filter((x, i) => ox2.slice(0, i).filter((y) => y.p === x.p).length < 2) } : {}) };
   checkNums(script, blocks);
   return { script, aiItems };
@@ -1134,6 +1148,8 @@ export function gapsOf(b: SBlock, its: SideItem[], cw?: Set<string>): string[] {
       const t = c.replace(/^[①-⑳\d.)\s]+/, "").trim();
       // 소문자로 시작하는 조각은 앞 꼬리표의 줄바꿈 이음 (풀이가 둘 이상 붙었으면 넘어간다)
       if (b.kind === "fig" && its.length >= 2 && /^[a-z(&]/.test(t)) continue;
+      // 지시·머리 조각("Understand :", "Think about")은 풀이가 넉넉하면 넘어간다
+      if (b.kind === "fig" && its.length >= 4 && (/[:!]$/.test(t) || t.split(/\s+/).length <= 2)) continue;
       if (t.length >= 2 && t.length <= 24 && /[가-힣A-Za-z]/.test(t)) add(t);
     }
   return out.slice(0, 12);
@@ -1370,6 +1386,20 @@ export function panelsOf(blocks: SBlock[], script: SideScript, fit: Fit): Panel[
       } else c.b.forEach((id) => seen.add(id));
     }
     push();
+    // 앱 규칙: 같은 쪽에서 넘쳐 나뉜 항목 장이 "8+1"처럼 되지 않게, 바로 앞 항목 장과 고르게 나눈다 (5+4)
+    for (let j = Math.max(firstAt + 1, 1); j < out.length; j++) {
+      const a = out[j - 1];
+      const b2 = out[j];
+      if (a.kind !== "items" || b2.kind !== "items" || a.p !== p || b2.p !== p || a.fig != null || b2.fig != null || a.eq || b2.eq) continue;
+      if (b2.items.length > 2 || a.items.length < 4) continue;
+      const total = a.items.length + b2.items.length;
+      const move = a.items.length - Math.ceil(total / 2);
+      if (move <= 0) continue;
+      const mv = a.items.slice(-move);
+      b2.items = [...mv, ...b2.items];
+      b2.hb = [...new Set([...mv.map((it) => it.b).filter((x): x is number => x != null), ...b2.hb])];
+      a.items = a.items.slice(0, -move);
+    }
     for (const b of blocks) if (b.p === p) seen.add(b.id);
     // 풀이가 하나도 없는 쪽 (표지·꾸밈 쪽): 쪽만 한 장 보인다. 빠진 쪽이 없게
     if (out.length === firstAt) {

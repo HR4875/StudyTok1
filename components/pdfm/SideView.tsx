@@ -96,6 +96,7 @@ function FitBox({ room, children }: { room: number; children: React.ReactNode })
 }
 
 /** 칩 글: 길면 낱말 경계에서 30자 안팎으로 자르고 "…" (낱말 중간에서 끊지 않는다) */
+const shortSame = new Set<string>();
 const shortT = (t: string) => {
   if (t.length <= 32) return t;
   const cut = t.lastIndexOf(" ", 30);
@@ -555,8 +556,8 @@ export default function SideView({ data }: { data: SideLoaded }) {
                 <div key={i} className={"spanel " + (dir > 0 ? "fwd" : "back") + (!pn.viz && pn.items.length && pn.items.length <= 3 && !fig && !pn.eq?.length ? " roomy" : "")}>
                   {pn.viz ? (
                     <>
-                      <p className="svhead">한눈에 보기</p>
                       <FitBox room={BOT_END - win.botY - 70}>
+                        <p className="svhead">한눈에 보기</p>
                         <Diagram v={pn.viz} math={math} rich={rich} />
                       </FitBox>
                     </>
@@ -564,6 +565,12 @@ export default function SideView({ data }: { data: SideLoaded }) {
                   {pn.note ? <p className="snote">{pn.note}</p> : null}
                   <ul className="sitems">
                     {pn.items.map((it, j) => {
+                      if (j === 0) {
+                        // 줄여 쓴 칩 글이 같은 장 안에서 겹치면("Perception of fairness in…" ×3) 그 칩은 끝까지 쓴다
+                        const sh = pn.items.map((x) => shortT(x.t));
+                        shortSame.clear();
+                        sh.forEach((x, q) => sh.indexOf(x) !== q && x.endsWith("…") && shortSame.add(x));
+                      }
                       const c = chips[j];
                       const t0 = j * FLY_GAP + (anyFly ? FLY_DUR + 0.25 : 0.1);
                       const eb = it.b != null && pn.eq?.includes(it.b) && !eqFirst.has(it.b) ? byId.get(it.b) : undefined;
@@ -582,10 +589,10 @@ export default function SideView({ data }: { data: SideLoaded }) {
                               <span className="sraw2t">{math(it.t, 0)}</span>
                             </div>
                           ) : (
-                            <div className={"sitem" + (it.k ? " key" : " small") + (shortT(it.t).length > 14 ? " swide" : "")} style={{ animationDelay: (anyFly ? j * FLY_GAP + 0.25 : j * 0.12) + "s" }}>
+                            <div className={"sitem" + (it.k ? " key" : " small") + ((shortSame.has(shortT(it.t)) ? it.t : shortT(it.t)).length > 14 ? " swide" : "")} style={{ animationDelay: (anyFly ? j * FLY_GAP + 0.25 : j * 0.12) + "s" }}>
                               <span className={"schip txt" + (c ? "" : " nofly") + (PIC.test(it.t.trim()) ? " spic" : "")} ref={(el) => void (slots.current[j] = el)} style={{ opacity: c && anyFly ? 0 : 1 }}>
                                 {PIC.test(it.t.trim()) ? <Icon name={/사진/.test(it.t) ? "eye" : "layers"} size={40} color="#4E5968" /> : null}
-                                {math(shortT(it.t), 0)}
+                                {math(shortSame.has(shortT(it.t)) ? it.t : shortT(it.t), 0)}
                               </span>
                               <span className="ss" style={{ animationDelay: t0 + "s" }}>
                                 {rich(it.s)}
@@ -650,7 +657,7 @@ export default function SideView({ data }: { data: SideLoaded }) {
                       <ul>
                         {wrongAt.slice(0, wrongOpen ? 8 : 1).map((j) => (
                           <li key={j}>
-                            <span className="swa" title="정답">{panels[j].ox!.a ? "O" : "X"}<small>정답</small></span>
+                            <span className="swa" title="정답"><small>정답</small>{panels[j].ox!.a ? "O" : "X"}</span>
                             <span>
                               {panels[j].ox!.q}
                               <em>{panels[j].ox!.why}</em>
