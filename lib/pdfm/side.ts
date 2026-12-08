@@ -742,6 +742,12 @@ export function vizOf(x: unknown, src: string): Viz | undefined {
         .filter((r) => r.length >= 2 && r.filter(Boolean).length >= 2)
         .map((r) => r.map((c) => c || "—"))
         .slice(0, 16);
+      // 모든 행이 같은 값인 열은 배울 게 없다 (첫 열은 남긴다)
+      const same = head.map((_, j) => j > 0 && rows.length >= 3 && rows.every((r) => r[j] && r[j] === rows[0][j]));
+      if (same.some(Boolean) && head.length - same.filter(Boolean).length >= 2) {
+        const keep = (_: unknown, j: number) => !same[j];
+        return rows.length >= 2 ? { k: "table", head: head.filter(keep), rows: rows.map((r) => r.filter(keep)) } : undefined;
+      }
       return head.length >= 2 && rows.length >= 2 ? { k: "table", head, rows } : undefined;
     }
     case "flow": {
@@ -989,7 +995,7 @@ const skippable = (b: SBlock | undefined, pages?: Pages) => {
 };
 
 /** 슬라이드 모양 설명 메모("(제목 배너)", "(빨간 글씨 강조)")는 학생에게 쓸모없다 */
-const META_RE = /\s*\((?:[^()]*?(?:배너|글씨|그림 상자|그림 속|슬라이드|이어지는 중간|강조 표시|이 쪽은|표지 그림|원문 문장|하위 주제|사용자 \d|[앞뒤] 쪽))[^()]*\)/g;
+const META_RE = /\s*\((?:[^()]*?(?:배너|글씨|그림 상자|그림 속|슬라이드|이어지는 중간|강조 표시|이 쪽은|표지 그림|원문 문장|하위 주제|사용자 \d|[앞뒤] 쪽|장 제목|이미지 제목|이미지 표기|[행열] 머리|열 머리|이어짐|아래 양식))[^()]*\)/g;
 const itemsOf = (x: unknown): SideItem[] =>
   (Array.isArray(x) ? x : [])
     // 짧은 꼴 ["t","s",1] (출력 토큰 절약)도 받는다
@@ -1025,11 +1031,31 @@ export function parseSide(text: string, blocks: SBlock[], pages: Pages): { scrip
       // 앱 규칙: 항목 글을 되풀이할 뿐인 아이콘·흐름 도식(낱말 85% 이상이 같은 카드 항목에 있음)은 그리지 않는다
       const itemW = new Set(wordsOf(items.map((it) => it.t + " " + it.s).join(" ")));
       const echo = (x: Viz) => {
+        // 3단계 이상 흐름은 순서 자체가 배울 내용이라 항목과 겹쳐도 남긴다 (p.6 훈련 5단계, p.124 구제 5단계)
+        if (x.k === "flow" && x.steps.length >= 3) return false;
         if (!["icons", "flow", "timeline"].includes(x.k) || items.length < 2) return false;
         const w = wordsOf(JSON.stringify(x).replace(/"(k|i|t|d|steps|items)":/g, " "));
         return w.length >= 3 && w.filter((y) => itemW.has(y)).length >= w.length * 0.85;
       };
-      const vs = first ? (Array.isArray(o.v) ? o.v : [o.v]).slice(0, 3).map((x) => vizOf(x, src)).filter((x): x is Viz => !!x && !(deco && x.k !== "table") && !echo(x)) : [];
+      // 영어 흐름 단계에는 같은 카드 항목의 한국어 풀이를 붙인다 ("Administrative Court" → "행정법원 (Administrative Court)")
+      const koStep = (st: string) => {
+        if (/[가-힣]/.test(st)) return st;
+        const lo = st.toLowerCase().replace(/^the\s+/, "");
+        const it = items.find((y) => { const t = y.t.toLowerCase().replace(/^the\s+/, ""); return t === lo || (t.length >= 4 && (t.includes(lo) || lo.includes(t))); });
+        if (!it) return st;
+        const ko = it.s.replace(/^=\s*/, "").replace(/\s*\([^)]*\)/g, "").replace(/^\d+\s*단계\s*/, "").split(/[,·:]|\s=\s/)[0].trim();
+        return /[가-힣]/.test(ko) && ko.length <= 14 ? ko : "";
+      };
+      const koFlow = (steps: string[]) => {
+        const ko = steps.map(koStep);
+        // 한 단계라도 한국어를 못 찾으면 원문 그대로 둔다 (영어·한국어가 섞인 흐름은 읽기 어렵다)
+        if (ko.some((x) => !x)) return steps;
+        // 모두 "한국어 (영어)"가 40자 안이면 같이 쓰고, 아니면 한국어만 (모양을 장 안에서 맞춘다)
+        const both = steps.map((st, j) => (ko[j] && ko[j] !== st ? ko[j] + " (" + st + ")" : st));
+        return both.every((x) => x.length <= 40) ? both : steps.map((st, j) => ko[j] || st);
+      };
+      const vs = first ? (Array.isArray(o.v) ? o.v : [o.v]).slice(0, 3).map((x) => vizOf(x, src)).filter((x): x is Viz => !!x && !(deco && x.k !== "table") && !echo(x))
+        .map((x) => (x.k === "flow" ? { ...x, steps: koFlow(x.steps) } : x)) : [];
       first = false;
       cards.push({ p, b: part, items: items.map((it) => anchor(it, cb, pb, pages)).filter((it) => it.b == null || byId.get(it.b)!.p === p), ...(vs[0] ? { v: vs[0] } : {}), ...(vs.length > 1 ? { more: vs.slice(1) } : {}) });
     }

@@ -63,8 +63,10 @@ const math = (t: string, key: string | number) => {
     </span>
   );
 };
+/** 가운뎃점·빗금 뒤에 줄바꿈 자리를 둔다: "Task·Organization·Person"이 낱말 중간에서 꺾이지 않게 */
+const soft = (t: string) => t.replace(/([·/])(?=\S)/g, "$1\u200B");
 const rich = (t: string) =>
-  t.split(/(\*\*[^*]+\*\*)/g).map((x, i) => (x.startsWith("**") && x.endsWith("**") ? <b key={i}>{math(x.slice(2, -2), i)}</b> : math(x, i)));
+  soft(t).split(/(\*\*[^*]+\*\*)/g).map((x, i) => (x.startsWith("**") && x.endsWith("**") ? <b key={i}>{math(x.slice(2, -2), i)}</b> : math(x, i)));
 
 /** 글자 없는 그림·사진 풀이의 낱말 ("그림", "사진"): 노란 칩 대신 회색 그림 표시 */
 const PIC = /^(그림|사진|이미지|만화|도식|표)\s*\d*$/;
