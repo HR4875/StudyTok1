@@ -76,7 +76,11 @@
   function liveSet(patch) { LIVE = Object.assign(LIVE || {}, patch || {}); LIVE.at = Date.now(); subs.slice().forEach(function (f) { try { f(); } catch (e) {} }); }
   /* wait-screen runner game (owner 12/4): concept names join the running game as they stream in, without a restart */
   function gameWords(cs) {
-    try { if (W.StudyTokGame && cs && cs.length) W.StudyTokGame.addWords(cs.map(function (c) { return flat(c && c.name != null ? c.name : c); })); } catch (e) {}
+    try { if (W.StudyTokGame && cs && cs.length) W.StudyTokGame.addWords(cs.map(function (c) {
+      if (!c || c.name == null) return flat(c);
+      var n = flat(c.name), sh = n.length > 12 ? flat(String(c.name).split(/[(（:·,]/)[0]) : n;
+      return { w: sh, d: clip(flat(c.keep || c.what || c.def || ""), 40) };
+    })); } catch (e) {}
   }
   function epState(i, st) { if (!LIVE || !LIVE.eps || !LIVE.eps[i]) return; LIVE.eps[i].st = st; liveSet({}); }
 
@@ -162,6 +166,50 @@
     subs.push(draw);
     draw();
     return function () { subs = subs.filter(function (f) { return f !== draw; }); try { pv.destroy(); } catch (e) {} el.innerHTML = ""; };
+  };
+
+  /* 12/9 (운영): 대기 화면 게임 바로 아래, 가로로 나눈 칸에 '만들어지는 개념'을 실시간으로 보여 줘요.
+     계획 전에는 읽으면서 찾은 개념 이름, 계획 뒤에는 개념마다 몇 편에 들어가는지와 그 편의 상태(대기 · 그리는 중 · 완성). */
+  ST.mountStrip = function (el) {
+    if (!el) return function () {};
+    var box = document.createElement("section");
+    box.className = "tgx"; box.setAttribute("aria-live", "polite");
+    box.innerHTML = '<div class="tgx-h"><b>만들어지는 개념</b><span class="tgx-n"></span></div><ol class="tgx-l"></ol>';
+    el.appendChild(box);
+    var list = box.querySelector(".tgx-l"), last = "";
+    function draw() {
+      var done = !!(LIVE && LIVE.plan);
+      var cs = !LIVE ? [] : done ? LIVE.plan.concepts : (E.streamConcepts ? E.streamConcepts(LIVE.text || "") : []);
+      var eps = (LIVE && LIVE.eps) || [];
+      var rows = cs.map(function (c, i) {
+        var ep = -1; eps.forEach(function (x, k) { if (x.ids && x.ids.indexOf(c.id) >= 0) ep = k; });
+        var st = ep < 0 ? (done ? "wait" : "find") : (eps[ep].st || "wait");
+        return { n: flat(c.name), w: +c.weight || 0, ep: ep, st: st, p: (c.pages || []).slice(0, 3) };
+      });
+      var ok = rows.filter(function (r) { return r.st === "ok"; }).length;
+      var key = JSON.stringify(rows) + done;
+      if (key === last) return; last = key;
+      box.querySelector(".tgx-n").textContent = !rows.length ? "자료를 읽는 중" : done ? ok + " / " + rows.length + " 완성" : rows.length + "개 찾는 중";
+      /* red team #6: rows update in place (keyed by name); only new rows play the fade-in */
+      if (!rows.length) { list.innerHTML = '<li class="s-find"><span class="d" aria-hidden="true"></span><span class="t">개념을 찾고 있어요</span><em>잠깐만요</em></li>'; return; }
+      var old = {}; Array.prototype.forEach.call(list.querySelectorAll("li[data-n]"), function (li) { old[li.getAttribute("data-n")] = li; });
+      var frag = document.createDocumentFragment(), runEl = null;
+      rows.forEach(function (r) {
+        var lab = r.st === "ok" ? "완성" : r.st === "run" ? "그리는 중" : r.st === "fail" ? "다시 필요" : r.st === "find" ? "찾았어요" : "대기";
+        var html = '<span class="d" aria-hidden="true"></span><span class="t">' + (r.w >= 3 ? '<i aria-label="핵심">★</i>' : "") + esc(clip(r.n, 18)) +
+          (r.p.length ? '<small>p.' + r.p.join("·") + "</small>" : "") + '</span><em>' + (r.ep >= 0 ? (r.ep + 1) + "편 · " : "") + lab + "</em>";
+        var li = old[r.n];
+        if (li) { delete old[r.n]; li.style.animation = "none"; } else { li = document.createElement("li"); li.setAttribute("data-n", r.n); }
+        li.className = "s-" + r.st;
+        if (li._h !== html) { li.innerHTML = html; li._h = html; }
+        if (r.st === "run" && !runEl) runEl = li;
+        frag.appendChild(li);
+      });
+      list.innerHTML = ""; list.appendChild(frag);
+      if (runEl) try { list.scrollTop = Math.max(0, runEl.offsetTop - list.offsetTop - 40); } catch (e) {}
+    }
+    subs.push(draw); draw();
+    return function () { subs = subs.filter(function (f) { return f !== draw; }); box.remove(); };
   };
 
   /* ======================= episodes from the plan ======================= */
@@ -362,7 +410,7 @@
     var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
     CTX[pid] = r.ctx;
     var eps = groupEpisodes(plan, range && range.pages ? range.pages : pages.map(function (p) { return p.n; }));
-    liveSet({ plan: plan, eps: eps.map(function (x) { return { title: x.title, st: "wait" }; }), pid: pid });
+    liveSet({ plan: plan, eps: eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid });
     gameWords(plan.concepts);
     var sets = [];
     for (var i = 0; i < eps.length; i += 6) {
@@ -421,7 +469,7 @@
       var res = await E.batchPass({ ctx: ctx, plan: meta.plan, concepts: concepts, pages: pdfPages, signal: o.signal, prevTitles: [], fresh: !!FAILED[fk] });
       delete FAILED[fk];
       say("카드 순서와 글자 크기를 맞추는 중");
-      var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid });
+      var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid, eps: meta.eps, epi: hit ? hit.i : -1 });
       deck.model = "claude-haiku-5-5"; /* owner 12/7: the engine asks for Haiku on every call */
       deck.usd = Math.round((usd0 + ((res.usage && res.usage.usd) || 0)) * 1e6) / 1e6; /* 추정 (engine meter) */
       if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
@@ -523,11 +571,17 @@
     var first = (pages && pages[0]) || ((c0.pages || [])[0]);
     var cards = [];
     var hookQ = opt.hookTitle ? flat(String(opt.hookTitle).replace(/\{\{|\}\}/g, "")) : realHook(c0.hook);
-    if (hookQ) {
-      /* the opener: the hook only (no highlighted answer terms in the first second), with a teaser of concept 1's picture */
-      var sc0 = shorts.filter(function (x) { return x.k === "c" && x.v && x.v.type === "scene"; })[0];
-      cards.push({ k: "hook", p: first, title: opt.hookTitle || clip(hookQ, 44), kick: HOOK_KICK[c0.hookType] || "", lines: ["이번 편 · " + (concepts.length > 1 ? "개념 " + concepts.length + "개" : clip(names[0], 18))], tease: sc0 ? sc0.v.svg : "" });
-    }
+    /* 12/9 owner: no blurred '?' teaser. The opener is a '오늘 배울 것' map: this episode's concepts (one line each, p.N)
+       and where it sits in the series, so the first second already says what you will learn. */
+    var route = { now: concepts.map(function (c) { return { n: c.name, d: clip(flat(c.keep || c.what || c.def || ""), 40), p: (c.pages || [])[0] || 0, w: +c.weight || 2 }; }), eps: [] };
+    try {
+      var byIdAll = {}; ((plan && plan.concepts) || []).forEach(function (c) { byIdAll[c.id] = c; });
+      (opt.eps || []).slice(0, 12).forEach(function (ep, i) {
+        var nm = (ep.ids || []).map(function (id) { return byIdAll[id] ? byIdAll[id].name : ""; }).filter(Boolean);
+        route.eps.push({ t: clip(nm.join(" · "), 28), now: i === opt.epi });
+      });
+    } catch (e) {}
+    cards.push({ k: "hook", p: first, title: opt.hookTitle || (hookQ ? clip(hookQ, 44) : "오늘 배울 것"), kick: hookQ ? (HOOK_KICK[c0.hookType] || "오늘 배울 것") : "", lines: [], route: route });
     var quiz = [];
     /* strategy #24 / planning #17 #33: quizzes stay where the engine put them (every 2-3 explanation cards).
        The last quiz of the episode becomes the feed's quiz page when it can be answered as text; every other

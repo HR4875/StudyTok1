@@ -97,13 +97,20 @@
   /* ---------------- geometry: card + rail column ---------------- */
   var BAR = 56, RAILW = 44;
   function railOn() { return memoMode() !== "swipe"; }
+  /* 12/9 owner: reels feel. On a phone the card fills the whole page (edge to edge, top to bottom), so the next card is
+     glued to this one while you drag; the header floats over its top and the tools sit in a bar over its bottom.
+     Wider screens keep a 9:16 card with the same bar under it. g.pad = the card's own safe area (header / bar). */
+  var BB = 64;
   function geom(Wd, Hd) {
-    var rail = railOn();
-    var areaTop = BAR + 4, areaH = Math.max(160, Hd - areaTop - 14);
-    var w = Math.max(160, Math.min(Wd - (rail ? 52 : 16), (areaH * 9) / 16));
+    var rail = railOn(), bb = rail ? BB : 0;
+    if (Wd <= 600) {
+      return { w: Wd, h: Hd, left: 0, top: 0, rail: rail, full: true, pt: BAR, pb: bb + 6, railX: 0, railY: Hd - bb, railW: Wd };
+    }
+    var areaTop = BAR + 4, areaH = Math.max(160, Hd - areaTop - 10 - bb);
+    var w = Math.max(160, Math.min(Wd - 16, (areaH * 9) / 16));
     var hh = (w * 16) / 9;
-    var left = rail ? Math.max(4, (Wd - RAILW - 4 - w) / 2) : (Wd - w) / 2;
-    return { w: w, h: hh, left: left, top: areaTop + Math.max(0, (areaH - hh) / 2), rail: rail, railX: left + w + 4 };
+    var left = (Wd - w) / 2, top = areaTop + Math.max(0, (areaH - hh) / 2);
+    return { w: w, h: hh, left: left, top: top, rail: rail, full: false, pt: 0, pb: 0, railX: left, railY: top + hh + 4, railW: w };
   }
   ST.feedGeom = geom;
 
@@ -149,7 +156,9 @@
       var g = geom(Wd, Hd);
       box.style.left = g.left.toFixed(1) + "px"; box.style.top = g.top.toFixed(1) + "px";
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
-      root.style.setProperty("--u", (g.w / 360).toFixed(4));
+      box.classList.toggle("full", !!g.full);
+      root.style.top = g.pt + "px"; root.style.bottom = g.pb + "px";
+      root.style.setProperty("--u", (Math.min(g.w / 360, (g.h - g.pt - g.pb) / 640)).toFixed(4));
       ST.fit(b.node);
       if (ext && ext.refit) ext.refit();
     }
@@ -217,6 +226,109 @@
     var sec = el.closest(".fitem"); if (sec) sec.__tgpage = ctrl;
     return ctrl;
   };
+
+  /* ======================= 개념 체크 (12/9 운영) =======================
+     카드를 지나가면 '봤어요', 카드 안 문제나 편 끝 문제를 맞히면 '맞혔어요', 틀리면 '다시 볼 것'으로 이 기기에 남겨요.
+     원문 노트(왼쪽으로 밀기) 아래에 시리즈 전체 개념을 칸으로 보여 주고, 지금 보는 쪽의 개념에는 테두리를 둘러요. */
+  var CCK = "st.tg.ccheck";
+  function ccAll() { return ls(CCK) || {}; }
+  function ccMark(sid, names, f) {
+    if (!sid || !names || !names.length) return;
+    var A = ccAll(), S = A[sid] || (A[sid] = {}), ch = false;
+    names.forEach(function (n) { n = plain(n); if (!n) return; var r = S[n] || (S[n] = {}); var o = JSON.stringify(r); f(r); if (JSON.stringify(r) !== o) ch = true; });
+    if (ch) { var ks = Object.keys(A); if (ks.length > 40) delete A[ks[0]]; ls(CCK, A); }
+  }
+  function cardConcepts(deck, card) {
+    var cs = deck && deck.tge && deck.tge.cs ? deck.tge.cs : [], ids = card && card.tge && card.tge.c ? card.tge.c : [];
+    return cs.filter(function (c) { return ids.indexOf(c.id) >= 0; }).map(function (c) { return c.name; });
+  }
+  ST.ccSeen = function (sid, deck, card) { if (card && card.k !== "hook") ccMark(sid, cardConcepts(deck, card), function (r) { r.s = 1; }); };
+  (function () {
+    var qa = ST.quizAnswer;
+    if (!qa) return;
+    var inQA = false;
+    ST.quizAnswer = function (o) {
+      try { var at = o && o.deck && o.deck._at; if (at) ccMark(at.sid, cardConcepts(o.deck, o.card), function (r) { r.s = 1; if (o.ok) { r.ok = 1; r.no = 0; } else r.no = 1; }); } catch (e) {}
+      inQA = true;
+      try { return qa.apply(this, arguments); } finally { inQA = false; }
+    };
+    /* red team #3: the episode-end quiz page calls ST.quizHit straight from the bundle: mark that episode's concepts */
+    var qh = ST.quizHit;
+    if (qh) ST.quizHit = function (ok) {
+      try {
+        var cur = ST._feedCur;
+        if (!inQA && cur && cur.kind === "quiz" && cur.sid) {
+          var dk = ST.feedDeck(cur.sid, cur.k);
+          var names = (dk && dk.tge && dk.tge.cs || []).map(function (c) { return c.name; });
+          ccMark(cur.sid, names, function (r) { r.s = 1; if (ok) { r.ok = 1; r.no = 0; } else r.no = 1; });
+        }
+      } catch (e) {}
+      return qh.apply(this, arguments);
+    };
+  })();
+  function seriesConcepts(sid) {
+    var out = [], seen = {};
+    for (var k = 1; k <= 40; k++) {
+      var d = null; try { d = ST.feedDeck(sid, k); } catch (e) { d = null; }
+      if (!d) { if (k > 1) break; else continue; }
+      (d.tge && d.tge.cs || []).forEach(function (c) { var n = plain(c.name); if (n && !seen[n]) { seen[n] = 1; out.push({ n: n, w: +c.w || +c.weight || 0, p: c.pages || [], k: k }); } });
+    }
+    return out;
+  }
+  function ccMapHTML(sid, p, hereNames) {
+    var cs = seriesConcepts(sid);
+    if (!cs.length) return "";
+    var S = ccAll()[sid] || {}, here = (hereNames || []).map(plain), ok = 0, seenN = 0;
+    var cells = cs.map(function (c) {
+      var r = S[c.n] || {}, st = r.no ? "no" : r.ok ? "ok" : r.s ? "seen" : "todo";
+      if (r.s || r.ok) seenN++; if (r.ok && !r.no) ok++;
+      var on = here.indexOf(c.n) >= 0 || (p != null && c.p.indexOf(+p) >= 0);
+      var lab = st === "ok" ? "맞혔어요" : st === "no" ? "다시 볼 것" : st === "seen" ? "봤어요" : "아직";
+      return '<li class="cc-' + st + (on ? " here" : "") + '" title="' + esc(c.n + " · " + lab) + '"><i aria-hidden="true"></i><b>' + (c.w >= 3 ? "★" : "") + esc(c.n) + "</b><small>" + c.k + "편 · " + lab + "</small></li>";
+    }).join("");
+    var pct = Math.round(seenN / cs.length * 100);
+    return '<section class="tgcc" aria-label="개념 체크"><div class="tgcc-h"><b>개념 체크</b><span>' + seenN + " / " + cs.length + " 확인 · 맞힌 개념 " + ok + '</span></div><div class="tgcc-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div><ol class="tgcc-g">' + cells + '</ol><p class="tgcc-k"><span class="k ok"></span>맞혔어요 <span class="k seen"></span>봤어요 <span class="k no"></span>다시 볼 것 <span class="k todo"></span>아직 · 테두리는 이 쪽 개념</p></section>';
+  }
+  ST.ccMapHTML = ccMapHTML;
+  /* 원문 그림 확대: 두 손가락으로 벌리기, 두 번 탭, +/- 버튼. 확대한 동안에는 손가락이 그림을 옮기고 노트를 닫지 않아요. */
+  function zoomable(pimg) {
+    var im = pimg.querySelector("img"); if (!im) return;
+    var inn = pimg.querySelector(".tgz-in") || im; /* the image and its yellow marker zoom together (red team #4) */
+    var z = 1, pts = {}, d0 = 0, z0 = 1, lastTap = 0;
+    var wrap = h("div", "tgz"); pimg.parentNode.insertBefore(wrap, pimg); wrap.appendChild(pimg);
+    var bar = h("div", "tgz-bar", '<button type="button" data-z="-1" aria-label="작게">−</button><span class="tgz-v">100%</span><button type="button" data-z="1" aria-label="크게">+</button><button type="button" data-z="0" class="tgz-fit">맞춤</button>');
+    wrap.insertBefore(bar, pimg);
+    function set(nz, cx, cy) {
+      nz = clamp(nz, 1, 4);
+      var r = pimg.getBoundingClientRect();
+      if (cx == null) { cx = z <= 1.01 ? r.left + 8 : r.left + pimg.clientWidth / 2; cy = z <= 1.01 ? r.top + 8 : r.top + pimg.clientHeight / 3; }
+      var fx = cx == null ? 0.5 : (cx - r.left + pimg.scrollLeft) / (pimg.scrollWidth || 1), fy = cy == null ? 0.3 : (cy - r.top + pimg.scrollTop) / (pimg.scrollHeight || 1);
+      z = nz; inn.style.width = (z * 100) + "%"; pimg.classList.toggle("zoomed", z > 1.01);
+      bar.querySelector(".tgz-v").textContent = Math.round(z * 100) + "%";
+      pimg.scrollLeft = fx * pimg.scrollWidth - (cx == null ? pimg.clientWidth / 2 : cx - r.left);
+      pimg.scrollTop = fy * pimg.scrollHeight - (cy == null ? pimg.clientHeight / 3 : cy - r.top);
+    }
+    bar.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; var v = +b.dataset.z; set(v === 0 ? 1 : z * (v > 0 ? 1.5 : 1 / 1.5)); });
+    function stop(e) { if (z > 1.01 || Object.keys(pts).length > 1) e.stopPropagation(); }
+    pimg.addEventListener("pointerdown", function (e) {
+      pts[e.pointerId] = [e.clientX, e.clientY];
+      var ids = Object.keys(pts);
+      if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); z0 = z; }
+      if (ids.length === 1) { var now = e.timeStamp; if (now - lastTap < 300) { set(z > 1.01 ? 1 : 2.2, e.clientX, e.clientY); lastTap = 0; } else lastTap = now; }
+      stop(e);
+    });
+    pimg.addEventListener("pointermove", function (e) {
+      if (!pts[e.pointerId]) return;
+      var prev = pts[e.pointerId]; pts[e.pointerId] = [e.clientX, e.clientY];
+      var ids = Object.keys(pts);
+      if (ids.length === 2 && d0) { var a = pts[ids[0]], b = pts[ids[1]]; set(z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / d0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); e.preventDefault(); }
+      else if (z > 1.01) { pimg.scrollLeft -= e.clientX - prev[0]; pimg.scrollTop -= e.clientY - prev[1]; e.preventDefault(); }
+      stop(e);
+    });
+    function end(e) { delete pts[e.pointerId]; if (Object.keys(pts).length < 2) d0 = 0; stop(e); }
+    pimg.addEventListener("pointerup", end); pimg.addEventListener("pointercancel", end);
+    pimg.addEventListener("wheel", function (e) { if (!e.ctrlKey) return; e.preventDefault(); set(z * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY); }, { passive: false });
+  }
 
   /* ======================= memo notes ======================= */
   function sect(label, html, cls) { return html ? '<section class="tgm-sec' + (cls ? " " + cls : "") + '"><h4>' + esc(label) + "</h4>" + html + "</section>" : ""; }
@@ -334,6 +446,7 @@
     var g = null;
     try { if (card && doc && ST.groundCheck) g = ST.groundCheck(doc, { cards: [card] }); } catch (e) {}
     if (g) tail += g.length ? '<p class="tgm-ground no">원문과 글자가 달라요 · 직접 확인해 보세요</p>' : '<p class="tgm-ground ok"><i aria-hidden="true">✓</i>원문과 글자가 같아요</p>';
+    try { tail += ccMapHTML(info.sid, p, card ? cardConcepts(deck, card) : []); } catch (e) {}
     function fallback(why) {
       var txt = String(pageText || "").trim();
       var bodyT = esc(txt ? txt.slice(0, 900) : "이 쪽의 글자가 이 기기에 남아 있지 않아요.");
@@ -350,8 +463,9 @@
       if (!slot) return;
       if (!img || !img.url) { slot.outerHTML = fallback(note); return; }
       slot.classList.remove("loading");
-      slot.innerHTML = '<div class="tgm-pimg"><img alt="원문 ' + esc(p) + '쪽" src="' + esc(img.url) + '"></div>';
+      slot.innerHTML = '<div class="tgm-pimg"><div class="tgz-in"><img alt="원문 ' + esc(p) + '쪽" src="' + esc(img.url) + '"></div></div>';
       var pimg = slot.querySelector(".tgm-pimg");
+      try { zoomable(pimg); } catch (e) {}
       if (!quote || !ST.findBox) return;
       Promise.resolve(ST.findBox(doc, p, quote)).then(function (r) {
         if (!alive() || !r || !r.box) return;
@@ -359,7 +473,7 @@
         mk.setAttribute("aria-hidden", "true");
         mk.style.left = (bx[0] * 100).toFixed(2) + "%"; mk.style.top = (bx[1] * 100).toFixed(2) + "%";
         mk.style.width = ((bx[2] - bx[0]) * 100).toFixed(2) + "%"; mk.style.height = ((bx[3] - bx[1]) * 100).toFixed(2) + "%";
-        pimg.appendChild(mk);
+        (pimg.querySelector(".tgz-in") || pimg).appendChild(mk);
         requestAnimationFrame(function () { mk.classList.add("on"); });
         var im = pimg.querySelector("img");
         var center = function () { var sc = body.closest(".tgm-body"); if (sc && im.clientHeight) sc.scrollTop = Math.max(0, bx[1] * im.clientHeight - sc.clientHeight / 3); };
@@ -584,8 +698,9 @@
       }
       if (rail._html !== html) { rail.innerHTML = html; rail._html = html; }
       rail.style.left = g.railX.toFixed(1) + "px";
-      rail.style.top = (g.top + 40).toFixed(1) + "px";
-      rail.style.height = (g.h - 40).toFixed(1) + "px";
+      rail.style.top = g.railY.toFixed(1) + "px";
+      rail.style.width = g.railW.toFixed(1) + "px";
+      rail.style.height = BB + "px";
       return g;
     }
     function renderInd(i) {
@@ -596,8 +711,8 @@
       Array.prototype.forEach.call(sc.children, function (s, j) { if (s.dataset.ep === ep) { if (j === i) at = pages.length; pages.push(s.dataset.kind === "quiz" || (s.__tgpage && s.__tgpage.isQuiz) || s.dataset.q === "1" ? "q" : "c"); } });
       if (pages.length < 2) { ind.hidden = true; return; }
       ind.hidden = false;
-      ind.style.left = (g.rail ? g.railX + RAILW / 2 - 3 : g.left + g.w + 2).toFixed(1) + "px";
-      ind.style.top = (g.top + 6).toFixed(1) + "px";
+      ind.style.left = (g.left + g.w - 12).toFixed(1) + "px";
+      ind.style.top = (g.top + g.pt + 14).toFixed(1) + "px";
       if (pages.length > 9) {
         ind.className = "tgind track";
         var th = Math.max(14, 120 / pages.length);
@@ -618,9 +733,9 @@
       coach = h("div", "tgcoach");
       coach.setAttribute("aria-hidden", "true");
       var html = "";
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + (g.top + g.h - 76).toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + (g.top + g.h - 76).toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
-      else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.top + g.h + 2).toFixed(0) + "px;left:" + (g.railX + RAILW).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.top + g.h - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px"><b>↑</b> 위로 넘기면 다음 장</span>';
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + (g.top + g.h - g.pb - 76).toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + (g.top + g.h - g.pb - 76).toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
+      else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
+      html += '<span class="tgc-up" style="top:' + (g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px"><b>↑</b> 위로 넘기면 다음 장</span>';
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
@@ -654,6 +769,8 @@
       var prev = idx; idx = i;
       Array.prototype.forEach.call(sc.children, function (s, j) { s.classList.toggle("is-active", j === i); });
       var info = pageInfo(i);
+      ST._feedCur = info ? { kind: info.kind, sid: info.sid, k: info.k } : null;
+      try { if (info && info.kind === "card" && info.deck && !info.deck.ex) ST.ccSeen(info.sid, info.deck, info.card); } catch (e) {}
       renderRail(info); renderInd(i);
       if (prev >= 0 && prev !== i) { expAdd("pages"); coachTick("page"); if (memo.isOpen()) memo.close(true); }
       if (prev < 0 || prev !== i) setTimeout(function () { if (alive && idx === i) { showCoach(pageInfo(i)); skipRow(pageInfo(i)); } }, 60);

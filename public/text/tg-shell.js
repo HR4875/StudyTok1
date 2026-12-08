@@ -116,20 +116,27 @@
     var words = [], subsW = [];
     function clean(w) {
       w = String(w == null ? "" : w).replace(/==|\*\*|\{\{|\}\}|\$/g, "").replace(/\s*[(（][^)）]*[)）]?/g, "").replace(/\s+/g, " ").trim();
-      return w.length >= 2 && w.length <= 7 && /[가-힣A-Za-z]/.test(w) ? w : "";
+      return w.length >= 2 && w.length <= 12 && /[가-힣A-Za-z]/.test(w) ? w : "";
     }
+    var defs = {};
     W.StudyTokGame = {
       addWords: function (list) {
         var added = 0;
-        (list || []).forEach(function (x) { var w = clean(x); if (w && words.indexOf(w) < 0 && words.length < 40) { words.push(w); added++; } });
+        (list || []).forEach(function (x) {
+          /* red team #2: {w, d} items carry the concept's one-line meaning, so the games can ask '이런 뜻의 개념은?' */
+          var d = x && typeof x === "object" ? String(x.d || "").replace(/==|\*\*|\{\{|\}\}|\$/g, "").trim().slice(0, 60) : "";
+          var w = clean(x && typeof x === "object" ? x.w : x);
+          if (w && d && !defs[w]) { defs[w] = d; if (words.indexOf(w) >= 0) added++; }
+          if (w && words.indexOf(w) < 0 && words.length < 40) { words.push(w); added++; }
+        });
         if (added) {
           subsW.slice().forEach(function (f) { try { f(added); } catch (e) {} });
           try { W.dispatchEvent(new CustomEvent("st-game-words", { detail: { added: added, words: words.slice() } })); } catch (e) {}
         }
         return added;
       },
-      words: function () { return words.slice(); },
-      reset: function () { words = []; },
+      words: function () { return words.map(function (w) { return defs[w] ? { w: w, d: defs[w] } : w; }); },
+      reset: function () { words = []; defs = {}; },
       on: function (fn) { subsW.push(fn); return function () { subsW = subsW.filter(function (f) { return f !== fn; }); }; }
     };
   })();
@@ -147,9 +154,10 @@
         host = el;
         var g = "A"; try { g = localStorage.getItem("st.arcade.game") || "A"; } catch (e) {}
         try {
-          inst = W.StudyTokArcade.mount(el, { game: g, words: W.StudyTokGame.words(), theme: themeOf(el), title: "기다리는 동안 한 판 해볼까요?",
+          inst = W.StudyTokArcade.mount(el, { game: g, words: W.StudyTokGame.words(), theme: themeOf(el), title: "기다리며 한 판",
             onEvent: function (e) { if (e && e.type === "switch") { try { localStorage.setItem("st.arcade.game", e.game); } catch (x) {} } } });
           unsub = W.StudyTokGame.on(function () { try { inst && inst.addWords(W.StudyTokGame.words()); } catch (e) {} });
+          try { var sx = ST.mountStrip && ST.mountStrip(el); if (sx) { var u0 = unsub; unsub = function () { u0(); sx(); }; } } catch (e) {}
           var t = el.closest("[data-theme]") || document.documentElement;
           mo = new MutationObserver(function () { try { inst && inst.setTheme(themeOf(el)); } catch (e) {} });
           mo.observe(t, { attributes: true, attributeFilter: ["data-theme"] });
@@ -536,6 +544,24 @@
       an = null;
     }
     if (Array.isArray(card.lines)) card.lines.forEach(function (s) { add(h("p", k === "hook" && card.tease !== undefined ? "tgl tgcap" : "tgl", rich(s, rc))); });
+    if (k === "hook" && card.route && card.route.now && card.route.now.length) {
+      var rt = h("div", "tgroute");
+      el.appendChild(rt);
+      var rh = h("p", "tgr-h", "오늘 배울 것 <b>" + card.route.now.length + "개</b>");
+      rt.appendChild(rh); items.push(rh);
+      var rol = h("ol", "tgr-now"); rt.appendChild(rol);
+      card.route.now.slice(0, 4).forEach(function (c, i) {
+        var li = h("li", c.w >= 3 ? "star" : "", "<i>" + (i + 1) + "</i><div><b>" + esc(plain(c.n)) + (c.w >= 3 ? ' <em>★ 시험</em>' : "") + "</b>" + (c.d ? "<span>" + rich(c.d, rc) + "</span>" : "") + "</div>" + (c.p ? "<small>p." + esc(c.p) + "</small>" : ""));
+        rol.appendChild(li); items.push(li);
+      });
+      var eps = card.route.eps || [];
+      if (eps.length > 1) {
+        var ni = -1; eps.forEach(function (e, i) { if (e.now) ni = i; });
+        var path = h("div", "tgr-eps", '<p>시리즈 지도 · ' + (ni >= 0 ? (ni + 1) + "/" : "") + eps.length + "편</p><ol>" + eps.map(function (e, i) { return '<li class="' + (e.now ? "now" : ni >= 0 && i < ni ? "done" : "") + '"><i>' + (ni >= 0 && i < ni ? "✓" : i + 1) + "</i><span>" + esc(plain(e.t)) + "</span></li>"; }).join("") + "</ol>");
+        rt.appendChild(path); items.push(path);
+        setTimeout(function () { var n = path.querySelector("li.now"); if (n && path.querySelector("ol").scrollTo) { var ol = path.querySelector("ol"); ol.scrollLeft = Math.max(0, n.offsetLeft - 24); } }, 50);
+      }
+    }
     if (k === "hook" && card.tease && /^<svg[\s>]/.test(card.tease)) {
       var tz = h("div", "tgtease");
       tz.setAttribute("aria-hidden", "true");

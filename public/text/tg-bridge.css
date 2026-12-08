@@ -122,3 +122,33 @@ html[data-theme="dark"] .tgd-fold::after { background: linear-gradient(rgba(23, 
 .tgd-cov { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-sub, #6B7684); }
 .tgcov-miss { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-sub, #6B7684); }
 .tgfin-cov { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--t-sub, #6B7684); }
+
+/* 12/9: 게임 아래 '만들어지는 개념' 칸 (가로로 나눈 아래 창) */
+.tgx { margin: 10px 0 0; padding: 12px 14px; border-radius: 18px; background: #FFFFFF; border: 1px solid #DCE6F2; text-align: left; }
+.tgx-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.tgx-h b { font: 800 15px/1.3 "Wanted Sans Variable", "Wanted Sans", "Pretendard Variable", sans-serif; color: #191F28; }
+.tgx-n { font: 700 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #0A5FC4; font-variant-numeric: tabular-nums; }
+.tgx-l { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; overscroll-behavior: contain; }
+.tgx-l li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 0; border-top: 1px solid #EEF2F7; animation: tgxIn .35s ease both; }
+.tgx-l li:first-child { border-top: 0; }
+.tgx-l .d { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #D5E3F5; }
+.tgx-l .s-run .d { background: #0A5FC4; animation: tgxP 1s ease-in-out infinite; }
+.tgx-l .s-ok .d { background: #0A5FC4; box-shadow: inset 0 0 0 3px #FFFFFF, 0 0 0 1.5px #0A5FC4; }
+.tgx-l .s-fail .d { background: #F04452; }
+.tgx-l .t { flex: 1; min-width: 0; font: 700 14px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgx-l .t i { font-style: normal; color: #0A5FC4; margin-right: 2px; }
+.tgx-l .t small { margin-left: 6px; font-weight: 600; font-size: 12px; color: #8B95A1; }
+.tgx-l em { flex: none; font: 700 12px/1 "Pretendard Variable", Pretendard, sans-serif; font-style: normal; color: #6B7684; }
+.tgx-l .s-ok em { color: #0A5FC4; }
+.tgx-l .s-fail em { color: #F04452; }
+[data-theme="dark"] .tgx { background: #1E2126; border-color: #2C3036; }
+[data-theme="dark"] .tgx-h b, [data-theme="dark"] .tgx-l .t { color: #F2F4F6; }
+[data-theme="dark"] .tgx-l li { border-color: #2C3036; }
+@keyframes tgxIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes tgxP { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .tgx-l li, .tgx-l .s-run .d { animation: none; } }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .tgx { background: #1E2126; border-color: #2C3036; }
+  html:not([data-theme="light"]) .tgx-h b, html:not([data-theme="light"]) .tgx-l .t { color: #F2F4F6; }
+  html:not([data-theme="light"]) .tgx-l li { border-color: #2C3036; }
+}
