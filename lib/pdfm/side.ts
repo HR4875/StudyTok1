@@ -29,6 +29,8 @@ export interface SBlock {
   aside?: boolean;
   /** 그림 블록 가운데 사진 (꾸밈): AI에 이미지로 보내지 않고, 글자가 없으면 앱이 넘긴다 */
   photo?: boolean;
+  /** 왼쪽 단계 그림(표처럼 쓴 그림)에서 이 글과 같은 줄에 있는 이름: AI가 행 소속을 헷갈리지 않게 */
+  row?: string;
 }
 /** 설명 항목: PDF에 있는 낱말·구절(t, 원문 그대로)과 쉬운 말(s). 재생할 때 t 자리가 쪽에서 아래로 날아와 "t = s"가 된다 */
 export interface SideItem {
@@ -477,6 +479,35 @@ export function pageBlocks(pd: PageData, p: number, start: number, dropped?: str
     const lns = ids.length ? linesOf(ids.map((i) => ws[i])).map((x) => x.map((k) => ids[k])) : [];
     mk(ids, lns, ids.length ? lns.map((l) => textOf(ws, l)).join(" / ") : "", { kind: "fig", box: f, ...(pd.photos?.includes(fi) ? { photo: true } : {}) });
   });
+  // 표처럼 쓴 그림 (왼쪽 좁은 그림에 단계 이름이 위아래로 3개 이상, 오른쪽에 글 목록): 글 블록마다 같은 줄의 단계 이름을 붙인다.
+  for (const f of out) {
+    if (f.kind !== "fig" || f.photo || !f.box || f.lines.length < 3 || f.box[2] - f.box[0] > pd.w * 0.35) continue;
+    const fb = f.box;
+    const ls = f.lines
+      .map((l) => ({ y0: Math.min(...l.map((i) => ws[i][1])), y1: Math.max(...l.map((i) => ws[i][3])), t: textOf(ws, l) }))
+      .sort((a, b) => a.y0 - b.y0);
+    const labels: { y0: number; y1: number; t: string }[] = [];
+    for (const l of ls) {
+      const last = labels[labels.length - 1];
+      if (last && l.y0 - last.y1 < (l.y1 - l.y0) * 0.8) (last.y1 = Math.max(last.y1, l.y1)), (last.t += " " + l.t);
+      else labels.push({ ...l });
+    }
+    if (labels.length < 3 || !labels.every((x) => /[A-Za-z가-힣]{3}/.test(x.t))) continue;
+    // 글 블록의 첫 줄 가운데에서 가장 가까운 단계 이름을 고른다. 블록 끝이 다음 이름과의 가운데를 한 줄 넘게 넘어가면(여러 줄에 걸친 상자) 붙이지 않는다
+    const lh = Math.max(...labels.map((x) => x.y1 - x.y0)) / 1.5;
+    for (const b of out) {
+      if (b.kind || !b.box || !b.lines.length || b.box[0] < fb[2] - 4 || b.box[1] < fb[1] - 6 || b.box[3] > fb[3] + 6) continue;
+      const fl = b.lines[0];
+      const cy = (Math.min(...fl.map((i) => ws[i][1])) + Math.max(...fl.map((i) => ws[i][3]))) / 2;
+      let k = 0;
+      labels.forEach((x, j) => {
+        if (Math.abs((x.y0 + x.y1) / 2 - cy) < Math.abs((labels[k].y0 + labels[k].y1) / 2 - cy)) k = j;
+      });
+      const lim = k < labels.length - 1 ? (labels[k].y1 + labels[k + 1].y0) / 2 + lh : fb[3] + 6;
+      const top = k > 0 ? (labels[k - 1].y1 + labels[k].y0) / 2 - lh : fb[1] - 6;
+      if (b.box[3] <= lim && b.box[1] >= top) b.row = labels[k].t;
+    }
+  }
   const ordered = readOrder(out, pd.w);
   ordered.forEach((b, k) => (b.id = start + k));
   return ordered;
@@ -559,7 +590,7 @@ const KIND: Record<string, string> = { fig: "그림", eq: "식", tab: "표" };
 const tagOf = (b: SBlock, img?: Map<number, number>) => {
   const n = img?.get(b.id);
   const k = b.photo ? `〈사진${n ? `·이미지 ${n}` : ""}〉` : b.kind ? `〈${KIND[b.kind]}${n ? `·이미지 ${n}` : ""}〉` : "";
-  return `[${b.id}]${b.head ? "#" : ""}${k}${b.aside ? "〈곁글〉" : ""}`;
+  return `[${b.id}]${b.head ? "#" : ""}${k}${b.aside ? "〈곁글〉" : ""}${b.row ? `〈같은 줄: ${b.row}〉` : ""}`;
 };
 const bodyOf = (b: SBlock) => (b.kind === "fig" ? (b.text ? "그림 속 글자: " + b.text : b.photo ? "(글자 없음: 무엇을 보여 주는 사진인지 이미지를 봐라)" : "(글자 없음: 이미지를 봐라)") : b.text);
 
@@ -578,7 +609,7 @@ export function sideInput(blocks: SBlock[], img?: Map<number, number>): string {
 }
 
 export const SIDE_PROMPT = `너는 대학 교재를 MZ 대학생 눈높이로 한눈에 정리해 주는 요약 장인이자 인포그래픽 디자이너다. 학생은 이 풀이만 보고 기말고사를 본다.
-자료는 PDF 쪽(강의 슬라이드일 수도 있다)을 블록으로 나눈 것이다. [번호] = 블록 번호, # = 제목, 〈곁글〉 = 쪽 옆 상자.
+자료는 PDF 쪽(강의 슬라이드일 수도 있다)을 블록으로 나눈 것이다. [번호] = 블록 번호, # = 제목, 〈곁글〉 = 쪽 옆 상자, 〈같은 줄: X〉 = 왼쪽 단계 그림의 X와 같은 줄에 있는 글 (그 글은 X 단계·행에 속한다. 풀이에 다른 단계를 쓰지 않는다).
 〈그림·이미지 n〉 〈식·이미지 n〉 블록은 n번째 첨부 이미지가 그 자리를 잘라 온 것이다. 글자가 깨졌으면 이미지를 믿어라. 〈사진·이미지 n〉은 작게 줄인 사진·만화다.
 〈표〉 블록은 행을 " / ", 칸을 " | "로 이은 것이다.
 화면 위쪽에 원본 쪽이 그대로 보이고, 네가 고른 낱말이 쪽에서 아래로 날아와 "낱말 = 쉬운 말" 한 줄이 된다. 그림(v)은 앱이 코드로 그리고 움직인다.
@@ -1335,7 +1366,7 @@ export const itemH = (it: SideItem, fit: Fit) => {
 /** 원본 식 그림 높이 (가로 980 안, 세로 150 안) */
 export const eqH = (b: SBlock) => (b.box ? Math.min(150, ((b.box[3] - b.box[1]) / Math.max(1, b.box[2] - b.box[0])) * 980) : 0);
 /** 한 장 항목 상한 (단어장처럼 길게 늘어지지 않게) */
-const PANEL_MAX = 7;
+const PANEL_MAX = 6;
 /** 그림·표 크게 보기에 남겨 두는 높이 */
 const FIG_ROOM = 300;
 
@@ -1392,7 +1423,9 @@ export function panelsOf(blocks: SBlock[], script: SideScript, fit: Fit): Panel[
         let ih = itemH(it, fit);
         const newEq = b?.kind === "eq" && !eqShown.has(b.id);
         if (newEq) ih += eqH(b!) + 24;
-        const newFig = (b?.kind === "fig" || b?.kind === "tab") && fig == null && !c.v;
+        // 글자만 든 띠·화살표 상자(가로가 세로의 3배 넘음, 또는 글자 40자 이상인 사진 아닌 그림)는 크게 볼 것이 없다: 위 원문으로 충분
+        const wordy = b?.kind === "fig" && !b.photo && (b.text.length >= 40 || (!!b.box && b.box[2] - b.box[0] > 3 * (b.box[3] - b.box[1])));
+        const newFig = (b?.kind === "fig" || b?.kind === "tab") && !wordy && fig == null && !c.v;
         if (newFig) ih += FIG_ROOM;
         if (cur.length && (h + ih > fit.room || cur.length >= PANEL_MAX)) {
           push();

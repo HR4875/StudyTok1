@@ -562,3 +562,8 @@
 .pdfm .sitem.key { position: relative; }
 .pdfm .sitem.key::before, .pdfm .sitem.key.swide::before { display: block; position: absolute; left: -8px; top: -16px; z-index: 3; align-self: auto; font: 800 20px/1 var(--F); padding: 5px 8px; border-radius: 7px; }
 .pdfm .sitem .ss { overflow-wrap: normal; }
+
+/* 머리 쪽수 알약: 9/26 → 10/26 넘어갈 때 폭이 흔들리지 않게 */
+.pdfm.side .ptop .pchip.sidecount { min-width: 4.8em; }
+/* 핵심 꼬리표는 칩 위로 살짝 올려 칩 글자를 덮지 않게 */
+.pdfm .sitem.key::before, .pdfm .sitem.key.swide::before { top: -22px; left: 0; font-size: 18px; padding: 4px 7px; }

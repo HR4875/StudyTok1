@@ -44,7 +44,9 @@ const unionBox = (bs: Box[]): Box => [Math.min(...bs.map((b) => b[0])), Math.min
 /** 원본 자리 잘라 보이기 (가로 maxW, 세로 maxH 안) */
 function cropOf(pd: PageData, box: Box, maxW: number, maxH: number) {
   const pad = Math.max(3, (box[3] - box[1]) * 0.08);
-  const b: Box = [Math.max(0, box[0] - pad), Math.max(0, box[1] - pad), Math.min(pd.w, box[2] + pad), Math.min(pd.h, box[3] + pad)];
+  // 가로 여백은 넉넉히: 글자 첫 낱자가 잘리지 않게 ("raining" 잘림)
+  const padX = Math.max(8, pad, (box[2] - box[0]) * 0.03);
+  const b: Box = [Math.max(0, box[0] - padX), Math.max(0, box[1] - pad), Math.min(pd.w, box[2] + padX), Math.min(pd.h, box[3] + pad)];
   const sc = Math.min(maxW / (b[2] - b[0]), maxH / (b[3] - b[1]));
   return { w: (b[2] - b[0]) * sc, h: (b[3] - b[1]) * sc, style: cropStyle(pd, b, sc) };
 }
