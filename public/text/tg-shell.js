@@ -366,17 +366,10 @@
   ST.suggestRange = function (pages, from) {
     var ps = (pages || []).filter(function (p) { return p && p.n != null; });
     if (!ps.length || ps.length <= ST.RANGE) return null;
-    var first = ps[0].n, last = ps[ps.length - 1].n, start = from || 0, intro = null;
-    if (!start) {
-      var front = ps.slice(0, Math.min(60, Math.max(8, Math.floor(ps.length * 0.2))));
-      var lastIntro = 0;
-      front.forEach(function (p) { var k = introLike(p.text); if (k === "word" || k === "toc") lastIntro = p.n; });
-      start = first;
-      var after = ps.filter(function (p) { return p.n > lastIntro && introLike(p.text) !== "short"; })[0];
-      if (lastIntro && after) start = after.n;
-      else { var full = ps.filter(function (p) { return !introLike(p.text); })[0]; if (full) start = full.n; }
-      if (start > first) intro = { from: first, to: start - 1 };
-    }
+    /* owner 12/9: "그냥 모든 페이지를 하라니까" — never skip front pages on our own (a lecture PDF defined options on p.3
+       and was told 1–7 is intro). Start at page 1; a cover / 목차 / blank page still becomes a one-line skip short in
+       the design step, so every page is accounted for. */
+    var first = ps[0].n, last = ps[ps.length - 1].n, start = from || first, intro = null;
     var to = Math.min(last, start + ST.RANGE - 1);
     return { from: start, to: to, last: last, intro: intro, range: start + "-" + to };
   };
