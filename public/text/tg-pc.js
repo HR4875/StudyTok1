@@ -17,6 +17,8 @@
     D.documentElement.classList.toggle("pcweb", on);
     sw && Array.prototype.forEach.call(sw.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-m") === mode)); });
     if (on) { ensurePane(); render(cur, true); }
+    /* the 모바일/PC 웹 switch sits in the source pane's header in PC 웹 (one window), and floats bottom-left otherwise */
+    if (sw) { var host = on && head ? head : D.body; if (sw.parentNode !== host) host.appendChild(sw); sw.classList.toggle("in-h", !!(on && head)); }
   }
   var sw = null;
   function mountSwitch() {
