@@ -158,7 +158,21 @@ export async function POST(req: Request) {
         if (tierName === "complex" && !useGemini) geminiNote = geminiEnabled() ? "DESIGN_PROVIDER=claude" : "GEMINI_API_KEY 없음";
         if (useGemini) {
           try {
-            const g = await callGemini({ model: geminiPlanModel(), user: input, images, maxTokens: tier.maxTokens, deadlineMs: 285_000, signal: req.signal, onText });
+            // 12/9 로그: 설계자 여럿이 동시에 부르면 Gemini가 가끔 503(과부하)을 준다. 글을 받기 전이면 잠깐 쉬고 두 번까지 다시 부른다
+            let g: Awaited<ReturnType<typeof callGemini>> | null = null;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                g = await callGemini({ model: geminiPlanModel(), user: input, images, maxTokens: tier.maxTokens, deadlineMs: 285_000, signal: req.signal, onText });
+                break;
+              } catch (re) {
+                const rerr = re instanceof AiError ? re : null;
+                const busy = rerr && (rerr.code === "BUSY" || /\((503|500|502|504)\)/.test(rerr.message));
+                if (!busy || sent > 0 || attempt >= 2 || req.signal.aborted) throw re;
+                console.warn("[text/sample] Gemini 바쁨, 다시 시도", attempt + 1, rerr?.message);
+                await new Promise((r) => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 800));
+              }
+            }
+            if (!g) throw new AiError("Gemini 응답이 없어요", "UPSTREAM", 502);
             if (g.text.length > sent) write({ t: g.text.slice(sent) });
             write({ done: true, truncated: g.truncated, model: g.model, usage: g.usage });
             return;
