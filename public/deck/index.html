@@ -227,20 +227,20 @@ body:hover #nav{opacity:1}
 .pl tr.op td{border-top:3px solid var(--ink);font-size:24px;font-weight:850;color:var(--blue)}
 .pl tr.op td.neg{color:var(--coral)}.pl tr.op small{display:block;font-size:15px;color:var(--mute);margin-top:2px}
 .pl td+td{padding-left:16px}
-.rv{flex:1;display:flex;flex-direction:column;justify-content:center;gap:44px;margin:20px 0 10px}
-.rv-r{display:flex;gap:40px;align-items:center}
-.rv-big{width:420px;flex:none}
-.rv-num{margin:4px 0 0;font-size:56px;font-weight:800;color:var(--ink);line-height:1.1}.rv-num b{font-size:120px;color:var(--blue);letter-spacing:-3px}
-.rv-sub{margin:8px 0 0;font-size:20px;font-weight:700;color:var(--mute)}
-.rv-cons{flex:none;width:640px}.rv-cons .cimgs img{width:270px}
-.rv-cap{margin:10px 0 0;font-size:22px;font-weight:700;color:var(--body)}.rv-cap b{color:var(--coral)}
-.rv-price{width:300px;flex:none;border-radius:24px;overflow:hidden;border:1px solid var(--line);box-shadow:0 24px 50px -28px rgba(10,40,90,.45)}.rv-price img{width:100%;display:block}
-.rv-pack{width:640px;flex:none}
-.rv-bar{display:flex;gap:4px;margin:18px 0 14px;height:72px}.rv-bar i{display:block;height:100%;border-radius:12px}
-.rv-leg{display:flex;align-items:baseline;gap:22px;font-size:22px;font-weight:700;color:var(--body);flex-wrap:wrap}.rv-leg i{display:inline-block;width:16px;height:16px;border-radius:5px;margin-right:8px;vertical-align:-1px}.rv-leg b{color:var(--blue);font-size:28px}
-.rv-mon{flex:1;min-width:0}
-.rv-be{margin:4px 0 10px;font-size:40px;font-weight:800;color:var(--ink)}.rv-be b{font-size:64px;color:var(--blue)}
-.rv-line{display:flex;justify-content:space-between;max-width:380px;margin:0;padding:6px 0;border-bottom:1px solid var(--line);font-size:26px;font-weight:700;color:var(--body)}.rv-line b{color:var(--ink)}.rv-line b.neg{color:var(--coral)}
+.rv{flex:1;display:flex;gap:36px;margin:28px 0 6px;align-items:stretch}
+.rv-c{flex:none;background:#F7F9FB;border-radius:32px;padding:28px 32px;display:flex;flex-direction:column;gap:16px}
+.rv-h{margin:0;font-size:26px;font-weight:850;color:var(--ink)}
+.rv-price{flex:1;display:flex;align-items:center;justify-content:center}.rv-price img{width:100%;border-radius:22px;box-shadow:0 24px 50px -28px rgba(10,40,90,.45);display:block}
+.rv-st{flex:1;display:flex;gap:30px;align-items:center}
+.rv-col{width:130px;display:flex;flex-direction:column;gap:5px}.rv-col i{display:block;border-radius:14px}
+.rv-lbl{display:flex;flex-direction:column;gap:22px}
+.rv-keep{margin:0;font-size:34px;font-weight:800;color:var(--ink);line-height:1.15}.rv-keep b{font-size:72px;color:var(--blue);letter-spacing:-2px}.rv-keep em{font-style:normal;color:var(--blue)}
+.rv-l{margin:0;font-size:26px;font-weight:700;color:var(--body);line-height:1.3}.rv-l i{display:inline-block;width:18px;height:18px;border-radius:5px;margin-right:10px}.rv-l b{color:var(--ink)}.rv-l small{display:block;margin-left:28px;font-size:20px;color:var(--mute)}
+.rv-pill{align-self:flex-start;margin:0;font-size:24px;font-weight:800;color:var(--coral);background:var(--cs);border-radius:999px;padding:8px 22px}
+.rv-right{flex:1;min-width:0;gap:22px;justify-content:space-between}
+.rv-right .cimgs{margin-top:12px}.rv-right .cimgs img{width:230px;border-radius:14px;display:block}
+.rv-cap{margin:10px 0 0;font-size:26px;font-weight:700;color:var(--body)}.rv-cap b{color:var(--coral);font-size:32px}
+.rv-chart{width:100%;height:auto;display:block;margin-top:6px}
 .cons{margin-top:14px;display:flex;flex-direction:column;gap:8px}
 .cimgs{display:flex;align-items:center;gap:12px}
 .cimgs figure{margin:0;display:flex;flex-direction:column;gap:4px}
@@ -466,29 +466,36 @@ td b{font-weight:800}
 </section>
 
 <!-- 수익 -->
-<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = PDF 200쪽(1쪽 1크레딧, 올린 쪽수만큼만 빠짐). 500크레딧 9,900원(56% 남음), 1,000크레딧 17,900원(52% 남음). 200만 1개월 무료 체험|AI 원가: PDF 100쪽에 약 570원(12/9 실측 103쪽 588원, 자료당 Sonnet 설계 1회 + Haiku 제작)|콘솔 캡처는 처음 방식(12/7, 47쪽 $4.83→$4.13, −$0.70, 100쪽 약 2,160원). 엔진을 가볍게 바꿔 약 1/4로 줄임|팩 하나: 부가세 445·카드 172·AI 1,256(여유 10%) 빼고 3,027원(62%), 원가 최대여도 50%|한 달: 체험(전환 4%)·환불 2%·서버비 월 79,792원까지 빼면 30팩 −40,700, 100팩 +50,515(10%), 300팩 +311,128(21%)|손익분기 월 61팩(전환 4%), 7%면 40팩, 10%면 35팩|배너 광고는 추가 수익원(미반영)">
+<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = PDF 200쪽(1쪽 1크레딧, 올린 쪽수만큼만 빠짐). 500크레딧 9,900원(56% 남음), 1,000크레딧 17,900원(52% 남음). 200만 1개월 무료 체험|AI 원가: PDF 100쪽에 약 570원(12/9 실측 103쪽 588원, 자료당 Sonnet 설계 1회 + Haiku 제작)|콘솔 캡처는 12/7 실측(파생증권론 47쪽, $4.83→$4.13, −$0.70). 12/9 측정과는 자료·숏폼 수가 달라 개선 폭으로 말하지 않음. 질문 나오면 재측정 예정이라고 답함|팩 하나: 부가세 445·카드 172·AI 1,256(여유 10%) 빼고 3,027원(62%). 고정비(서버비) 빼기 전 값. 원가 최대여도 50%|한 달: 체험(전환 4%)·환불 2%·서버비 월 79,792원까지 빼면 30팩 −40,700, 100팩 +50,515(10%), 300팩 +311,128(21%)|손익분기 월 61팩(전환 4%), 7%면 40팩, 10%면 35팩|배너 광고는 추가 수익원(미반영)">
   <p class="eb a"><i>Business model.</i> <b>Pay only at exam time.</b></p>
   <h2 class="a" style="--d:1">한 팩 4,900원에 62% 남고, <b>월 61팩부터 흑자</b></h2>
   <div class="rv">
-    <div class="rv-r a" style="--d:2">
-      <div class="rv-big"><p class="tag">PDF 100쪽 만드는 AI 원가</p><p class="rv-num">약 <b>570</b>원</p><p class="rv-sub">12/9 실측 · 103쪽 588원 <span class="chip real sm">실측</span></p></div>
-      <div class="rv-cons"><div class="cimgs"><figure><img src="img/console-before-c.png" alt="Claude 콘솔 잔액 $4.83"><figcaption>만들기 전</figcaption></figure><svg class="carr" viewBox="0 0 76 40" aria-hidden="true"><path d="M4 20H62" stroke="#F04452" stroke-width="7" stroke-linecap="round"/><path d="M50 6L68 20L50 34" fill="none" stroke="#F04452" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><figure><img src="img/console-after-c.png" alt="Claude 콘솔 잔액 $4.13"><figcaption>47쪽 만든 뒤</figcaption></figure></div>
-        <p class="rv-cap">처음 방식: 47쪽 <b>−$0.70</b> (100쪽 약 2,160원) → 지금 <b>약 ¼</b></p></div>
-      <div class="ph-slot" style="width:300px;height:230px"><b>디버그 창 캡처</b><span>발표 전 교체</span></div>
-    </div>
-    <div class="rv-r a" style="--d:3">
-      <div class="rv-price"><img src="img/price6.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원(1개월 무료 체험), 500 9,900원, 1,000 17,900원"></div>
-      <div class="rv-pack"><p class="tag">한 팩(4,900원) 팔면</p>
-        <div class="rv-bar"><i style="width:76px;background:#C9D1DB"></i><i style="width:154px;background:#FFB3BA"></i><i style="width:370px;background:var(--blue)"></i></div>
-        <div class="rv-leg"><span><i style="background:#C9D1DB"></i>세금·카드 617</span><span><i style="background:#FFB3BA"></i>AI 원가 1,256</span><span><i style="background:var(--blue)"></i>남는 돈 <b>3,027원 (62%)</b></span></div>
-        <p class="rv-sub">200쪽 기준 · 원가가 가장 클 때도 50% 남음</p></div>
-      <div class="rv-mon"><p class="tag">한 달에 몇 팩?</p>
-        <p class="rv-be"><b>61팩</b>부터 흑자</p>
-        <p class="rv-line"><span>30팩</span><b class="neg">−4만 원</b></p><p class="rv-line"><span>100팩</span><b>+5만 원</b></p><p class="rv-line"><span>300팩</span><b>+31만 원</b></p>
-        <p class="rv-sub">서버비·무료 체험·환불 모두 뺀 값 <span class="chip ass sm">팩 수 가정</span></p></div>
+    <div class="rv-c a" style="--d:2;width:500px"><p class="rv-h">① 요금제 <span class="chip real sm">실제 앱</span></p>
+      <div class="rv-price"><img src="img/price6.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원(1개월 무료 체험), 500 9,900원, 1,000 17,900원"></div></div>
+    <div class="rv-c a" style="--d:3;width:560px"><p class="rv-h">② 한 팩(4,900원) 팔면</p>
+      <div class="rv-st"><div class="rv-col"><i style="height:259px;background:var(--blue)"></i><i style="height:108px;background:#FFB3BA"></i><i style="height:53px;background:#C9D1DB"></i></div>
+        <div class="rv-lbl"><p class="rv-keep"><b>3,027원</b><br>남아요 <em>62%</em></p>
+          <p class="rv-l"><i style="background:#FFB3BA"></i>AI 원가 <b>1,256원</b><small>100쪽 약 570원 · 실측</small></p>
+          <p class="rv-l"><i style="background:#C9D1DB"></i>세금·카드 <b>617원</b></p></div></div>
+      <p class="rv-pill">고정비(서버비) 빼기 전</p></div>
+    <div class="rv-c rv-right" style="--d:4">
+      <div class="a" style="--d:4"><p class="rv-h">③ 증거: 실제 결제 잔액 <span class="chip real sm">실측</span></p>
+        <div class="cimgs"><img src="img/console-before-c.png" alt="Claude 콘솔 잔액 $4.83"><svg class="carr" viewBox="0 0 76 40" aria-hidden="true"><path d="M4 20H62" stroke="#F04452" stroke-width="7" stroke-linecap="round"/><path d="M50 6L68 20L50 34" fill="none" stroke="#F04452" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><img src="img/console-after-c.png" alt="Claude 콘솔 잔액 $4.13"></div>
+        <p class="rv-cap">이전 엔진으로 PDF 한 묶음 만들고 <b>−$0.70</b></p></div>
+      <div class="a" style="--d:5"><p class="rv-h">④ 한 달 손익분기 <span class="chip ass sm">팩 수 가정</span></p><svg viewBox="0 0 600 350" class="rv-chart" aria-label="한 달 팩 수에 따른 영업이익">
+<line x1="30" y1="248" x2="570" y2="248" stroke="#B0B8C1" stroke-width="2" stroke-dasharray="6 6"/>
+<text x="574" y="254" font-size="18" fill="#8B95A1" font-weight="700">0원</text>
+<polyline points="40,297 142,248" fill="none" stroke="#F04452" stroke-width="7" stroke-linecap="round"/>
+<polyline points="142,248 540,55" fill="none" stroke="#0A5FC4" stroke-width="7" stroke-linecap="round"/>
+<circle cx="90" cy="273" r="8" fill="#F04452"/><text x="106" y="303" font-size="21" font-weight="800" fill="#F04452">30팩 −4만</text>
+<circle cx="207" cy="217" r="8" fill="#0A5FC4"/><text x="225" y="247" font-size="21" font-weight="800" fill="#191F28">100팩 +5만</text>
+<circle cx="540" cy="55" r="8" fill="#0A5FC4"/><text x="520" y="61" font-size="21" font-weight="800" fill="#191F28" text-anchor="end">300팩 +31만</text>
+<circle cx="142" cy="248" r="14" fill="#fff" stroke="#0A5FC4" stroke-width="6"/>
+<text x="142" y="218" font-size="28" font-weight="850" fill="#0A5FC4" text-anchor="middle">61팩</text>
+</svg></div>
     </div>
   </div>
-  <p class="src">실제: 요금제, 부가세 10%, 카드 3.2%+VAT, 서버 요금(월 79,792원) · 실측: AI 원가(여유 10% 포함), 환율 1,450원 · 가정: 팩 수, 체험 전환 4%, 환불 2% · 배너 광고 수익은 미반영</p>
+  <p class="src">세금·카드: 부가세 10% + 카드 3.2% · AI 원가: 여유 10% 포함, 12/7·12/9 실측 · 손익분기: 서버비 월 79,792원, 무료 체험 전환 4%, 환불 2% 반영 · 배너 광고 수익 미반영</p>
 </section>
 
 <!-- 11 AI 협업 -->
