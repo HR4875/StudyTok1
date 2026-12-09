@@ -387,6 +387,38 @@
   var TG = W.TG = W.TG || {};
   TG.engine = E.version;
 
+  /* ======================= AI 원가 상한 (owner 12/9: "100쪽에 1000원") =======================
+     A series may spend at most 10원 per uploaded page (≈ $0.0069). The plan's real cost (server usage) is counted first;
+     if the shorts would not fit in what is left, neighbouring shorts are merged so there are fewer of them; while writing,
+     a short that would cross the cap is not started (a calm "여기까지" card instead). Kept per series in localStorage. */
+  var KRW_PER_PAGE = 10, USD_PER_PAGE = 0.0069, EP_EST = 0.012;
+  function bKey(pid) { return "st.budget." + pid; }
+  function bGet(pid, meta) { try { var b = JSON.parse(localStorage.getItem(bKey(pid)) || "null"); if (b) return b; } catch (e) {} return meta && meta.budget ? { usd: meta.budget.usd, spent: meta.budget.plan || 0, eps: 0, epUsd: 0 } : null; }
+  function bSet(pid, b) { try { localStorage.setItem(bKey(pid), JSON.stringify(b)); } catch (e) {} }
+  function epEst(b) { return b && b.eps ? Math.max(0.004, b.epUsd / b.eps) : EP_EST; }
+  /* merge the neighbouring pair of written shorts with the fewest pages until at most max are left */
+  function fitEpisodes(eps, max) {
+    var live = function () { return eps.filter(function (e) { return !e.skip && !e.miss; }).length; };
+    while (live() > Math.max(1, max)) {
+      var best = -1, bs = 1e9;
+      for (var i = 0; i + 1 < eps.length; i++) {
+        var a = eps[i], c = eps[i + 1];
+        if (a.skip || a.miss || c.skip || c.miss) continue;
+        var n = a.pages.length + c.pages.length;
+        if (n < bs) { bs = n; best = i; }
+      }
+      if (best < 0) break;
+      var x = eps[best], y = eps[best + 1];
+      eps.splice(best, 2, { ids: x.ids.concat(y.ids), names: x.names.concat(y.names), pages: x.pages.concat(y.pages).sort(function (p, q) { return p - q; }), title: clip(x.names.concat(y.names).join(" · "), 26) });
+    }
+    return eps;
+  }
+  function budgetDeck(pages) {
+    var p = (pages || [])[0];
+    return { title: "p." + p + " · 여기까지", hook: "", pages: pages, skip: true, usd: 0, model: "", budget: true,
+      cards: [{ k: "hook", p: p, calm: true, title: "이 범위는 여기까지예요", lines: ["이 자료에 쓸 수 있는 AI 몫을 다 써서", "이 편은 만들지 않았어요"] }], quiz: [] };
+  }
+
   TG.plan = async function (pdfPages, range, title, ctx) {
     ctx = ctx || {};
     var say = ctx.onMsg || function () {};
@@ -422,14 +454,20 @@
     var plan = r.plan;
     var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
     CTX[pid] = r.ctx;
+    var rangeN = (range && range.pages ? range.pages : pages).length;
+    var budget = { usd: Math.round(rangeN * USD_PER_PAGE * 1e6) / 1e6, krw: rangeN * KRW_PER_PAGE, plan: (r.usage && r.usage.usd) || 0 };
     var eps = groupEpisodes(plan, range && range.pages ? range.pages : pages.map(function (p) { return p.n; }));
+    var fitN = E.LIGHT ? Math.floor(Math.max(0, budget.usd - budget.plan) / EP_EST) : Infinity; /* ?full=1 (비교용)은 상한 없음 */
+    var before = eps.filter(function (x) { return !x.skip && !x.miss; }).length;
+    if (fitN < before) { fitEpisodes(eps, fitN); console.info("[StudyTok] 원가 상한 " + budget.krw + "원: 숏폼 " + before + "편 → " + eps.filter(function (x) { return !x.skip && !x.miss; }).length + "편"); }
+    if (E.LIGHT) bSet(pid, { usd: budget.usd, spent: budget.plan, eps: 0, epUsd: 0 });
     liveSet({ plan: plan, eps: eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid });
     gameWords(plan.concepts);
     /* the chosen range is already small (about 11 pages), so all of its episodes are one set: they are written one after
        another without a "다음 세트" tap; the next range is offered at the end ("35쪽부터 이어서") */
     var allP = []; eps.forEach(function (x) { allP = allP.concat(x.pages); });
     var sets = eps.length ? [{ from: Math.min.apply(null, allP), to: Math.max.apply(null, allP), w: eps.map(function (x) { return x.pages; }) }] : [];
-    var meta = { tge: E.version, pid: pid, plan: compactPlan(plan), eps: eps.map(function (x) { var o = { ids: x.ids, pages: x.pages, title: x.title }; if (x.skip) o.skip = x.skip; if (x.miss) o.miss = 1; return o; }), figs: fx.figs, blank: fx.blank };
+    var meta = { tge: E.version, pid: pid, budget: E.LIGHT ? budget : undefined, plan: compactPlan(plan), eps: eps.map(function (x) { var o = { ids: x.ids, pages: x.pages, title: x.title }; if (x.skip) o.skip = x.skip; if (x.miss) o.miss = 1; return o; }), figs: fx.figs, blank: fx.blank };
     MEM.last = meta;
     var nSkip = eps.filter(function (x) { return x.skip; }).length;
     say("개념 " + plan.concepts.length + "개 · " + eps.length + "편으로 나눴어요" + (nSkip ? " (넘어가는 쪽 " + nSkip + "개)" : ""));
@@ -486,6 +524,12 @@
       var pdfPages = (o.pdfPages || []).filter(function (p) { return String(p.text || "").trim() || figs.indexOf(p.n) >= 0; }).map(function (p) { return { n: p.n, text: p.text }; });
       if (!ctx && !pdfPages.length) pdfPages = o.pdfPages || [];
       if (!ctx && figs.length) { try { await refigure(o.doc, pdfPages, figs); } catch (e) {} }
+      var bud = bGet(meta.pid, meta);
+      if (bud && bud.spent + epEst(bud) > bud.usd) {
+        console.info("[StudyTok] 원가 상한에 닿아 이 편은 만들지 않아요", bud);
+        if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
+        return budgetDeck(o.pages || []);
+      }
       var fk = meta.pid + ":" + k;
       var res = await E.batchPass({ ctx: ctx, plan: meta.plan, concepts: concepts, pages: pdfPages, signal: o.signal, prevTitles: [], fresh: !!FAILED[fk] });
       delete FAILED[fk];
@@ -493,6 +537,7 @@
       var deck = toDeck(res.shorts, concepts, meta.plan, o.pages || [], { pid: meta.pid, eps: meta.eps, epi: hit ? hit.i : -1 });
       deck.model = "claude-haiku-5-5"; /* owner 12/7: the engine asks for Haiku on every call */
       deck.usd = Math.round((usd0 + ((res.usage && res.usage.usd) || 0)) * 1e6) / 1e6; /* 추정 (engine meter) */
+      if (bud) { var eu = (res.usage && res.usage.usd) || 0; bud.spent = Math.round((bud.spent + usd0 + eu) * 1e6) / 1e6; bud.eps += 1; bud.epUsd += eu; bSet(meta.pid, bud); }
       if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, "ok");
       gameWords(concepts);
       return deck;
