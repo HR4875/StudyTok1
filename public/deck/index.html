@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<base href="/deck/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTML PPT 디자인 초안</title>
+<meta name="claude:search" content="StudyTok 기말 발표용 HTML 프레젠테이션 초안. 클릭 한 번에 한 장씩 넘어가고, 그 장의 숫자와 그림이 자동으로 차례대로 나타나는 16:9 슬라이드 덱. 흰 바탕에 파란색과 코랄 포인트, 앱 화면과 차트로 구성된 피치덱.">
+<style>
+@font-face{font-family:"Pretendard Variable";font-weight:45 920;font-display:swap;src:url(fonts/PretendardVariable.woff2) format("woff2-variations"),url(fonts/PretendardVariable.woff2) format("woff2")}
+/* VOICE  StudyTok 앱처럼 밝고 또렷하게. 한 장에 메시지 하나, 큰 숫자 하나.
+   IDEA   발표 자체가 '넘겨 보는 숏폼 카드'. 말하는 순서대로 하나씩 올라온다.
+   PICTURE 앱 화면(폰), 큰 숫자 카운트업, 움직이는 도식(동심원·점 모으기·게이지).
+   COLOUR 흰 바탕, 파랑 #0A5FC4 주색, 코랄 #F04452는 문제·경고에만.
+   TYPE/LAYOUT Pretendard. 1920×1080 무대를 화면에 맞춰 축소. 영문 이탤릭 눈썹 + 큰 한글 제목 + 한 줄 부제. */
+:root{color-scheme:light;--blue:#0A5FC4;--blue2:#3D8BFF;--bs:#EAF2FC;--bm:#9CC0FA;--coral:#F04452;--cs:#FFEEF0;--ink:#191F28;--body:#4E5968;--mute:#8B95A1;--line:#E5E8EB;--gray:#F2F4F7;--yel:#FFD43B}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;-webkit-text-size-adjust:100%;text-size-adjust:100%;background:#fff;overflow:hidden}
+body{font-family:"Pretendard Variable",Pretendard,"Noto Sans KR",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;word-break:keep-all}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:#fff;overflow:hidden}
+.s{position:absolute;inset:0;padding:96px 120px 80px;display:flex;flex-direction:column;opacity:0;visibility:hidden;transition:opacity .45s ease,visibility 0s .45s}
+.s.cur{opacity:1;visibility:visible;transition:opacity .45s ease}
+.eb{font-size:30px;font-weight:600;color:var(--mute);margin:0 0 18px;letter-spacing:-.2px}
+.eb b{color:var(--ink);font-weight:800}
+.eb i{font-style:italic;font-weight:500}
+h1,h2{margin:0;font-weight:500;letter-spacing:-2.5px;line-height:1.12}
+h2{font-size:84px}
+h2 b,h1 b{font-weight:850;color:var(--blue)}
+h2 b.c{color:var(--coral)}
+.sub{font-size:34px;color:var(--body);margin:22px 0 0;font-weight:500;line-height:1.4}
+.src{position:relative;flex:none;font-size:15px;color:#A7B0BA;margin:14px 0 -60px;max-width:1560px;line-height:1.35;pointer-events:none}
+.so{display:flex;align-items:center;gap:22px;margin-top:auto;font-size:36px;font-weight:700;color:var(--ink)}
+.so span{flex:none;font-size:22px;font-weight:800;color:#fff;background:var(--ink);border-radius:999px;padding:8px 18px;letter-spacing:.5px}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:22px;font-weight:800;border-radius:999px;padding:6px 16px;vertical-align:middle;letter-spacing:0}
+.chip.real{background:var(--blue);color:#fff}
+.chip.ass{border:2.5px dashed var(--coral);color:var(--coral);background:#fff}
+.row{display:flex;gap:40px}.col{display:flex;flex-direction:column;gap:24px}
+.wm{font-weight:900;letter-spacing:-6px}.wm .o{color:var(--blue)}
+/* 등장 애니메이션 */
+.a{opacity:0;transform:translateY(28px)}
+.cur .a{animation:up .7s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--d,0)*.12s + .1s)}
+[data-f]{opacity:0;transform:translateY(24px);transition:opacity .5s ease,transform .6s cubic-bezier(.2,.8,.2,1)}
+[data-f].on{opacity:1;transform:none}
+@keyframes up{to{opacity:1;transform:none}}
+/* 폰 */
+.ph{position:relative;width:340px;aspect-ratio:390/844;border-radius:52px;background:#0E1116;padding:11px;box-shadow:0 40px 80px -30px rgba(10,40,90,.45),0 0 0 2px #2A2F38 inset}
+.ph img{display:block;width:100%;height:calc(100% - 36px);margin-top:36px;object-fit:cover;object-position:top;border-radius:0 0 42px 42px;background:#fff}
+.ph::before{content:"";position:absolute;left:11px;right:11px;top:11px;height:40px;background:#fff;border-radius:42px 42px 0 0}
+.ph::after{content:"";position:absolute;top:22px;left:50%;width:96px;height:26px;margin-left:-48px;border-radius:20px;background:#0E1116}
+/* 카드 */
+.card{background:var(--gray);border-radius:32px;padding:40px 44px;display:flex;flex-direction:column;gap:14px}
+.card.soft{background:var(--bs)}.card.solid{background:var(--blue);color:#fff}
+.big{font-size:150px;font-weight:850;letter-spacing:-6px;line-height:1;margin:0;color:var(--blue);font-variant-numeric:tabular-nums}
+.lab{font-size:32px;font-weight:600;color:var(--body);margin:0;line-height:1.35}
+.tag{font-size:24px;font-weight:800;color:var(--blue);margin:0;letter-spacing:.2px}
+/* 진행 표시 */
+#chap{position:fixed;top:0;right:0;display:flex;gap:26px;align-items:center;font-size:clamp(12px,1.05vw,20px);font-weight:700;color:#B0B8C1;padding:18px 26px;pointer-events:none;z-index:5}
+#chap i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#D1D6DB;margin-right:8px;vertical-align:1px}
+#chap .on{color:var(--ink)}#chap .on i{background:var(--blue)}
+#bar{position:fixed;left:0;bottom:0;height:5px;background:var(--blue);transition:width .4s ease;z-index:5}
+#num{position:fixed;right:22px;bottom:14px;font-size:clamp(12px,1vw,19px);font-weight:700;color:#B0B8C1;z-index:5;font-variant-numeric:tabular-nums}
+#nav{position:fixed;right:70px;bottom:6px;display:flex;gap:6px;z-index:6;opacity:0;transition:opacity .3s}
+body:hover #nav{opacity:1}
+#nav button{width:44px;height:44px;border:0;border-radius:12px;background:var(--gray);color:var(--ink);font-size:20px;font-weight:800;cursor:pointer}
+#nav button:focus-visible{outline:3px solid var(--blue)}
+#notes{position:fixed;left:16px;right:16px;bottom:16px;z-index:9;background:rgba(25,31,40,.94);color:#fff;border-radius:18px;padding:18px 26px;font-size:19px;line-height:1.55;display:none;max-height:45vh;overflow:auto}
+#notes.show{display:block}
+#notes .who{color:#9CC0FA;font-weight:800;margin-right:12px}
+#notes .t{float:right;color:#FFD43B;font-weight:800;font-variant-numeric:tabular-nums}
+#notes ul{margin:8px 0 0;padding-left:22px}
+#hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:15px;font-weight:600;padding:10px 18px;border-radius:999px;z-index:8;transition:opacity .6s;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.a,[data-f]{transition:none!important;animation:none!important;opacity:1;transform:none}}
+
+/* ---------- 장별 ---------- */
+/* 표지 */
+#p1{justify-content:center}
+#p1 .wm{font-size:200px;line-height:1;margin:6px 0 0}
+#p1 .team{display:flex;gap:16px;margin-top:64px}
+#p1 .team div{background:var(--gray);border-radius:24px;padding:20px 28px}
+#p1 .team p{margin:0;font-size:24px;font-weight:800;color:var(--blue)}#p1 .team h3{margin:4px 0 0;font-size:34px;font-weight:800}
+.cv{position:absolute;right:110px;top:120px;width:560px;height:860px}
+.cv .pdf{position:absolute;left:-80px;top:150px;width:360px;height:470px;background:#fff;border-radius:18px;box-shadow:0 30px 60px -25px rgba(0,0,0,.3);transform:rotate(-9deg);padding:40px 34px;border:1px solid var(--line)}
+.cv .pdf i{display:block;height:14px;border-radius:7px;background:#E5E8EB;margin-bottom:18px}
+.cv .pdf i:nth-child(1){width:60%;height:22px;background:#C9D1DB}
+.cv .pdf i:nth-child(4),.cv .pdf i:nth-child(8){width:70%}
+.cv .pdf b{position:absolute;right:22px;top:20px;font-size:20px;font-weight:900;color:var(--coral)}
+.cv .ph{position:absolute;right:20px;top:0;width:380px}
+.float{position:absolute;background:#fff;border-radius:999px;padding:14px 24px;font-size:24px;font-weight:800;box-shadow:0 16px 40px -14px rgba(10,40,90,.35);}
+
+/* 문제 */
+.ring{position:relative;width:520px;height:520px;flex:none}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring .ct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.ring .ct p{margin:0}
+.arc{transition:stroke-dashoffset 1.6s cubic-bezier(.4,0,.2,1)}
+/* 아이디어: 두 폰 */
+.vs{display:flex;align-items:flex-start;justify-content:center;gap:110px;margin-top:30px;flex:1}
+.vs .side{display:flex;flex-direction:column;align-items:center;gap:26px}
+.vs .ph{width:270px}
+.feed{position:absolute;inset:47px 11px 11px;border-radius:0 0 42px 42px;overflow:hidden}
+.feed .fr{position:absolute;left:0;top:0;width:100%;height:100%;transition:transform .55s cubic-bezier(.6,0,.2,1)}
+.feed .fr img{width:100%;height:100%;margin:0;border-radius:0;object-fit:cover;object-position:top;display:block}
+.rc{position:absolute;right:16px;top:auto;bottom:320px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.75)}
+.rt2{position:absolute;left:20px;bottom:70px;margin:0;color:#fff;font-size:26px;font-weight:850;text-shadow:0 2px 8px rgba(0,0,0,.25)}
+.rs{position:absolute;left:20px;bottom:40px;margin:0;color:rgba(255,255,255,.9);font-size:16px;font-weight:600}
+.lt{opacity:0;transform:translateY(16px);transition:opacity .5s,transform .5s}.lt.on{opacity:1;transform:none}
+.fake{position:absolute;inset:11px;border-radius:42px;overflow:hidden;display:flex;flex-direction:column}
+.fake div{flex:1}
+.thumb{display:flex;flex-direction:column;align-items:center;gap:16px;margin-top:150px}
+.thumb svg{width:120px;height:160px}
+.thumb p{margin:0;font-size:30px;font-weight:800;color:var(--ink)}
+.left{font-size:34px;font-weight:800;margin:0;padding:14px 30px;border-radius:999px}
+/* 시장: 와플 */
+.waf{display:grid;grid-template-columns:repeat(10,30px);gap:8px}
+.waf i{width:100%;aspect-ratio:1;border-radius:5px;background:#E5E8EB;transition:background .3s}
+.waf i.f{background:var(--blue)}
+.hbar{height:30px;border-radius:15px;background:#E5E8EB;overflow:hidden;width:100%}
+.hbar div{height:100%;width:0;background:var(--coral);border-radius:15px;transition:width 1.6s cubic-bezier(.4,0,.2,1)}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;align-items:end;height:160px}
+.week i{background:var(--blue);border-radius:10px 10px 4px 4px;height:0;transition:height .8s cubic-bezier(.2,.8,.2,1)}
+/* 깔때기 */
+.fun{flex:1;display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:18px}
+.fl{background:var(--bs);border-radius:28px;padding:26px 36px;display:flex;align-items:center;gap:28px}
+.ft{flex:none;width:90px;font-size:26px;font-weight:900;color:var(--blue)}
+.fn{margin:0;font-size:62px;font-weight:850;letter-spacing:-2px;line-height:1.05}
+.fd{margin:6px 0 0;font-size:24px;font-weight:600;color:var(--body);line-height:1.35}
+/* TAM */
+.tam{position:relative;width:700px;height:700px;flex:none}
+.tam div{position:absolute;border-radius:50%;left:50%;bottom:0;transform:translateX(-50%) scale(0);transform-origin:50% 100%;transition:transform .9s cubic-bezier(.2,.9,.2,1.05)}
+.tam .t1{width:700px;height:700px;background:var(--bs)}
+.tam .t2{width:440px;height:440px;background:var(--bm)}
+.tam .t3{width:170px;height:170px;background:var(--blue)}
+.tam div.on{transform:translateX(-50%) scale(1)}
+.tam p{position:absolute;left:0;right:0;text-align:center;margin:0;font-size:34px;font-weight:850}
+.tm{display:grid;grid-template-columns:150px 1fr;gap:6px 28px;align-items:baseline}
+.tm .k{font-size:34px;font-weight:900;color:var(--blue)}
+.tm .v{font-size:64px;font-weight:850;letter-spacing:-2px}
+.tm .d{grid-column:2;font-size:26px;color:var(--body);margin:-4px 0 26px}
+/* 비교표 */
+.cmp{display:grid;grid-template-columns:400px repeat(4,1fr);margin-top:44px;font-size:32px;font-weight:700;position:relative}
+.cmp>div{display:flex;align-items:center;justify-content:center;height:92px;border-top:1.5px solid var(--line)}
+.cmp>div.h{border-top:0;font-size:30px;font-weight:800;color:var(--body);height:86px}
+.cmp>div.r{justify-content:flex-start}
+.cmp .ok{width:52px;height:52px;border-radius:50%;background:var(--blue);display:flex;align-items:center;justify-content:center}
+.cmp .ok::after{content:"";width:20px;height:11px;border-left:5px solid #fff;border-bottom:5px solid #fff;transform:rotate(-45deg) translate(2px,-2px)}
+.cmp .no{width:34px;height:5px;border-radius:3px;background:#D1D6DB}
+.cmp>.hl{height:auto;border-top:0;position:absolute;right:0;top:0;bottom:0;width:calc((100% - 400px)/4);border-radius:30px;background:var(--bs);z-index:-1;box-shadow:0 0 0 4px var(--blue) inset}
+.cmp .tri{font-size:24px;font-weight:800;color:var(--mute)}
+.cmp .feel{font-size:28px;font-weight:850}
+/* 포지셔닝 */
+.map{position:relative;width:960px;height:680px;flex:none;background:var(--gray);border-radius:40px}
+.map .ax{position:absolute;background:#C9D1DB}
+.map .al{position:absolute;font-size:24px;font-weight:700;color:var(--mute);margin:0}
+.dot{position:absolute;transform:translate(-50%,-50%);font-size:28px;font-weight:850;padding:14px 26px;border-radius:999px;background:#fff;color:var(--body);white-space:nowrap;transition:left 1s cubic-bezier(.2,.8,.2,1),top 1s cubic-bezier(.2,.8,.2,1),opacity .5s}
+.dot.st{background:var(--blue);color:#fff;font-size:34px}
+
+.diff{display:flex;align-items:center;gap:22px;background:var(--gray);border-radius:28px;padding:26px 32px}
+.diff .n{flex:none;width:56px;height:56px;border-radius:50%;background:var(--blue);color:#fff;font-size:28px;font-weight:900;display:flex;align-items:center;justify-content:center}
+.diff h3{margin:0;font-size:34px;font-weight:850}.diff p{margin:4px 0 0;font-size:24px;color:var(--mute);font-weight:600}
+/* 작동 방식 */
+.how{display:flex;justify-content:space-between;margin-top:34px;flex:1}
+.how .st{display:flex;flex-direction:column;align-items:center;gap:22px;width:360px;transition:opacity .5s,transform .5s}
+.how .ph{width:272px;transition:box-shadow .5s}
+.how h3{margin:0;font-size:40px;font-weight:850;display:flex;align-items:center;gap:14px}
+.how h3 em{font-style:normal;width:50px;height:50px;border-radius:50%;background:var(--ink);color:#fff;font-size:26px;display:flex;align-items:center;justify-content:center;transition:background .4s}
+.how .st p{margin:0;font-size:26px;color:var(--body);font-weight:600;text-align:center}
+.s[data-step] .how .st{opacity:.28;transform:scale(.96)}
+.s[data-step="0"] .how .st{opacity:1;transform:none}
+.s[data-step="1"] .how .st:nth-child(1),.s[data-step="2"] .how .st:nth-child(2),.s[data-step="3"] .how .st:nth-child(3),.s[data-step="4"] .how .st:nth-child(4){opacity:1;transform:scale(1.04)}
+.s[data-step="1"] .how .st:nth-child(1) em,.s[data-step="2"] .how .st:nth-child(2) em,.s[data-step="3"] .how .st:nth-child(3) em,.s[data-step="4"] .how .st:nth-child(4) em{background:var(--blue)}
+.s[data-step="5"] .how .st{opacity:1;transform:none}
+/* 시연 */
+.qr{width:340px;height:340px;border-radius:36px;border:0;background:#fff;box-shadow:0 20px 50px -20px rgba(10,40,90,.3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--blue);font-weight:850;font-size:40px}
+.steps4{display:flex;flex-direction:column;gap:24px}
+.steps4 div{display:flex;align-items:center;gap:28px;font-size:40px;font-weight:700}
+.steps4 em{font-style:normal;flex:none;width:118px;height:64px;border-radius:20px;background:var(--bs);color:var(--blue);font-size:30px;font-weight:900;display:flex;align-items:center;justify-content:center}
+/* 수익 */
+.packs{display:flex;align-items:flex-end;gap:30px}
+.pk{width:300px;border-radius:32px;background:var(--gray);padding:44px 36px 34px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;position:relative}
+.pk .pg{font-size:34px;font-weight:800;color:var(--body);margin:0}
+.pk .pr{font-size:56px;font-weight:900;letter-spacing:-3px;margin:0}
+.pk .pp{font-size:26px;font-weight:700;color:var(--mute);margin:0}
+.pk.rec{background:var(--bs);box-shadow:0 0 0 5px var(--blue) inset}
+.pk.rec .pr{color:var(--blue)}
+.pk .rb{position:absolute;top:-22px;left:36px;background:var(--blue);color:#fff;font-size:22px;font-weight:800;border-radius:999px;padding:8px 18px}
+.mg{height:14px;border-radius:7px;background:#fff;overflow:hidden;margin-top:14px}.mg i{display:block;height:100%;background:var(--blue);border-radius:7px}
+.be{width:520px;flex:none;background:var(--gray);border-radius:36px;padding:40px 44px;display:flex;flex-direction:column;align-items:flex-start}
+.gauge{position:relative;width:420px;height:420px;flex:none}
+.gauge svg{width:100%;height:100%;transform:rotate(-90deg)}
+.gauge .ct{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.band{background:var(--bs);border-radius:24px;padding:22px 34px;font-size:32px;font-weight:700;color:var(--blue)}
+/* AI 협업 */
+.story{display:grid;grid-template-columns:120px 1fr 90px 1fr 90px 1fr;align-items:center;gap:0 10px;margin-top:40px}
+.story .lbl{font-size:24px;font-weight:800;color:var(--mute);text-align:center;padding-bottom:12px}
+.story .rn{font-size:30px;font-weight:900;color:var(--ink)}
+.box{border-radius:26px;padding:26px 30px;font-size:31px;font-weight:700;line-height:1.3;min-height:122px;display:flex;align-items:center;position:relative}
+.box.ai{background:var(--gray);color:var(--body)}
+.box.ai::after{content:"";position:absolute;left:24px;right:24px;top:50%;height:4px;background:var(--coral);border-radius:2px;transform:scaleX(0);transform-origin:left;transition:transform .6s .3s cubic-bezier(.6,0,.2,1)}
+.on .box.ai::after,.box.ai.on::after{transform:scaleX(1)}
+.box.ai.keep::after{display:none}
+.box.us{background:#fff;border:3px solid var(--ink);color:var(--ink)}
+.box.ok{background:var(--blue);color:#fff}
+.ar{display:flex;justify-content:center}
+.ar::before{content:"";width:44px;height:44px;border-top:6px solid #C9D1DB;border-right:6px solid #C9D1DB;transform:rotate(45deg);margin-left:-16px}
+.story .gap{grid-column:1/-1;height:26px}
+/* 수익 폭포 */
+.wf{flex:1;display:flex;flex-direction:column;gap:14px}
+.wf-r{display:grid;grid-template-columns:var(--nc,280px) 1fr;align-items:center}
+.wf-n{margin:0;font-size:30px;font-weight:800;display:flex;align-items:center;gap:10px}
+.wf-t{position:relative;height:64px}
+.wf-b{position:absolute;top:0;height:64px;border-radius:12px;width:0;transition:width .7s cubic-bezier(.2,.8,.2,1)}
+.on .wf-b{width:var(--w)}
+.wf-b.base{background:#C9D1DB}.wf-b.neg{background:var(--cs);box-shadow:inset 0 0 0 3px #F8B4BB}.wf-b.res{background:var(--blue)}
+.wf-v{position:absolute;top:12px;font-size:32px;font-weight:850;white-space:nowrap}
+.wf-v.neg{color:var(--coral)}.wf-v.res{color:var(--blue);font-size:38px;top:8px}
+.mb{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:12px;font-size:22px;font-weight:800;color:var(--mute)}.mb i{display:block;height:30px;width:var(--w);max-width:100%;background:var(--bs);border-radius:8px;box-shadow:inset 0 0 0 3px #B9D2F2}.mb b{color:var(--ink);font-size:26px}
+.fm{margin:6px 0 0;font-size:26px;font-weight:850;color:var(--blue)}
+.dbg{width:300px;border-radius:28px;overflow:hidden;box-shadow:0 30px 60px -28px rgba(10,40,90,.45);border:1px solid var(--line)}
+.dbg img{display:block;width:100%}
+/* AI 협업 세로 카드 */
+.sc3{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;margin-top:36px}
+.sc{display:flex;flex-direction:column;align-items:stretch;gap:0}
+.sct{margin:0 0 16px;font-size:30px;font-weight:900;color:var(--ink);display:flex;align-items:center;gap:12px}
+.sct::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--blue)}
+.sc .sl{margin:0 0 6px!important;font-size:22px!important;font-weight:800!important;letter-spacing:.3px;opacity:.75}
+.sc p{margin:0;font-size:31px;font-weight:700;line-height:1.3}
+.sa{background:var(--gray);color:var(--body);border-radius:24px;padding:24px 30px;position:relative;height:200px}
+.sa.x p:not(.sl){text-decoration:line-through;text-decoration-color:var(--coral);text-decoration-thickness:3px}
+.sq{background:#fff;border:3px solid var(--ink);border-radius:24px;padding:24px 30px;color:var(--ink);height:150px}
+.so2{background:var(--blue);color:#fff;border-radius:24px;padding:24px 30px;height:150px;box-shadow:0 18px 40px -18px rgba(10,95,196,.6)}
+.sdn{height:36px;display:flex;justify-content:center}
+.sdn::before{content:"";width:3px;height:100%;background:#C9D1DB}
+/* UX 비교 */
+.ba{display:flex;align-items:center;gap:60px;margin-top:20px}
+.ba .ph{width:310px}
+.ba .cap{text-align:center;font-size:30px;font-weight:800;margin:20px 0 0}
+.ba .old{filter:grayscale(.85);opacity:.75}
+.bal{font-size:28px;font-weight:700;color:var(--mute);text-align:center;margin:8px 0 0}
+.uxl{display:flex;flex-direction:column;gap:18px;flex:1}
+.uxl div{display:flex;align-items:center;gap:20px;font-size:32px;font-weight:700;background:var(--gray);border-radius:24px;padding:20px 28px}
+.uxl s{color:var(--mute);font-weight:600;text-decoration-color:var(--coral);text-decoration-thickness:3px;font-size:26px}
+.uxl b{color:var(--ink)}
+.uxl i{font-style:normal;color:var(--blue);font-weight:900}
+/* 레드팀 */
+.field{position:relative;flex:1;margin-top:20px}
+.pt{position:absolute;width:22px;height:22px;border-radius:50%;background:var(--coral);transition:left 1.3s cubic-bezier(.5,0,.15,1),top 1.3s cubic-bezier(.5,0,.15,1),background .6s,transform .6s;transform:translate(-50%,-50%)}
+.field.go .pt{background:var(--blue)}
+.bk{position:absolute;bottom:0;width:380px;height:390px;border-radius:32px;background:var(--gray);padding:30px 32px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px}
+.bk h3{margin:0;font-size:38px;font-weight:850}
+.bk p{margin:0;font-size:26px;font-weight:700;color:var(--blue);line-height:1.35}
+.bk .q{font-size:24px;font-weight:700;color:var(--coral);margin:0}
+.atk{position:absolute;left:0;top:0;font-size:30px;font-weight:700;color:var(--body);transition:opacity .5s}
+.field.go .atk{opacity:0}
+/* 레드팀 표 */
+.rt{display:grid;grid-template-columns:200px repeat(4,1fr);gap:18px;margin-top:56px}
+.rq{font-size:38px;font-weight:850;padding:12px 6px;border-bottom:4px solid var(--ink)}
+.rh{font-size:26px;font-weight:800;color:var(--blue);display:flex;align-items:center}
+.ra{text-wrap:balance;background:var(--bs);color:var(--blue);border-radius:22px;padding:34px 26px;font-size:30px;font-weight:800;line-height:1.3}
+.rl2{text-wrap:balance;background:var(--cs);color:var(--ink);border-radius:22px;padding:34px 26px;font-size:30px;font-weight:600;line-height:1.3}
+/* 한계 */
+.lm{display:grid;grid-template-columns:330px 1fr 70px 1fr;gap:16px 18px;align-items:center;flex:1;margin-top:40px}
+.lm .k{font-size:34px;font-weight:850}
+.lm .l{font-size:29px;font-weight:600;color:var(--body);background:var(--cs);border-radius:22px;padding:20px 26px;line-height:1.3}
+.lm .r{font-size:29px;font-weight:800;color:var(--blue);background:var(--bs);border-radius:22px;padding:20px 26px;line-height:1.3}
+.lm .ar::before{width:30px;height:30px;border-width:5px}
+.lm .hd{font-size:24px;font-weight:800;color:var(--mute)}
+.rl{display:flex;flex-wrap:wrap;gap:14px;margin-top:34px;align-items:center;font-size:28px;font-weight:700}
+/* 느낀점 */
+.qs{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;margin:56px 0 40px}
+.qs div{height:300px}
+.qs div{background:var(--gray);border-radius:32px;padding:40px 36px;display:flex;flex-direction:column;justify-content:space-between}
+.qs p{margin:0;font-size:36px;font-weight:700;color:var(--mute);line-height:1.35}
+.qs p.mine{font-size:29px;color:var(--ink);font-weight:700;line-height:1.45}
+.qs h3{margin:0;font-size:30px;font-weight:850;color:var(--blue)}
+/* 부록 표 */
+table{border-collapse:collapse;width:100%;font-size:25px;margin-top:34px}
+th{text-align:left;font-size:22px;color:var(--mute);font-weight:800;padding:12px 16px;border-bottom:2px solid var(--ink)}
+td{padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.35;font-weight:500}
+td b{font-weight:800}
+.appx .eb{color:var(--blue)}
+.appx h2{font-size:62px}
+.appx td{padding:20px 16px}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 표지 -->
+<section class="s" id="p1" data-ch="0" data-who="김연주" data-sec="20" data-notes="인사: 네 명이 '이름 + 맡은 일' 5초씩|한 줄로: 강의 PDF가 넘겨 보는 숏폼이 된다">
+  <p class="eb a" style="width:fit-content"><b>AI실무활용과스마트비즈니스</b> · 서울시립대학교 경영학부 3조</p>
+  <h1 class="wm a" style="--d:1;width:fit-content">StudyT<span class="o">o</span>k</h1>
+  <p class="sub a" style="--d:2;font-size:46px;color:var(--ink);font-weight:700;width:fit-content">강의 PDF를 <b style="color:var(--blue)">넘겨 보는 숏폼</b>과 퀴즈로</p>
+  <div class="team a" style="--d:3">
+    <div><p>운영</p><h3>지현우</h3></div><div><p>사업전략</p><h3>김석휘</h3></div><div><p>기획</p><h3>이유림</h3></div><div><p>디자인</p><h3>김연주</h3></div>
+  </div>
+  <div class="cv">
+    <div class="pdf a" style="--d:2"><b>PDF</b><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="ph a" style="--d:4"><img src="img/app-card-nobar.jpg" alt="StudyTok 개념 카드 화면"></div>
+    <div class="float a" style="--d:6;left:60px;top:600px;color:var(--blue)">원문 p.17</div>
+    <div class="float a" style="--d:7;right:-70px;top:200px">바로 퀴즈</div>
+  </div>
+</section>
+
+<!-- 2 문제 -->
+<section class="s" id="p2" data-ch="1" data-who="김연주" data-sec="45" data-notes="시험 기간 장면: 100쪽 PDF, 손은 릴스로|5분만 → 한 번 보면 평균 21분|미국 대학생 67%가 다시 읽기로 공부 · 영국·스페인도 상위|다시 읽기는 떠올려 보지 않아서 남지 않는다">
+  <p class="eb a"><i>Problem.</i> <b>Exam week.</b></p>
+  <h2 class="a" style="--d:1">100쪽 PDF를 펴면,<br><b class="c">손은 릴스로</b> 간다</h2>
+  <div class="row" style="flex:1;align-items:center;gap:110px;margin-top:10px">
+    <div class="ring a" style="--d:2">
+      <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="none" stroke="#F2F4F7" stroke-width="22"/><text x="0" y="0" fill="none"></text>
+      <circle id="clk" class="arc" cx="100" cy="100" r="86" fill="none" stroke="#F04452" stroke-width="22" stroke-linecap="round" stroke-dasharray="540.35" stroke-dashoffset="495.3"/></svg>
+      <div class="ct"><p style="font-size:34px;font-weight:700;color:var(--body)" id="clkL">“딱 5분만”</p><p class="big" style="color:var(--coral);font-size:160px;line-height:1.12"><span id="clkN">5</span><span style="font-size:80px">분</span></p><p style="font-size:22px;font-weight:700;color:var(--mute)">한 바퀴 = 60분</p></div>
+    </div>
+    <div class="col" style="gap:30px;flex:1">
+      <div data-f="1"><p class="lab" style="font-size:44px;color:var(--ink);font-weight:800">“5분만” → <span style="color:var(--coral)">평균 21분</span></p><p class="lab" style="font-size:28px;margin-top:8px">“5분만 보고 공부하자”가 지켜지지 않는다</p></div>
+      <div data-f="2" class="card" style="flex-direction:row;align-items:center;gap:40px;padding:34px 70px 34px 44px;width:fit-content">
+        <svg width="190" height="190" viewBox="0 0 42 42" style="flex:none;transform:rotate(-90deg)"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#E5E8EB" stroke-width="6"/><circle class="arc donut" cx="21" cy="21" r="15.9" fill="none" stroke="#0A5FC4" stroke-width="6" stroke-dasharray="100" stroke-dashoffset="100" data-v="67"/></svg>
+        <div><p class="big cnt" data-to="67" data-suf="%" style="font-size:120px">0%</p><p class="lab">미국 대학생 67%가<br><b style="color:var(--ink)">“다시 읽기”로 공부한다</b></p></div>
+      </div>
+    </div>
+  </div>
+  <div class="so" data-f="3"><span>그래서</span>읽기만 반복하면 떠올려 보지 않아서, 남지 않는다</div>
+  <p class="src">21분: 컨슈머인사이트 2025 상반기, 14세 이상 3,151명 · 67%: Kahoot! 2024, 미국 대학생 1,013명 (영국 48%·스페인 60%도 다시 읽기 상위, Fergus 외 2021)</p>
+</section>
+
+<!-- 3 아이디어 -->
+<section class="s" id="p3" data-ch="1" data-who="김연주" data-sec="40" data-notes="한 문장: 어차피 볼 숏폼을 내 시험 범위로|같은 손동작으로 넘기는데, 왼쪽은 아무거나, 오른쪽은 내 시험 범위|끝에 남는 것: 죄책감 vs 퀴즈 정답 + '범위 다 봤다'">
+  <p class="eb a"><i>Idea.</i> <b>Same thumb, different feed.</b></p>
+  <h2 class="a" style="--d:1">어차피 볼 숏폼, <b>내 시험 범위로</b></h2>
+  <div class="vs">
+    <div class="side a" style="--d:2">
+      <div class="ph"><div class="feed" id="fdA"><div class="fr" style="background:linear-gradient(160deg,#FF9A8B,#FF6A88)"><i class="rc"></i><i class="rc" style="top:auto;bottom:250px"></i><i class="rc" style="top:auto;bottom:180px"></i><p class="rt2">#먹방</p><p class="rs">@creator · 원본 오디오</p></div><div class="fr" style="background:linear-gradient(160deg,#A18CD1,#FBC2EB)"><i class="rc"></i><i class="rc" style="top:auto;bottom:250px"></i><i class="rc" style="top:auto;bottom:180px"></i><p class="rt2">#댄스챌린지</p><p class="rs">@creator · 원본 오디오</p></div><div class="fr" style="background:linear-gradient(160deg,#FFD26F,#FF9E6D)"><i class="rc"></i><i class="rc" style="top:auto;bottom:250px"></i><i class="rc" style="top:auto;bottom:180px"></i><p class="rt2">#고양이</p><p class="rs">@creator · 원본 오디오</p></div><div class="fr" style="background:linear-gradient(160deg,#84FAB0,#8FD3F4)"><i class="rc"></i><i class="rc" style="top:auto;bottom:250px"></i><i class="rc" style="top:auto;bottom:180px"></i><p class="rt2">#여행 브이로그</p><p class="rs">@creator · 원본 오디오</p></div><div class="fr" style="background:linear-gradient(160deg,#F6D365,#FDA085)"><i class="rc"></i><i class="rc" style="top:auto;bottom:250px"></i><i class="rc" style="top:auto;bottom:180px"></i><p class="rt2">#운동 루틴</p><p class="rs">@creator · 원본 오디오</p></div></div></div>
+      <p class="lab" style="font-weight:800;color:var(--ink)">릴스·쇼츠</p>
+      <p class="left lt" style="background:var(--cs);color:var(--coral)">남는 것: 죄책감</p>
+    </div>
+    <div class="thumb a" style="--d:3">
+      <svg viewBox="0 0 120 160"><path d="M60 140V40" stroke="#C9D1DB" stroke-width="8" stroke-linecap="round"/><path d="M36 64l24-26 24 26" fill="none" stroke="#C9D1DB" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <p>같은 손동작</p>
+    </div>
+    <div class="side a" style="--d:4">
+      <div class="ph"><div class="feed" id="fdB"><div class="fr"><img src="img/app-hook.jpg" alt=""></div><div class="fr"><img src="img/app-card-nobar.jpg" alt=""></div><div class="fr"><img src="img/app-recap.jpg" alt=""></div><div class="fr"><img src="img/app-retry-c.jpg" alt=""></div><div class="fr"><img src="img/app-quiz-right-c.jpg" alt=""></div></div></div>
+      <p class="lab" style="font-weight:800;color:var(--blue)">StudyTok</p>
+      <p class="left lt" style="background:var(--blue);color:#fff">남는 것: 정답 + “범위 다 봤다”</p>
+    </div>
+  </div>
+</section>
+
+<!-- 4 시장 -->
+<section class="s" id="p4" data-ch="1" data-who="김연주" data-sec="55" data-notes="숏폼은 이미 습관: 91.7%가 보고, 20대는 하루 49분|이 시간을 공부로 돌린다|시장은 계산식으로: 536만(중복 포함 상한) → 88만(30% 가정) → 893명(10% 가정)|금액은 크레딧 팩 4,900원을 시험마다 1번(연 4번) 산다고 가정 → 1,051억 · 172억 · 첫해 88만 원|첫해는 우리 학교부터">
+  <p class="eb a"><i>Market.</i> <b>A habit, then a target.</b></p>
+  <h2 class="a" style="--d:1">숏폼은 이미 습관, <b>첫해는 우리 학교부터</b></h2>
+  <div class="row" style="flex:1;gap:44px;margin:44px 0 40px;align-items:stretch">
+    <div class="col" style="width:600px;flex:none;gap:24px">
+      <div class="card a" style="--d:2;flex:1;flex-direction:row;align-items:center;gap:28px">
+        <div class="waf" id="waf" style="grid-template-columns:repeat(10,1fr);gap:5px;width:180px;flex:none"></div>
+        <div style="min-width:0"><p class="big cnt" data-to="91.7" data-dec="1" data-suf="%" style="font-size:88px;white-space:nowrap">0%</p><p class="lab" style="font-size:27px">동영상 이용자 중<br><b style="color:var(--ink)">숏폼을 보는 사람</b></p></div>
+      </div>
+      <div class="card soft a" style="--d:3;flex:1;justify-content:center">
+        <p class="big" style="font-size:110px"><span class="cnt" data-to="49">0</span><span style="font-size:56px">분</span></p><p class="lab" style="font-size:27px">20대가 <b style="color:var(--ink)">하루에</b> 보는 숏폼 (2026)</p><p class="lab" style="font-size:27px;margin-top:14px;color:var(--blue);font-weight:800">일주일이면 약 6시간</p>
+      </div>
+    </div>
+    <div class="fun">
+      <div data-f="1" class="fl" style="width:100%"><span class="ft">TAM</span><div><p class="fn"><span class="cnt" data-to="536">0</span>만 명</p><p class="fd">시험을 준비하는 사람 <span style="color:var(--mute)">(대학 재적 + 국가기술자격 응시, 중복 포함 상한)</span></p><p class="fm">연 약 1,051억 원</p></div></div>
+      <div data-f="2" class="fl" style="width:84%;background:#C9DCF7"><span class="ft">SAM</span><div><p class="fn"><span class="cnt" data-to="88">0</span>만 명 <span class="chip ass">30% 가정</span></p><p class="fd">PDF로 공부하는 대학생·20대 <span style="color:var(--mute)">(학부 203만 + 20대 응시 90만) × 30%</span></p><p class="fm">연 약 172억 원</p></div></div>
+      <p data-f="3" style="margin:6px 0 -6px;font-size:22px;font-weight:800;color:var(--mute)">첫해 거점은 따로 계산 ↓</p><div data-f="3" class="fl" style="width:68%;background:var(--blue);color:#fff"><span class="ft" style="color:#fff">SOM</span><div><p class="fn"><span class="cnt" data-to="893">0</span>명 <span class="chip ass" style="background:#fff">10% 가정</span></p><p class="fd" style="color:#DCE8FA">첫해 서울시립대 재학생 8,927명의 10%</p><p class="fm" style="color:#fff">유료 5% 45명 → 연 약 88만 원</p></div></div>
+    </div>
+  </div>
+  <p class="src">91.7%: 과기정통부·NIA 2025 스마트폰 과의존 실태조사 · 49분: CJ메조미디어 타겟 리포트 2026, 20대 215명(2025년 54분) · 교육부 2026 교육기본통계 · 대학알리미 2026 상반기 · 국가기술자격 통계연보 · 30%·10%는 일부러 작게 잡은 추정치 · 금액 = 인원 × 연 19,600원(4,900원 팩 × 시험 4번, 가정) · 유료 5%: 구독 앱 중앙값 2.0%(RevenueCat 2026)~듀오링고 9.0% 사이</p>
+</section>
+
+
+<!-- 6 경쟁 -->
+<section class="s" id="p5" data-ch="2" data-who="김석휘" data-sec="45" data-notes="표 읽는 법: 아래 두 줄은 공부 앱의 기본기, 첫 줄은 릴스의 재미|PDF·퀴즈는 유니브·Scrolled도 한다, 인정|1 유니브: 앉은 뒤 vs 우리는 손이 릴스로 갈 때|2 Scrolled: 인스타 피드 vs 우리는 릴스 (게시물 내리기 vs 한 화면 한 장)|3 릴스는 5분이 21분 → 죄책감, 우리는 범위 끝에서 멈추고 ‘다 봤다’|질문 오면: ‘다 봤다’ 안심은 아직 가설 → 다음 4주 30명 시범(11쪽) · 도식·원문 쪽수는 남들도 한다 → 차별점 아님 · “한국어 미지원” 말하지 않기">
+  <p class="eb a"><i>Competition.</i> <b>Best of both.</b></p>
+  <h2 class="a" style="--d:1">공부 앱의 기본기에 <b>릴스의 재미</b>를 더했다</h2>
+  <div class="cmp a" style="--d:2;margin-top:30px">
+    <div class="hl" data-f="1"></div>
+    <div class="h"></div><div class="h" style="flex-direction:column;gap:4px;">릴스·쇼츠<small style="font-size:20px;font-weight:700;color:var(--mute)">시간을 뺏는 쪽</small></div><div class="h" style="flex-direction:column;gap:4px;">유니브 AI<small style="font-size:20px;font-weight:700;color:var(--mute)">간접 · 국내 공부 앱</small></div><div class="h" style="flex-direction:column;gap:4px;">Scrolled<small style="font-size:20px;font-weight:700;color:var(--mute)">직접 · 해외</small></div><div class="h" style="flex-direction:column;gap:4px;color:var(--blue)">StudyTok<small style="font-size:20px;font-weight:700;color:var(--mute)">우리</small></div>
+    <div class="r">숏폼처럼 넘긴다</div><div><i class="ok"></i></div><div><span class="tri">문서형</span></div><div><span class="tri">△ 인스타 피드형</span></div><div><i class="ok"></i></div>
+    <div class="r">내 강의 PDF로</div><div><i class="no"></i></div><div><i class="ok"></i></div><div><i class="ok"></i></div><div><i class="ok"></i></div>
+    <div class="r">바로 퀴즈</div><div><i class="no"></i></div><div><i class="ok"></i></div><div><i class="ok"></i></div><div><i class="ok"></i></div>
+  </div>
+  <div class="row" style="gap:20px;margin:auto 0 40px;align-items:stretch">
+    <div class="diff" data-f="1" style="flex:1"><span class="n">1</span><div><h3>앉기 전에 연다</h3><p>유니브 AI는 앉은 뒤 빨리 끝내는 도구</p></div></div>
+    <div class="diff" data-f="1" style="flex:1;transition-delay:.12s"><span class="n">2</span><div><h3>숏폼 문법 그대로</h3><p>Scrolled는 인스타 피드, 우리는 릴스</p></div></div>
+    <div class="diff" data-f="2" style="flex:1.25;background:var(--ink);color:#fff"><span class="n" style="background:#fff;color:var(--ink)">3</span><div><h3>죄책감 대신 ‘다 봤다’</h3><p style="color:#C9D1DB">범위를 다 보면 멈추고 퀴즈로 확인</p></div></div>
+  </div>
+  <p class="src">Scrolled: 12/3 팀원 직접 체험 + 공식 소개(“One chunk → one post”, 좋아요·댓글이 달린 게시물 화면) · 유니브 AI: 12/9 팀원 웹 샘플 직접 확인(요약 문서 + 퀴즈·플래시카드 탭) · NotebookLM·Astra AI·ahaboard는 질문 대응용으로 별도 정리</p>
+</section>
+
+
+<!-- 8 작동 방식 -->
+<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="3쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(8·9쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
+  <p class="eb a"><i>Positioning.</i> <b>Where nobody stood.</b></p>
+  <h2 class="a" style="--d:1">손은 숏폼처럼, <b>남는 건 시험 범위</b></h2>
+  <div class="row" style="gap:56px;margin-top:40px;flex:1;align-items:flex-start">
+    <div class="a" style="--d:2;position:relative;width:1000px;height:630px;flex:none;background:var(--gray);border-radius:36px;overflow:hidden"><div style="position:absolute;left:500px;top:0;width:500px;height:315px;background:var(--bs)"></div><div style="position:absolute;left:498px;top:30px;width:4px;height:570px;background:#D1D6DB;border-radius:2px"></div><div style="position:absolute;left:30px;top:313px;width:940px;height:4px;background:#D1D6DB;border-radius:2px"></div><p style="position:absolute;left:28px;top:22px;margin:0;font-size:22px;font-weight:800;color:var(--blue)">내 시험 범위 (내 강의 PDF)</p><p style="position:absolute;left:28px;top:333px;margin:0;font-size:22px;font-weight:800;color:var(--coral)">남이 올린 아무 콘텐츠</p><p style="position:absolute;left:28px;bottom:22px;margin:0;font-size:22px;font-weight:800;color:var(--mute)">← 앉아서 길게 본다</p><p style="position:absolute;right:28px;bottom:22px;margin:0;font-size:22px;font-weight:800;color:var(--mute);text-align:right">숏폼처럼 넘긴다 →</p><div class="a" style="--d:3;position:absolute;left:40px;top:130px;background:#fff;color:var(--body);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">교재 정독</div><div class="a" style="--d:3;position:absolute;left:250px;top:80px;background:#fff;color:var(--body);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">유니브 AI</div><div class="a" style="--d:3;position:absolute;left:230px;top:170px;background:#fff;color:var(--body);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">NotebookLM</div><div class="a" style="--d:4;position:absolute;left:560px;top:130px;background:#fff;color:var(--body);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">Scrolled</div><div class="a" style="--d:5;position:absolute;left:770px;top:130px;background:var(--blue);color:#fff;border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">StudyTok</div><p class="a" style="--d:5;position:absolute;left:782px;top:200px;margin:0;font-size:20px;font-weight:800;color:var(--blue);white-space:nowrap">릴스형 · 한 화면 한 장</p><p class="a" style="--d:4;position:absolute;left:566px;top:200px;margin:0;font-size:20px;font-weight:800;color:var(--mute);white-space:nowrap">인스타 피드형</p><div class="a" style="--d:4;position:absolute;left:60px;top:420px;background:#fff;color:var(--body);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">인강·공부 유튜브</div><div class="a" style="--d:4;position:absolute;left:760px;top:390px;background:#fff;color:var(--body);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">지식 숏폼</div><div class="a" style="--d:4;position:absolute;left:760px;top:470px;background:#fff;color:var(--coral);border-radius:22px;padding:12px 26px;font-size:30px;font-weight:850;white-space:nowrap;box-shadow:0 6px 18px rgba(25,31,40,.08)">릴스·쇼츠</div></div>
+    <div class="col" style="gap:20px;flex:1;margin-top:20px">
+      <div class="diff a" style="--d:3"><div><h3>수요는 있다</h3><p>유니브 AI 가입 62만 · 유료 월 9,900원</p></div></div>
+      <div class="diff a" style="--d:4"><div><h3 style="color:var(--coral)">자리는 비었다</h3><p>내 시험 범위를 숏폼으로 넘기는 칸</p></div></div>
+      <div class="diff a" style="--d:5;background:var(--blue);color:#fff"><div><h3>우리가 잡는다</h3><p style="color:#D6E6FB">숏폼처럼 넘기는데 내 시험 범위가 남는다</p></div></div>
+    </div>
+  </div>
+  <p class="src">위치 기준: 화면 형식(문서·탭 / 피드 / 숏폼 한 장)과 넣는 자료(내 PDF / 남의 콘텐츠) · 12/3(NotebookLM·Scrolled)·12/9(유니브 AI) 팀원 직접 확인 · 62만 가입: 회사 주장</p>
+</section>
+<section class="s" id="p6" data-ch="2" data-who="김석휘" data-sec="40" data-steps="5" data-notes="숏폼 보던 손동작을 그대로 공부로|올린다 → 넘긴다 → 바로 푼다 → 다시 본다|4번: 교재 정독 후 복습용으로도 쓴다 (교재 대신이 아니라 교재 다음)|2번 화면은 다른 강의(파생증권론) 예시 · 쇼츠 화면·목소리는 설정에서 끔|기술 질문 오면: PDF 서버 저장 안 함, 로그인 없음">
+  <p class="eb a"><i>Solution.</i> <b>Upload, swipe, solve.</b></p>
+  <h2 class="a" style="--d:1">올리고, 넘기고, <b>바로 푼다</b></h2>
+  <div class="how">
+    <div class="st a" style="--d:2"><div class="ph"><img src="img/app-upload.jpg" alt="올리기 화면"></div><h3><em>1</em>올린다</h3><p>PDF·워드·사진<br>긴 파일은 범위 나눠서</p></div>
+    <div class="st a" style="--d:3"><div class="ph"><img src="img/app-shorts-1209.jpg" alt="쇼츠 화면 개념 카드"></div><h3><em>2</em>넘긴다</h3><p>쇼츠 화면에 개념 하나<br>썰 목소리 · 원문 쪽수</p></div>
+    <div class="st a" style="--d:4"><div class="ph"><img src="img/app-quiz-wrong-c.jpg" alt="퀴즈 오답 화면"></div><h3><em>3</em>바로 푼다</h3><p>편이 끝나면 퀴즈<br>틀리면 그 자리에서 해설</p></div>
+    <div class="st a" style="--d:5"><div class="ph"><img src="img/app-retry-c.jpg" alt="다시 도전 화면"></div><h3><em>4</em>다시 본다</h3><p>틀린 건 3장 뒤 · 다음 날 출제<br>교재 정독 후 복습용으로도</p></div>
+  </div>
+</section>
+
+<!-- 9 시연 -->
+<section class="s" id="p7" data-ch="3" data-who="지현우" data-sec="140" data-notes="노트북 연결은 앞 팀 발표 중에|9강 EOQ: 미리 만든 시리즈로 안전하게, 새로 만들기는 대기 화면·게임까지만 라이브|마지막에 사용 기록을 열어 방금 든 실제 비용 → 다음 장 수익으로|안 열리면 시연 영상으로 바로 전환">
+  <p class="eb a"><i>Live demo.</i> <b>Try it now.</b></p>
+  <h2 class="a" style="--d:1">지금 <b>휴대폰으로</b> 열어 보세요</h2>
+  <div class="row" style="flex:1;align-items:center;gap:90px;margin-top:20px">
+    <div class="col a" style="--d:2;align-items:center;gap:18px;flex:none"><div class="qr"><span>QR</span><span style="font-size:24px;font-weight:700">최종 링크 확정 후 교체</span></div><p class="lab" style="font-size:26px">studytok-text.vercel.app</p></div>
+    <div class="steps4">
+      <div class="a" style="--d:3"><em>0:00</em>QR로 접속 · 설치 없이 바로</div>
+      <div class="a" style="--d:4"><em>0:20</em>공급사슬관리 9강(EOQ) PDF 올리기</div>
+      <div class="a" style="--d:5"><em>0:40</em>기다리는 동안 <b style="color:var(--blue);margin-left:.3em">게임</b></div>
+      <div class="a" style="--d:6"><em>1:20</em>첫 숏폼 넘기며 바로 퀴즈</div>
+      <div class="a" style="--d:7"><em>2:00</em>사용 기록에서 <b style="color:var(--blue);margin:0 .3em">실제 비용</b>확인</div>
+    </div>
+    <div class="ph a" style="--d:4;width:330px;margin-left:auto"><img src="img/app-home.jpg" alt="홈 화면: 9강 EOQ 60초 맛보기"></div>
+  </div>
+  <p class="src">링크가 안 열리면 1~2분 시연 영상으로 대체</p>
+</section>
+
+<!-- 수익 -->
+<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="50" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 (1년, 광고 없음)|자료 1개 55크레딧(30쪽까지), 넘는 쪽은 1쪽 1크레딧 → 40쪽 자료 약 3개|팩 하나 팔면: 부가세·수수료·AI 원가 빼고 2,246원(50%)|AI 원가는 Opus로 직접 만들며 잰 실측: 자료 1개 487·496·592원, 콘솔 잔액과 일치|72쪽 자료면 64%, 가장 불리해도 42% · 손익분기 월 24팩(가정)">
+  <p class="eb a"><i>Business model.</i> <b>Pay only at exam time.</b></p>
+  <h2 class="a" style="--d:1">200크레딧에 4,900원, <b>남는 돈 50%</b></h2>
+  <div class="row" style="flex:1;gap:56px;margin:34px 0 56px;align-items:center">
+    <div class="a" style="--d:2;flex:none;display:flex;flex-direction:column;align-items:center;gap:14px"><div class="dbg" style="width:300px"><img src="img/price2.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원, 자료 1개 55크레딧"></div><p class="lab" style="font-size:24px">실제 앱 요금제 <span class="chip real">실제</span></p></div>
+    <div class="wf" data-f="1" style="--nc:220px">
+      <p class="tag" style="font-size:26px;margin-bottom:8px">팩 1개를 팔면 <span style="color:var(--mute);font-weight:700">(40쪽 자료 3개)</span></p>
+      <div class="wf-r"><p class="wf-n">판매가 </p><div class="wf-t"><i class="wf-b base" style="left:0px;--w:460px;transition-delay:0.15s"></i><span class="wf-v base" style="left:474px">4,900</span></div></div><div class="wf-r"><p class="wf-n">부가세 <span class="chip real">실제</span></p><div class="wf-t"><i class="wf-b neg" style="left:418px;--w:42px;transition-delay:0.40s"></i><span class="wf-v neg" style="left:474px">−445</span></div></div><div class="wf-r"><p class="wf-n">카드 수수료 <span class="chip real">실제</span></p><div class="wf-t"><i class="wf-b neg" style="left:402px;--w:16px;transition-delay:0.65s"></i><span class="wf-v neg" style="left:432px">−172</span></div></div><div class="wf-r"><p class="wf-n">AI 원가 <span class="chip real">실측</span></p><div class="wf-t"><i class="wf-b neg" style="left:211px;--w:191px;transition-delay:0.90s"></i><span class="wf-v neg" style="left:416px">−2,037</span></div></div><div class="wf-r"><p class="wf-n">남는 돈 </p><div class="wf-t"><i class="wf-b res" style="left:0px;--w:211px;transition-delay:1.15s"></i><span class="wf-v res" style="left:225px">2,246</span></div></div>
+      <p class="lab" style="font-size:26px;margin-top:18px">72쪽 자료면 <b style="color:var(--ink)">64%</b> · 가장 불리하게 써도 <b style="color:var(--ink)">42%</b> 남음 · 손익분기 월 24팩 <span class="chip ass">가정</span></p>
+    </div>
+    <div data-f="2" class="card" style="flex:none;width:380px;gap:16px;padding:34px 36px">
+      <p class="tag" style="font-size:24px;margin:0">Opus로 직접 잰 AI 원가 <span class="chip real">실측</span></p>
+      <p class="lab" style="font-size:22px;margin:0">자료 1개를 만들 때마다</p>
+      <div class="mb"><span>1</span><i style="--w:148px"></i><b>487원</b></div>
+      <div class="mb"><span>2</span><i style="--w:151px"></i><b>496원</b></div>
+      <div class="mb"><span>3</span><i style="--w:180px"></i><b>592원</b></div>
+      <div style="border-top:2px dashed var(--line);padding-top:16px;margin-top:4px"><p class="lab" style="font-size:22px;margin:0">콘솔 잔액 <b style="color:var(--ink)">$3.56 → $2.48</b></p><p class="lab" style="font-size:22px;margin:6px 0 0">= 앱 기록 <b style="color:var(--blue)">$1.09</b>와 일치</p></div>
+    </div>
+  </div>
+  <p class="src">실제: 요금제 화면, 부가세 10%, 카드 수수료 · 실측: Opus로 만든 자료 3개 원가, Claude 콘솔 잔액 감소분과 일치 · 가정: 사용 패턴(40쪽 자료 3개), 손익분기 월 24팩(팩당 순기여 1,419원) · 무료 체험 첫 자료 1개 20쪽, 친구 초대 둘 다 50크레딧</p>
+</section>
+
+<!-- 11 AI 협업 -->
+<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: AI가 낸 것 → 우리 기준 → 결과|영상 $6~8 → '비싸고 오래 걸리면 안 된다' → 맞춤 영상 대신 쇼츠 화면·썰 목소리(설정에서 끔)|앞 6편만 → '전체로 착각' → 범위 안내|AI 시뮬레이션(가상 학생 4명) 지적은 받아들여서 → 75초 상한 (실제 학생 검증은 아님)|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
+  <p class="eb a"><i>AI collaboration.</i> <b>Generate, then decide.</b></p>
+  <h2 class="a" style="--d:1">AI가 만들고, <b>우리가 고르고 버렸다</b></h2>
+  <div class="sc3">
+    <div class="sc" data-f="1">
+      <p class="sct">영상</p>
+      <div class="sa x"><p class="sl">AI가 낸 것</p><p>편당 $6~8(약 1만 원)<br>맞춤 영상</p></div>
+      <div class="sdn"></div>
+      <div class="sq"><p class="sl">우리 기준</p><p>“비싸고 오래 걸리면<br>안 된다”</p></div>
+      <div class="sdn"></div>
+      <div class="so2"><p class="sl">결과</p><p>맞춤 영상 대신<br>쇼츠 화면 · 썰 목소리</p></div>
+    </div>
+    <div class="sc" data-f="2">
+      <p class="sct">긴 PDF</p>
+      <div class="sa x"><p class="sl">AI가 낸 것</p><p>38쪽 중<br>앞 6편만 생성</p></div>
+      <div class="sdn"></div>
+      <div class="sq"><p class="sl">우리 기준</p><p>“전체로 만든 줄<br>착각한다”</p></div>
+      <div class="sdn"></div>
+      <div class="so2"><p class="sl">결과</p><p>범위 안내 + 이어 만들기</p></div>
+    </div>
+    <div class="sc" data-f="3">
+      <p class="sct">길이</p>
+      <div class="sa"><p class="sl">AI가 낸 것</p><p>AI 가상 학생 4명이<br>20~78초에 이탈</p><span class="chip ass" style="font-size:18px;padding:3px 12px;margin-top:10px">시뮬레이션</span></div>
+      <div class="sdn"></div>
+      <div class="sq"><p class="sl">우리 기준</p><p>“이 지적은<br>받아들인다”</p></div>
+      <div class="sdn"></div>
+      <div class="so2"><p class="sl">결과</p><p>한 편 75초 상한<br>10초 뒤 답 보기</p></div>
+    </div>
+  </div>
+  <div class="so" data-f="3" style="margin:40px 0 50px"><span>그래서</span>AI는 빨리 만들었고, 남길지 버릴지는 우리가 정했다</div>
+  <p class="src">팀 AI 사용 기록 32줄(11/16~12/3) · 단계별 도구·대화 전체는 부록 B AI 사용 명세표</p>
+</section>
+
+
+<!-- 레드팀+한계 -->
+<section class="s" id="p10" data-ch="4" data-who="이유림" data-sec="50" data-notes="AI에게 8개 관점으로 우리를 공격시킴 → 55개|사람이 질문 4개로 묶고 답을 정함|아직 남은 것도 먼저 말한다|실제와 가정을 나눠서 말하기">
+  <p class="eb a"><i>Red team.</i> <b>Attack ourselves first.</b></p>
+  <div class="row a" style="--d:1;align-items:center;gap:40px">
+    <h2 style="flex:1">AI가 낸 공격 <b class="c">55개</b>를<br><b>질문 4개</b>로 묶었다</h2>
+    <p class="sub" style="width:640px;margin:0;font-size:28px">학생·교수·투자자·경쟁사·심사위원·법·운영·접근성<br>8개 관점에서 AI가 공격하고, 사람이 묶어 답을 정했다</p>
+  </div>
+  <div class="rt">
+    <div></div><div class="rq a" style="--d:2">믿을 수 있나</div><div class="rq a" style="--d:3">끝까지 쓰나</div><div class="rq a" style="--d:4">왜 StudyTok</div><div class="rq a" style="--d:5">계속 굴러가나</div>
+    <div class="rh" data-f="1">지금 대응</div>
+    <div class="ra" data-f="1">카드마다 원문 쪽, 확인 안 된 장면은 걸러냄</div><div class="ra" data-f="1">75초 상한, 10초 뒤 답<br>소리는 설정에서 끔</div><div class="ra" data-f="1">재미로 들어와, 범위를 끝내고 나간다</div><div class="ra" data-f="1">텍스트로 원가 절감, 파일 저장 안 함</div>
+    <div class="rh" data-f="2" style="color:var(--coral)">아직 남은 것</div>
+    <div class="rl2" data-f="2">정확도는 시연 자료로만 확인</div><div class="rl2" data-f="2">실제 학생 테스트 전</div><div class="rl2" data-f="2">“안심을 준다”는 아직 가설</div><div class="rl2" data-f="2">지불 의향 미확인</div>
+  </div>
+  <div class="rl" data-f="3" style="margin:56px 0 0"><span class="chip real">실제</span> AI가 만든 카드·퀴즈 · 출처 있는 시장 숫자 · 경영학부 수업 PDF 시연 <span style="width:24px"></span><span class="chip ass">가정</span> 30·10% 비율 · 사용 패턴·손익분기 · AI 가상 학생</div>
+  <p class="src">레드팀: 1차 “망할 이유 10개”(4개 관점) → 2차 8개 관점 55개 · 보안: 로그인·DB 없음, PDF 서버 저장 안 함, API 키는 서버에만</p>
+</section>
+
+
+<!-- 15 느낀점 -->
+<section class="s" id="p11" data-ch="5" data-who="다같이" data-sec="45" data-notes="각자 자기 말로 한 줄 (AI 문장 읽지 않기)|김연주: 폰으로 눌러 봄 → 힌트가 정답 → 왜 바꾸는지 설명|마지막: 감사합니다 → 질문 받기">
+  <p class="eb a"><i>What we learned.</i> <b>What we added.</b></p>
+  <h2 class="a" style="--d:1">AI가 초안을 만들 때,<br><b>우리는 무엇을 더했나</b></h2>
+  <div class="qs">
+    <div class="a" style="--d:2"><p>(발표 전 각자 직접 씀)</p><h3>지현우</h3></div>
+    <div class="a" style="--d:3"><p class="mine">AI는 정보를 빨리 찾아 줬지만, 차별점과 “그래서 사람들이 쓰나”는 우리가 찾아내야 했다.</p><h3>김석휘</h3></div>
+    <div class="a" style="--d:4"><p>(발표 전 각자 직접 씀)</p><h3>이유림</h3></div>
+    <div class="a" style="--d:5"><p class="mine">직접 써 보고, 왜 바꾸는지 말할 수 있을 때 AI 결과물이 우리 것이 되는 걸 배웠다.</p><h3>김연주</h3></div>
+  </div>
+  <p class="a" style="--d:6;margin:0 0 14px;font-size:30px;font-weight:700;color:var(--body)">다음 4주: 시립대 학생 30명 시범 사용 · 지불 의향 설문</p>
+  <p class="a" style="--d:7;margin:0;font-size:40px;font-weight:800">감사합니다 · <span class="wm" style="letter-spacing:-1.5px">StudyT<span class="o">o</span>k</span></p>
+</section>
+
+<!-- 12 UX -->
+<!-- 부록 A -->
+<section class="s appx" id="p12" data-ch="6" data-who="질문 대응" data-sec="0" data-notes="질문이 오면 여는 부록|틀: Painkiller/Vitamin, 6가지 렌즈 (12/4 수업)">
+  <p class="eb"><b>부록 A</b> · 문제 진단</p>
+  <h2>평소엔 비타민, 시험 기간엔 진통제</h2>
+  <div class="row" style="gap:50px;margin-top:30px">
+    <div class="col" style="width:560px;flex:none;gap:18px">
+      <div class="card" style="padding:28px 36px"><p class="tag">Need to have?</p><p class="lab" style="color:var(--ink);font-weight:800">시험 범위는 꼭 봐야 한다</p></div>
+      <div class="card" style="padding:28px 36px"><p class="tag">Want to use?</p><p class="lab" style="color:var(--ink);font-weight:800">이미 매일 넘기는 형식</p></div>
+      <div class="card solid" style="padding:28px 36px"><p class="tag" style="color:#fff">트리거</p><p class="lab" style="color:#fff;font-weight:800">시험 D-3, 범위는 남았는데 집중이 안 될 때</p></div>
+    </div>
+    <table style="margin-top:0;font-size:28px"><tr><th>6가지 렌즈</th><th>점수</th><th>근거</th></tr>
+      <tr><td>발생 빈도</td><td>4 / 5</td><td>학기마다 중간·기말</td></tr><tr><td>임팩트</td><td>4 / 5</td><td>성적, 시간 손실</td></tr>
+      <tr><td>해결 리소스</td><td>4 / 5</td><td>요약·문제 만들기 시간</td></tr><tr><td>복잡성</td><td>3 / 5</td><td>읽기 → 정리 → 문제 풀기</td></tr>
+      <tr><td>정서</td><td>5 / 5</td><td>불안, 자책</td></tr><tr><td>특수 맥락</td><td>3 / 5</td><td>한국어·영어 섞인 자료</td></tr></table>
+  </div>
+</section>
+
+<!-- 부록 B -->
+<section class="s appx" id="p13" data-ch="6" data-who="질문 대응" data-sec="0" data-notes="제출 필수 표|스레드는 로그인 없이 안 열려서 캡처 첨부, PR은 공개 링크">
+  <p class="eb"><b>부록 B</b> · AI 사용 명세표</p>
+  <h2>단계마다 무엇을 시키고, 고치고, 버렸나</h2>
+  <table style="font-size:27px"><tr><th style="width:14%">단계 · 도구</th><th style="width:16%">시킨 일</th><th style="width:17%">AI 결과</th><th style="width:26%;color:var(--blue)">우리가 고친 것</th><th style="width:13%">버린 것</th><th>근거</th></tr>
+    <tr><td><b>문제 정의</b><br>Claude</td><td>문제 한 문장</td><td>문장 3안</td><td>1안+2안을 합쳐 새로 쓰고 타깃을 나눔</td><td>3안</td><td>기획팀장 스레드 캡처</td></tr>
+    <tr><td><b>시장조사</b><br>Claude 딥리서치</td><td>경쟁사 3곳 조사</td><td>보고서, 비슷한 서비스 ScrollEd 발견</td><td>숫자마다 원문 확인, 가장 가까운 Scrolled를 직접 써 보고 비교</td><td>출처 약한 숫자</td><td>사업전략팀장 스레드 캡처</td></tr>
+    <tr><td><b>빌드</b><br>Claude Code</td><td>숏폼 영상 엔진</td><td>편당 $6~8 맞춤 영상</td><td>“오래 걸리면 안 된다” 기준 → 맞춤 영상 대신 쇼츠 화면·썰 목소리</td><td>편마다 맞춤 제작</td><td>운영팀장 스레드 캡처</td></tr>
+    <tr><td><b>기획 · UX</b><br>Claude Code</td><td>38쪽 PDF에 6편만 나온 이유</td><td>“1–12쪽으로 1부” 안내</td><td>“전체로 만든 줄 착각한다”를 짚음</td><td>통째로 한 번에</td><td>PR #13</td></tr>
+    <tr><td><b>디자인</b><br>Claude</td><td>토스 벤치마킹 시안</td><td>홈 시안 4안</td><td>A+C를 섞고, 폰 색 차이를 찾아 다시 고침</td><td>시안 B·D</td><td>PR #12</td></tr>
+    <tr><td><b>레드팀</b><br>Claude</td><td>1차 “망할 이유 10개”<br>2차 8개 관점 공격</td><td>1차 10개 → 2차 55개</td><td>질문 4개로 묶고 대응을 정함, 저작권 문구 추가</td><td>대응 안 한 공격</td><td>기획팀장 스레드 캡처</td></tr>
+  </table>
+  <p class="src">팀 AI 사용 기록 시트 32줄(11/16~12/3) 중 단계별 대표 줄 · 이 발표 자료의 디자인 초안도 Claude로 만들고 팀이 내용을 확정함</p>
+</section>
+
+<!-- 부록 C -->
+<section class="s appx" id="p14" data-ch="6" data-who="질문 대응" data-sec="0" data-notes="'이 숫자 어디서 났어요?'가 오면 여는 장">
+  <p class="eb"><b>부록 C</b> · 숫자 출처</p>
+  <h2>발표에 나온 숫자의 원문</h2>
+  <table style="font-size:27px"><tr><th style="width:15%">숫자</th><th style="width:45%">내용</th><th>출처</th></tr>
+    <tr><td><b>21분</b></td><td>숏폼을 한 번 보기 시작하면 이어서 보는 시간</td><td>컨슈머인사이트 2025 상반기, 3,151명</td></tr>
+    <tr><td><b>67%</b></td><td>미국 대학생 중 “다시 읽기”로 공부하는 비율</td><td>Kahoot! 2024, 1,013명</td></tr>
+    <tr><td><b>91.7%</b></td><td>온라인 동영상 이용자 중 숏폼 시청</td><td>과기정통부·NIA 2025 스마트폰 과의존 실태조사</td></tr>
+        <tr><td><b>49분</b></td><td>20대 하루 숏폼 시청 (2025년 조사는 54분)</td><td>CJ메조미디어 타겟 리포트 2026·2025</td></tr>
+    <tr><td><b>307만·229만</b></td><td>고등교육 재적 · 국가기술자격 응시 (TAM, 중복 포함 상한)</td><td>교육부 2026 교육기본통계 · 국가기술자격 통계연보</td></tr>
+    <tr><td><b>8,927명</b></td><td>서울시립대 재학생 (SOM)</td><td>대학알리미 2026 상반기</td></tr>
+    <tr><td><b>10쪽·10MB</b></td><td>Scrolled 무료 한도</td><td>12/3 팀원 직접 체험 (scrolled.eu)</td></tr>
+    <tr><td><b>62만 · 월 9,900원</b></td><td>유니브 AI 가입자 수(2026-10 기준)와 Pro 월 요금</td><td>유니브 AI 회사 발표·앱 요금 화면 (12/9 확인, 가입자는 회사 주장)</td></tr>
+  </table>
+  <p class="src">원문 링크는 README · 30%·10%·사용 패턴·손익분기는 가정</p>
+</section>
+
+<section class="s appx" id="p15" data-ch="6" data-who="질문 대응" data-sec="0" data-notes="왼쪽 이전 버전: 영상처럼 재생바·자동 넘김|오른쪽 지금: 한 장씩 손으로 넘김, 원문 쪽|오른쪽 목록: 4주 동안 사람이 더한 것">
+  <p class="eb a"><b>부록 D</b> · 사람이 다듬은 UX</p>
+  <h2 class="a" style="--d:1">AI 첫 화면을 <b>그대로 쓰지 않았다</b></h2>
+  <div class="ba">
+    <div class="a" style="--d:2"><div style="position:relative"><div class="ph old"><img src="img/app-card.jpg" alt="이전 버전 카드: 재생바 있음"></div><div data-f="1" style="position:absolute;left:-14px;right:-14px;bottom:4px;height:70px;border:5px solid var(--coral);border-radius:24px"></div></div><p class="bal">이전: 재생바 · 자동 넘김</p></div>
+    <div class="ar a" style="--d:3"></div>
+    <div class="a" style="--d:4"><div class="ph"><img src="img/app-card-nobar.jpg" alt="지금 카드"></div><p class="bal" style="color:var(--blue)">지금: 한 장씩, 내 손으로</p></div>
+    <div class="uxl">
+      <div data-f="1"><i>1</i><b>힌트는 눌러야 열린다</b><s>정답이 보이는 힌트</s></div>
+      <div data-f="2"><i>2</i><b>틀리면 3장 뒤 다시 도전</b><s>틀려도 그냥 지나감</s></div>
+      <div data-f="3"><i>3</i><b>못 다룬 쪽은 솔직하게</b><s>“12쪽 중 12쪽”</s></div>
+      <div data-f="4"><i>4</i><b>기다리는 동안 개념 게임</b><s>기다리기만 하는 로딩</s></div>
+      <div data-f="5"><i>5</i><b>숏폼처럼 재밌게, 설정에서 끔</b><s>차분하기만 한 글 카드</s></div>
+    </div>
+  </div>
+</section>
+</div>
+<div id="chap"></div><div id="bar"></div><div id="num"></div>
+<div id="nav"><button id="bp" aria-label="이전">‹</button><button id="bn" aria-label="다음">›</button></div>
+<div id="notes"></div>
+<div id="hint">→ 다음 · ← 이전 · N 발표 메모 · F 전체화면</div>
+<script>
+{
+const stage=document.getElementById('stage');
+const S=[...document.querySelectorAll('.s')];
+const CH=['표지','문제·시장','경쟁·해결','시연·수익','AI 협업·검증','마무리','부록'];
+let i=0,step=0,t0=null;
+const maxStep=s=>s.dataset.steps?+s.dataset.steps:Math.max(0,...[...s.querySelectorAll('[data-f]')].map(e=>+e.dataset.f));
+function fit(){const k=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform=`translate(${(innerWidth-1920*k)/2}px,${(innerHeight-1080*k)/2}px) scale(${k})`}
+addEventListener('resize',fit);fit();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function count(el){if(el._done)return;el._done=1;const to=+el.dataset.to,dec=+(el.dataset.dec||0),suf=el.dataset.suf||'';const dur=reduce?0:1300,st=performance.now();
+ const fmt=v=>v.toLocaleString('ko-KR',{minimumFractionDigits:dec,maximumFractionDigits:dec})+suf;
+ const tick=n=>{const p=dur?Math.min(1,(n-st)/dur):1;el.textContent=fmt(to*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+function resetCounts(s){s.querySelectorAll('.cnt').forEach(e=>{e._done=0;e.textContent=(0).toFixed(+(e.dataset.dec||0))+(e.dataset.suf||'')})}
+function runVisible(s){s.querySelectorAll('.cnt').forEach(e=>{const f=e.closest('[data-f]');if(!f||f.classList.contains('on'))count(e)});
+ s.querySelectorAll('.donut').forEach(d=>{const f=d.closest('[data-f]');if(!f||f.classList.contains('on'))d.style.strokeDashoffset=100-d.dataset.v})}
+/* 장별 동작 */
+const hooks={
+ p3(s,k){if(k)return;const A=[...document.querySelectorAll('#fdA .fr')],B=[...document.querySelectorAll('#fdB .fr')];const lt=s.querySelectorAll('.lt');lt.forEach(e=>e.classList.remove('on'));
+  const set=(L,n)=>L.forEach((f,j)=>f.style.transform=`translateY(${(j-n)*100}%)`);set(A,0);set(B,0);clearTimeout(s._t);
+  let n=0;const tick=()=>{if(!s.classList.contains('cur'))return;n++;set(A,n);set(B,n);if(n<4)s._t=setTimeout(tick,reduce?0:800);else s._t=setTimeout(()=>lt.forEach(e=>e.classList.add('on')),500)};s._t=setTimeout(tick,reduce?0:1300)},
+ p2(s,k){const c=document.getElementById('clk'),n=document.getElementById('clkN'),l=document.getElementById('clkL');const C=540.35;
+  if(k>=1){c.style.strokeDashoffset=C*(1-21/60);l.textContent='한 번 켜면 평균';if(!n._go){n._go=1;let v=5;const it=setInterval(()=>{v++;n.textContent=v;if(v>=21)clearInterval(it)},70)}}
+  else{c.style.strokeDashoffset=C*(1-5/60);n.textContent=5;n._go=0;l.textContent='“딱 5분만”'}},
+ p4(s,k){const w=document.getElementById('waf');if(!w.children.length)w.innerHTML='<i></i>'.repeat(100);
+  if(k===0)[...w.children].forEach((c,j)=>{c.classList.remove('f');setTimeout(()=>{if(j<92)c.classList.add('f')},300+j*12)})}
+};
+function render(dir){S.forEach((s,j)=>s.classList.toggle('cur',j===i));const s=S[i];
+ s.querySelectorAll('[data-f]').forEach(e=>e.classList.toggle('on',+e.dataset.f<=step));
+ if(s.dataset.steps)s.dataset.step=step;
+ if(hooks[s.id])hooks[s.id](s,step);runVisible(s);
+ document.getElementById('bar').style.width=(i/(S.length-1)*100)+'%';
+ document.getElementById('num').textContent=(i+1)+' / '+S.length;
+ const c=+s.dataset.ch;document.getElementById('chap').innerHTML=CH.slice(1,6).map((n,j)=>`<span class="${c===j+1?'on':''}"><i></i>${n}</span>`).join('');
+ if(location.hash!=='#p'+(i+1))history.replaceState(null,'','#p'+(i+1));notes()}
+function go(n,st){if(n<0||n>=S.length)return;const ch=n!==i;i=n;if(ch){resetCounts(S[i]);const s=S[i];s.querySelectorAll('.a').forEach(a=>{a.style.animation='none';a.offsetHeight;a.style.animation=''})}step=st===undefined?0:st;render()}
+let auto=[];
+function play(){auto.forEach(clearTimeout);auto=[];const m=maxStep(S[i]),me=i;if(reduce){step=m;render();return}
+ for(let k=1;k<=m;k++)auto.push(setTimeout(()=>{if(i===me){step=k;render()}},700+(k-1)*450))}
+function next(){if(!t0)t0=Date.now();if(i<S.length-1){go(i+1);play()}}
+function prev(){if(i>0){go(i-1);play()}}
+function notes(){const n=document.getElementById('notes'),s=S[i];const el=t0?Math.floor((Date.now()-t0)/1000):0;
+ n.innerHTML=`<span class="t">경과 ${Math.floor(el/60)}:${String(el%60).padStart(2,'0')} · 이 장 목표 ${s.dataset.sec}초</span><span class="who">${s.dataset.who}</span>${i+1}장<ul>${(s.dataset.notes||'').split('|').map(x=>'<li>'+x+'</li>').join('')}</ul>`}
+setInterval(()=>{if(document.getElementById('notes').classList.contains('show'))notes()},1000);
+addEventListener('keydown',e=>{const k=e.key;
+ if(['ArrowRight','ArrowDown','PageDown',' ','Enter'].includes(k)){e.preventDefault();next()}
+ else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(k)){e.preventDefault();prev()}
+ else if(k==='Home')go(0);else if(k==='End')go(S.length-1);
+ else if(k==='n'||k==='N'||k==='ㅜ')document.getElementById('notes').classList.toggle('show');
+ else if(k==='f'||k==='F'||k==='ㄹ'){try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(_){}}});
+document.getElementById('bn').onclick=e=>{e.stopPropagation();next()};document.getElementById('bp').onclick=e=>{e.stopPropagation();prev()};
+stage.addEventListener('click',e=>{const r=stage.getBoundingClientRect();(e.clientX-r.left)<r.width*.25?prev():next()});
+let tx=null;addEventListener('touchstart',e=>tx=e.touches[0].clientX,{passive:true});addEventListener('touchend',e=>{if(tx===null)return;const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>50)(d<0?next:prev)();tx=null});
+setTimeout(()=>document.getElementById('hint').style.opacity=0,4000);
+const h=/^#p(\d+)$/.exec(location.hash);go(h?Math.min(S.length-1,Math.max(0,h[1]-1)):0);play();
+addEventListener('hashchange',()=>{const m=/^#p(\d+)$/.exec(location.hash);if(m&&+m[1]-1!==i){go(+m[1]-1);play()}});
+}
+</script>
+</body>
+</html>

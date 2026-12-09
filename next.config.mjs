@@ -10,6 +10,9 @@ const nextConfig = {
       beforeFiles: [
         { source: "/text", destination: "/text/index.html" },
         { source: "/text/", destination: "/text/index.html" },
+        // 발표 자료(HTML PPT): /deck → /deck/index.html (public/deck)
+        { source: "/deck", destination: "/deck/index.html" },
+        { source: "/deck/", destination: "/deck/index.html" },
         ...(process.env.TEXT_AS_HOME === "1" ? [{ source: "/", destination: "/text/index.html" }] : []), // ← TEXT를 홈으로 (TEXT_AS_HOME=1)
       ],
     };
