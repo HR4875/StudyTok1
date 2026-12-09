@@ -71,3 +71,9 @@ html[data-tgshorts="on"] .tgsh .tgemo { display: inline-block; animation: tgemo 
 @media (prefers-reduced-motion: reduce) { html[data-tgshorts="on"] .tgsh .tgemo { animation: none; } }
 /* text mode: hide the video player's header sound toggle (it controls nothing in the text feed) */
 html[data-tgtext="1"] button.ib[aria-label="소리 켜기"], html[data-tgtext="1"] button.ib[aria-label="소리 끄기"] { display: none; }
+
+/* 12/9 owner "매번 설계하게, 맞춤형으로": a short's own look (colors come from the writer per short, see engine validateShort) */
+.tge .short.lk-words .z-body { display: flex; flex-direction: column; }
+.tge .short.lk-words .z-lines { order: -1; margin-bottom: 8px; }
+.tge .short.has-look .z-keep { border-color: var(--lk-accent, currentColor); }
+.tge .short.has-look .z-keep .kp-k { color: var(--lk-accent, inherit); }

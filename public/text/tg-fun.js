@@ -115,7 +115,7 @@
 
   /* ---------- 썰 목소리: the browser's built-in speech (Web Speech API), 0원 ---------- */
   var SS = W.speechSynthesis;
-  function voOn() { return !!pref("tts"); }
+  function voOn() { return !!pref("tts9"); }
   function rate() { var r = +pref("vrate"); return r >= 0.8 && r <= 1.8 ? r : 1.25; }
   var koVoice = null;
   function pickVoice() {
@@ -205,7 +205,7 @@
       voBtn = D.createElement("button"); voBtn.type = "button"; voBtn.className = "tgr-b tgvo";
       voBtn.addEventListener("click", function (e) {
         e.stopPropagation();
-        ST.pref("tts", !voOn());
+        ST.pref("tts9", !voOn());
         paintVo();
         if (voOn()) speak(scriptOf(cur)); else speak("");   /* first speak inside the tap: iOS needs the gesture */
       });
@@ -216,7 +216,7 @@
   W.addEventListener("st-pref", function (e) {
     var d = e.detail || {};
     if (d.k === "font") applyFont();
-    if (d.k === "tts") { paintVo(); if (!d.v) speak(""); }
+    if (d.k === "tts9") { paintVo(); if (!d.v) speak(""); }
   });
   ST.voice = { on: voOn, say: function (s) { speak(sayable(s)); } };
   W.addEventListener("pagehide", function () { try { SS && SS.cancel(); } catch (e) {} });

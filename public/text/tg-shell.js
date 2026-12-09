@@ -99,7 +99,7 @@
   /* ---------------- prefs (text feed only; speed/sound/review stay in the bundle's film.prefs) ---------------- */
   var PK = "st.tg.prefs";
   /* memo: 추가 정보 여는 법 (both | swipe | button, owner 12/4 A/B test); dev: 카드 개발 정보. Stored pace / speed are ignored. */
-  var prefDefault = { tts: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
+  var prefDefault = { tts9: false, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
   ST.pref = function (k, v) {
     var p = Object.assign({}, prefDefault, ls(PK) || {});
     if (arguments.length === 1) return p[k];
@@ -687,7 +687,7 @@
   /* ---------------- TTS (읽어 주기, off by default) ---------------- */
   function speak(text, rate) {
     try {
-      if (!ST.pref("tts") || !W.speechSynthesis) return;
+      if (!ST.pref("tts9") || !W.speechSynthesis) return;
       W.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.lang = "ko-KR"; u.rate = clamp(rate || 1, 0.6, 1.6);
@@ -987,4 +987,49 @@
 
   /* side demo tabs show on phones only with ?demo=1 or ?debug=1 */
   try { if (qs.get("demo") === "1" || qs.get("debug") === "1") document.documentElement.classList.add("st-demo"); } catch (e) {}
+})();
+
+/* 12/9 owner: "왜 원본 pdf를 왼쪽에 틀어놓지 않는거야" — keep the uploaded PDF itself on this device (IndexedDB), so the
+   real page can be drawn again after a reload or for an older series. app.js calls keepPdf when it opens a PDF and
+   loadPdf when a page picture is missing. The 5 most recent PDFs are kept. */
+(function () {
+  "use strict";
+  var W = window, ST = W.StudyTok || (W.StudyTok = {});
+  var DBN = "studytok-src", STO = "pdf", MAX = 5, dbp = null, opened = {};
+  function db() {
+    return dbp || (dbp = new Promise(function (res) {
+      try { var r = indexedDB.open(DBN, 1); r.onupgradeneeded = function () { r.result.createObjectStore(STO); };
+        r.onsuccess = function () { res(r.result); }; r.onerror = function () { res(null); }; } catch (e) { res(null); }
+    }));
+  }
+  function tx(mode, fn) {
+    return db().then(function (d) { if (!d) return null; return new Promise(function (res) {
+      try { var t = d.transaction(STO, mode), st = t.objectStore(STO), out = fn(st); t.oncomplete = function () { res(out && out.result); }; t.onerror = t.onabort = function () { res(null); }; } catch (e) { res(null); }
+    }); });
+  }
+  ST.keepPdf = function (doc, pdf) {
+    if (!doc || !pdf || !pdf.getData) return;
+    opened[doc] = pdf;
+    tx("readonly", function (st) { return st.get(doc); }).then(function (have) {
+      if (have) { tx("readwrite", function (st) { have.at = Date.now(); st.put(have, doc); }); return; }
+      return pdf.getData().then(function (bytes) {
+        var rec = { at: Date.now(), blob: new Blob([bytes], { type: "application/pdf" }) };
+        return tx("readwrite", function (st) { st.put(rec, doc); }).then(function () {
+          return tx("readonly", function (st) { return st.getAllKeys(); });
+        }).then(function (keys) {
+          if (!keys || keys.length <= MAX) return;
+          return Promise.all(keys.map(function (k) { return tx("readonly", function (st) { return st.get(k); }).then(function (r) { return { k: k, at: r && r.at || 0 }; }); }))
+            .then(function (all) { all.sort(function (a, b) { return a.at - b.at; }); var drop = all.slice(0, all.length - MAX);
+              return tx("readwrite", function (st) { drop.forEach(function (x) { st.delete(x.k); }); }); });
+        });
+      });
+    }).catch(function (e) { console.warn("[keepPdf]", e); });
+  };
+  ST.loadPdf = function (doc) {
+    if (!doc) return Promise.resolve(null);
+    return tx("readonly", function (st) { return st.get(doc); }).then(function (rec) {
+      if (!rec || !rec.blob || !ST.openPdf) return null;
+      return rec.blob.arrayBuffer().then(function (b) { return ST.openPdf(b); });
+    }).catch(function () { return null; });
+  };
 })();

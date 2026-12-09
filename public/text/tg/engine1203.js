@@ -1314,6 +1314,24 @@
     sh.tag = clampS(raw.tag, 10);
     sh.hook = clampS(plain(raw.hook || ''), 30);
     sh.keep = clampS(raw.keep, 28);
+    /* 12/9 owner: "매번 설계하게 해야한다니까? 맞춤형으로" — the writer designs each short's own screen: colors of the band,
+       title, panel and accent, and whether the picture or the words come first. Only valid hex colors are kept, and a
+       title/band pair that would be hard to read falls back to white on the band. */
+    const lk = raw.look && typeof raw.look === 'object' ? raw.look : null;
+    if (lk) {
+      const hx = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : '');
+      const lum = (h) => { const c = [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const L = { bg: hx(lk.bg), title: hx(lk.title), hook: hx(lk.hook), panel: hx(lk.panel), accent: hx(lk.accent) };
+      if (L.bg) {
+        const wb = lum(L.bg) > 0.4 ? '#111111' : '#FFFFFF';
+        if (!L.title || cr(L.title, L.bg) < 3) L.title = wb;
+        if (!L.hook || cr(L.hook, L.bg) < 3) L.hook = wb;
+      } else { L.title = ''; L.hook = ''; }
+      if (L.panel && lum(L.panel) < 0.6) L.panel = ''; /* the panel holds dark text and pictures: keep it light */
+      L.order = lk.order === 'words' ? 'words' : 'pic';
+      if (L.bg || L.panel || L.accent || L.order === 'words') sh.look = L;
+    }
     const an = raw.analogy || raw.an;
     if (an && typeof an === 'object' && str(an.t)) sh.an = { t: clampS(an.t, 48), limit: clampS(an.limit, 48) };
     else if (typeof an === 'string' && an.trim()) sh.an = { t: clampS(an, 48), limit: clampS(raw.limit, 48) };
@@ -1695,6 +1713,16 @@
     const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
     const el = document.createElement('section');
     el.className = 'short k-' + sh.k + ' pre';
+    if (sh.look) {
+      const L = sh.look, st = [];
+      if (L.bg) st.push('--sh-bg:' + L.bg);
+      if (L.title) st.push('--sh-yel:' + L.title);
+      if (L.hook) st.push('--sh-ink:' + L.hook);
+      if (L.panel) st.push('--sh-panel:' + L.panel);
+      if (L.accent) st.push('--lk-accent:' + L.accent);
+      if (st.length) el.setAttribute('style', st.join(';'));
+      el.classList.add('has-look'); if (L.order === 'words') el.classList.add('lk-words');
+    }
     el.dataset.i = i;
     const isQ = sh.k === 'q';
     const titleSrc = isQ ? (sh.quiz.q || (sh.quiz.type === 'ox' ? sh.quiz.q : '') || sh.title) : sh.title;
