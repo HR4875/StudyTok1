@@ -213,27 +213,33 @@
   };
 
   /* ======================= episodes from the plan ======================= */
+  /* 12/9 owner: "원본 한 쪽 한 쪽마다", "한 쪽 안에 개념이 많으니 720편 이상". One concept is one episode, in page order.
+     A page with nothing to learn (plan.skip) is a one-line "넘어가요" episode; a page the designers missed altogether gets
+     its own episode written straight from the page (miss). So every page of the range shows up at least once. */
   function groupEpisodes(plan, rangePages) {
-    var cs = plan.concepts, n = cs.length;
-    var per = n <= 3 ? 1 : 2; /* planning #17/#33: a quiz after every 2 explanation cards */
-    var eps = [];
-    for (var i = 0; i < n; i += per) {
-      var part = cs.slice(i, i + per);
-      eps.push({ ids: part.map(function (c) { return c.id; }), names: part.map(function (c) { return c.name; }) });
-    }
-    eps.forEach(function (ep) {
-      var ps = {};
-      cs.filter(function (c) { return ep.ids.indexOf(c.id) >= 0; }).forEach(function (c) { (c.pages || []).forEach(function (p) { ps[p] = 1; }); });
-      ep.pages = Object.keys(ps).map(Number).sort(function (a, b) { return a - b; });
-      if (!ep.pages.length) ep.pages = rangePages.slice(0, 4);
-      ep.title = clip(ep.names.join(" · "), 26);
+    var cs = plan.concepts || [];
+    var eps = cs.map(function (c, i) {
+      var ps = (c.pages || []).slice().sort(function (a, b) { return a - b; });
+      return { ids: [c.id], names: [c.name], pages: ps.length ? ps : rangePages.slice(0, 1), title: clip(c.name, 26), at: (ps[0] || 0) + i / 1000 };
     });
+    var cov = {};
+    cs.forEach(function (c) { (c.pages || []).forEach(function (p) { cov[p] = 1; }); });
+    (plan.skip || []).forEach(function (x) {
+      if (cov[x.p]) return; cov[x.p] = 1;
+      eps.push({ ids: [], names: [], pages: [x.p], title: "p." + x.p + " · " + clip(x.why || "넘어가요", 14), skip: x.why || "배울 내용이 없는 쪽", at: x.p - 0.5 });
+    });
+    (rangePages || []).forEach(function (p) {
+      if (cov[p]) return; cov[p] = 1;
+      eps.push({ ids: [], names: [], pages: [p], title: "p." + p, miss: true, at: p - 0.4 });
+    });
+    eps.sort(function (a, b) { return a.at - b.at; });
+    eps.forEach(function (e) { delete e.at; });
     return eps;
   }
   /* compact plan kept with the saved page text (and the decks) so episodes can be written after a reload */
   function compactPlan(plan) {
     return {
-      title: plan.title, material: plan.material, hard: plan.hard, fun: plan.fun, design: plan.design,
+      title: plan.title, material: plan.material, hard: plan.hard, fun: plan.fun, design: plan.design, skip: plan.skip || [],
       concepts: plan.concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full, pages: c.pages, weight: c.weight, what: c.what, def: c.def, keep: c.keep, confuse: c.confuse, trap: c.trap, exam: c.exam, hook: c.hook, hookType: c.hookType, answer: c.answer, fun: c.fun, analogy: c.analogy, limit: c.limit, how: c.how, visual: c.visual, motion: c.motion, qs: c.qs, span: c.span, count: c.count }; })
     };
   }
@@ -412,18 +418,17 @@
     var eps = groupEpisodes(plan, range && range.pages ? range.pages : pages.map(function (p) { return p.n; }));
     liveSet({ plan: plan, eps: eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid });
     gameWords(plan.concepts);
-    var sets = [];
-    for (var i = 0; i < eps.length; i += 6) {
-      var part = eps.slice(i, i + 6), all = [];
-      part.forEach(function (x) { all = all.concat(x.pages); });
-      sets.push({ from: Math.min.apply(null, all), to: Math.max.apply(null, all), w: part.map(function (x) { return x.pages; }) });
-    }
-    var meta = { tge: E.version, pid: pid, plan: compactPlan(plan), eps: eps.map(function (x) { return { ids: x.ids, pages: x.pages, title: x.title }; }), figs: fx.figs, blank: fx.blank };
+    /* the chosen range is already small (about 11 pages), so all of its episodes are one set: they are written one after
+       another without a "다음 세트" tap; the next range is offered at the end ("35쪽부터 이어서") */
+    var allP = []; eps.forEach(function (x) { allP = allP.concat(x.pages); });
+    var sets = eps.length ? [{ from: Math.min.apply(null, allP), to: Math.max.apply(null, allP), w: eps.map(function (x) { return x.pages; }) }] : [];
+    var meta = { tge: E.version, pid: pid, plan: compactPlan(plan), eps: eps.map(function (x) { var o = { ids: x.ids, pages: x.pages, title: x.title }; if (x.skip) o.skip = x.skip; if (x.miss) o.miss = 1; return o; }), figs: fx.figs, blank: fx.blank };
     MEM.last = meta;
-    say("개념 " + plan.concepts.length + "개 · " + eps.length + "편으로 나눴어요");
+    var nSkip = eps.filter(function (x) { return x.skip; }).length;
+    say("개념 " + plan.concepts.length + "개 · " + eps.length + "편으로 나눴어요" + (nSkip ? " (넘어가는 쪽 " + nSkip + "개)" : ""));
     TG._planFailed = false;
     var after = plan.material && plan.material.goal ? clip(flat(plan.material.goal), 80) : plan.concepts.length ? clip(plan.concepts.slice(0, 3).map(function (c) { return c.name; }).join(", ") + (plan.concepts.length > 3 ? " 등 " + plan.concepts.length + "개" : "") + " 개념을 한 줄로 말하기", 80) : "";
-    return { sets: sets, titles: eps.slice(0, 6).map(function (x) { return x.title; }), concepts: plan.concepts.length, usd: (r.usage && r.usage.usd) || 0, meta: meta, title: clip(flat(plan.title || ""), 30), after: after };
+    return { sets: sets, titles: eps.map(function (x) { return x.title; }), concepts: plan.concepts.length, usd: (r.usage && r.usage.usd) || 0, meta: meta, title: clip(flat(plan.title || ""), 30), after: after };
   };
   var MEM = {};
   var FAILED = {};
@@ -437,6 +442,13 @@
     var best = null, bi = -1, bs = 0;
     eps.forEach(function (x, j) { var s = x.pages.filter(function (p) { return pages.indexOf(p) >= 0; }).length; if (s > bs) { bs = s; best = x; bi = j; } });
     return best ? { ep: best, i: bi } : null;
+  }
+
+  /* a page with nothing to learn: one calm card, no Claude call, nothing to pay */
+  function skipDeck(ep, pages) {
+    var p = (ep.pages || pages || [])[0];
+    return { title: "p." + p + " · " + clip(ep.skip, 14), hook: "", pages: ep.pages || pages, skip: true, usd: 0, model: "",
+      cards: [{ k: "hook", p: p, calm: true, title: "p." + p + "은 넘어가요", lines: ["‘" + clip(ep.skip, 16) + "’ 쪽이라 배울 내용이 없어요", "다음 쪽으로 넘어가요 →"] }], quiz: [] };
   }
 
   TG.generateEpisode = async function (o) {
@@ -455,6 +467,8 @@
       }
       if (o.doc) { MEM.byDoc = MEM.byDoc || {}; MEM.byDoc[o.doc] = meta; }
       var hit = findEp(meta, k, o.pages || []);
+      if (hit && hit.ep.skip) { if (LIVE && LIVE.pid === meta.pid) epState(hit.i, "ok"); return skipDeck(hit.ep, o.pages || []); }
+      if (hit && hit.ep.miss) throw { code: "no_concept", message: "설계에서 빠진 쪽" };
       var ids = hit ? hit.ep.ids : meta.plan.concepts.filter(function (c) { return (c.pages || []).some(function (p) { return (o.pages || []).indexOf(p) >= 0; }); }).slice(0, 3).map(function (c) { return c.id; });
       if (!ids.length) ids = meta.plan.concepts.slice(0, 2).map(function (c) { return c.id; });
       var concepts = meta.plan.concepts.filter(function (c) { return ids.indexOf(c.id) >= 0; });
@@ -476,6 +490,7 @@
       gameWords(concepts);
       return deck;
     } catch (e) {
+      if (e && e.code === "no_concept") throw e; /* the shell writes this page with the basic one-call writer */
       if (meta && !isCancel(e)) FAILED[meta.pid + ":" + k] = 1; /* sample.json caches a good-JSON answer 5 min: ask fresh next time */
       if (LIVE && meta && LIVE.pid === meta.pid) { var h2 = findEp(meta, k, o.pages || []); if (h2) epState(h2.i, isCancel(e) ? "wait" : "fail"); }
       throw appErr(e, o.Err);
@@ -1117,7 +1132,16 @@
       var uncite = (qs.get("uncite") || "").split(",").map(Number).filter(Boolean);
       pages = pages.filter(function (p) { return uncite.indexOf(p.n) < 0 && (p.text.trim() || prompt.indexOf("[p." + p.n + " 그림]") >= 0); });
       pages.forEach(function (p) { if (!p.text.trim()) p.text = "p." + p.n + " 그림 내용\n첨부한 사진 [p." + p.n + " 그림]에서 읽은 도식의 이름표와 사례를 정리해요."; });
-      pages.slice(0, 12).forEach(function (p, j) {
+      /* 12/9: a page with nothing to learn goes to skip; a page with several '■' sections gives one concept per section */
+      var skip = [], units = [];
+      pages.forEach(function (p) {
+        var hd = p.text.slice(0, 80);
+        if (/목\s*차|머리말|시험 안내|이 책의 구성/.test(hd) || p.text.replace(/\s/g, "").length < 40) { skip.push({ p: p.n, why: (hd.match(/목\s*차|머리말|시험 안내|이 책의 구성/) || ["표지"])[0] }); return; }
+        var secs = p.text.split(/\n(?=■)/).slice(1);
+        if (secs.length >= 2) secs.forEach(function (x) { units.push({ n: p.n, text: x.replace(/^■\s*/, "") }); });
+        else units.push(p);
+      });
+      units.slice(0, 40).forEach(function (p, j) {
         var lines = p.text.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
         var head = (lines[0] || "").replace(/^[\d.\s]+/, "");
         var name = head.slice(0, 16) || "개념 " + (j + 1);
@@ -1134,7 +1158,9 @@
         if (rows.length >= 5) { c.span = rows[0].w + "~" + rows[rows.length - 1].w; c.count = rows.length; c._rows = rows; c.keep = rows.length + "개, 헷갈리는 짝부터"; c.trap = rows[0].w + "와 " + rows[1].w + "를 바꿔 쓰기 쉬워요"; c.hook = "비슷하게 생긴 " + rows.length + "개, 짝으로 외워요"; c.hookType = "숫자"; c.analogy = ""; c.limit = ""; }
         concepts.push(c);
       });
-      return { title: (concepts[0] && concepts[0].name) || "학습 자료", material: { what: "쪽마다 개념 하나를 설명하는 일반 교양 자료예요.", who: "처음 배우는 대학생", form: "강의 자료", goal: "개념마다 핵심을 한 줄로 말할 수 있어요.", order: "자료 순서를 따라가요." }, hard: ["비슷한 용어를 헷갈려요"], fun: ["흐름이 눈에 보이면 쉬워요"], design: { world: "개념마다 낱말 상자가 차례로 이어지는 흐름 지도", style: "상자와 화살표, 핵심은 노란 형광", terms: "용어는 상자 안에", formulas: "", examples: "자료 속 예만", quotes: "", dialogue: "쓰지 않아요", quizStyle: "헷갈리는 짝을 고르는 객관식과 OX", motion: "상자가 하나씩 나타나요", tone: "다정하게" }, concepts: concepts };
+      var R = { title: (concepts[0] && concepts[0].name) || "학습 자료", material: { what: "쪽마다 개념 하나를 설명하는 일반 교양 자료예요.", who: "처음 배우는 대학생", form: "강의 자료", goal: "개념마다 핵심을 한 줄로 말할 수 있어요.", order: "자료 순서를 따라가요." }, hard: ["비슷한 용어를 헷갈려요"], fun: ["흐름이 눈에 보이면 쉬워요"], design: { world: "개념마다 낱말 상자가 차례로 이어지는 흐름 지도", style: "상자와 화살표, 핵심은 노란 형광", terms: "용어는 상자 안에", formulas: "", examples: "자료 속 예만", quotes: "", dialogue: "쓰지 않아요", quizStyle: "헷갈리는 짝을 고르는 객관식과 OX", motion: "상자가 하나씩 나타나요", tone: "다정하게" }, concepts: concepts }
+      R.skip = skip;
+      return R;
     };
     var flowSvg = function (w, name, j) {
       var a = esc(w[0] || name), b = esc(w[1] || "핵심"), c = esc(w[2] || "결과");
@@ -1149,7 +1175,7 @@
     var mockBatch = function (prompt) {
       var ids = ((String(prompt).match(/\[\[TGE1203:BATCH ids=([^\]]+)\]\]/) || [])[1] || "").split(",");
       var plan = lastPlan || { concepts: [] };
-      var cs = ids.map(function (id) { return plan.concepts.filter(function (c) { return c.id === id; })[0] || { id: id, name: "개념", pages: [1], what: "", _w: [] }; });
+      var cs = ids.map(function (id) { return plan.concepts.filter(function (c) { return c.id === id; })[0] || (W.__mockPlans || {})[id] || { id: id, name: "개념", pages: [1], what: "", _w: [] }; });
       var out = [];
       cs.forEach(function (c, j) {
         var w = c._w || [];
@@ -1192,7 +1218,7 @@
       var prompt = typeof input === "string" ? input : (input || []).map(function (m) { return m.content; }).join("\n");
       if (/\[\[TGE1203:(PLAN|BATCH|OCR)/.test(prompt)) mockLog((prompt.match(/\[\[TGE1203:(PLAN|BATCH|OCR)/) || [])[1], prompt, o);
       if (/\[\[TGE1203:OCR\]\]/.test(prompt)) { var ps = ((prompt.match(/학습 자료의 ([^쪽]+)쪽/) || [])[1] || "").match(/\d+/g) || []; return { text: JSON.stringify({ pages: ps.map(function (n) { return { p: +n, text: "[그림: p." + n + " 도식]\n설계상 결함 → 대체설계\n유형 | 판단 기준" }; }) }), truncated: false }; }
-      if (/\[\[TGE1203:PLAN\]\]/.test(prompt)) { lastPlan = mockPlan(prompt); return { text: await stream(JSON.stringify(lastPlan), o, 700), truncated: false }; }
+      if (/\[\[TGE1203:PLAN\]\]/.test(prompt)) { lastPlan = mockPlan(prompt); var pi = +((prompt.match(/너는 (\d+)번째로/) || [])[1] || 0); W.__mockPlans = W.__mockPlans || {}; lastPlan.concepts.forEach(function (c) { W.__mockPlans[(pi ? "p" + pi : "") + c.id] = c; }); return { text: await stream(JSON.stringify(lastPlan), o, 700), truncated: false }; }
       if (/\[\[TGE1203:BATCH/.test(prompt)) {
         mockSample.calls = (mockSample.calls || 0) + 1;
         if (qs.get("fail") === "every") { await sleep(300, o && o.signal); throw { code: qs.get("code") || "upstream_error", message: "mock failure" }; }

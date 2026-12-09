@@ -140,12 +140,14 @@ ${TONE}
 
 ${LISTS}
 
-개념 수: 자료 분량에 맞게(대략 한 쪽에 1~3개, 최대 24개). 개념 이름 ≤16자(긴 정식 이름은 full에).
+개념 수: 쪽마다 빠짐없이. 한 쪽에 나온 개념을 하나도 놓치지 않는다(보통 한 쪽에 1~3개, 자격증·수험서처럼 빽빽한 쪽은 4개까지, 최대 40개). 개념 하나가 숏폼 한 편이 된다. pages에는 그 개념이 실제로 나온 쪽만 적는다.
+배울 것이 없는 쪽(표지·목차·차례·머리말·저자 소개·시험 안내·광고·빈 쪽·색인)은 개념을 만들지 말고 skip에 {"p":쪽,"why":"목차"}처럼 이유 ≤10자로 적는다. 모든 쪽은 concepts의 pages나 skip 중 한 곳에 반드시 나온다.
+개념 이름 ≤16자(긴 정식 이름은 full에).
 출력: JSON 하나만. 다른 말은 쓰지 않는다. 키 순서를 지킨다. qs·span·count는 해당될 때만.
-{"title":"자료 제목 ≤24자","material":{"what":"이 자료는 무엇인가 1~2문장","who":"누가 무엇을 위해 1문장","form":"자료 형태","goal":"다 보면 할 수 있게 되는 것 1문장","order":"이 순서인 이유 1문장","key":"정답·해설 있음|없음(기출일 때만)"},"hard":["≤4개"],"fun":["≤3개"],"design":{"world":"","style":"","terms":"","formulas":"","examples":"","quotes":"","dialogue":"","quizStyle":"","motion":"","tone":"이 자료에 맞는 말투 한 줄"},"concepts":[{"id":"c1","name":"","full":"","pages":[1],"weight":2,"hook":"","hookType":"착각|숫자|장면|예측|결과|썰|POV","answer":"","what":"","def":"","keep":"","confuse":"","trap":"","exam":"","fun":"","analogy":"","limit":"","how":"","visual":"","motion":"크게|등장만","qs":[문항번호],"span":"첫~끝","count":0}]}
+{"title":"자료 제목 ≤24자","material":{"what":"이 자료는 무엇인가 1~2문장","who":"누가 무엇을 위해 1문장","form":"자료 형태","goal":"다 보면 할 수 있게 되는 것 1문장","order":"이 순서인 이유 1문장","key":"정답·해설 있음|없음(기출일 때만)"},"hard":["≤4개"],"fun":["≤3개"],"design":{"world":"","style":"","terms":"","formulas":"","examples":"","quotes":"","dialogue":"","quizStyle":"","motion":"","tone":"이 자료에 맞는 말투 한 줄"},"concepts":[{"id":"c1","name":"","full":"","pages":[1],"weight":2,"hook":"","hookType":"착각|숫자|장면|예측|결과|썰|POV","answer":"","what":"","def":"","keep":"","confuse":"","trap":"","exam":"","fun":"","analogy":"","limit":"","how":"","visual":"","motion":"크게|등장만","qs":[문항번호],"span":"첫~끝","count":0}],"skip":[{"p":1,"why":"목차"}]}
 
 자료: ${title || '제목 없음'} (${pageFrom}~${pageTo}쪽)
-${part ? `분담: 이 자료(전체 ${part.allFrom}~${part.allTo}쪽)를 설계자 ${part.n}명이 쪽 순서대로 나눠 동시에 설계한다. 너는 ${part.i}번째로 ${part.from}~${part.to}쪽만 맡는다. 아래 글은 맡은 쪽만이다. 맡은 쪽의 개념만 빠짐없이 쓰고(쪽 분량에 맞게, 최대 ${Math.ceil(24 / part.n)}개), 앞뒤 쪽에서 시작하거나 이어지는 개념은 맡은 쪽에 실제로 나온 내용만 쓴다. title·material·design은 맡은 쪽으로 짐작한 자료 전체 기준으로 쓴다.\n` : ''}${imagePages && imagePages.length ? `첨부한 사진 ${imagePages.length}장은 이 자료의 쪽 사진이다. 첨부 순서대로 ${imagePages.map((p) => '[p.' + p + ' 그림]').join(', ')}. 손글씨·스캔이면 직접 읽어서 내용에 넣는다.\n` : ''}${FIGS(figPages, figRead)}${skipped && skipped.length ? `${skipped.map((p) => 'p.' + p).join(', ')}는 글자도 사진도 없다. 지어내지 말고 다루지 않는다.\n` : ''}${trimmed ? '자료가 길어서 일부 쪽은 끝이 "…(생략)"으로 잘렸다. hard에 한 줄로 적는다.\n' : ''}
+${part ? `분담: 이 자료(전체 ${part.allFrom}~${part.allTo}쪽)를 설계자 ${part.n}명이 쪽 순서대로 나눠 동시에 설계한다. 너는 ${part.i}번째로 ${part.from}~${part.to}쪽만 맡는다. 아래 글은 맡은 쪽만이다. 맡은 쪽의 개념만 빠짐없이 쓰고(맡은 쪽마다 하나도 놓치지 않게, 최대 ${Math.min(40, (part.to - part.from + 1) * 4)}개), 앞뒤 쪽에서 시작하거나 이어지는 개념은 맡은 쪽에 실제로 나온 내용만 쓴다. title·material·design은 맡은 쪽으로 짐작한 자료 전체 기준으로 쓴다.\n` : ''}${imagePages && imagePages.length ? `첨부한 사진 ${imagePages.length}장은 이 자료의 쪽 사진이다. 첨부 순서대로 ${imagePages.map((p) => '[p.' + p + ' 그림]').join(', ')}. 손글씨·스캔이면 직접 읽어서 내용에 넣는다.\n` : ''}${FIGS(figPages, figRead)}${skipped && skipped.length ? `${skipped.map((p) => 'p.' + p).join(', ')}는 글자도 사진도 없다. 지어내지 말고 다루지 않는다.\n` : ''}${trimmed ? '자료가 길어서 일부 쪽은 끝이 "…(생략)"으로 잘렸다. hard에 한 줄로 적는다.\n' : ''}
 <자료>
 ${material}
 </자료>`;

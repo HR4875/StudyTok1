@@ -279,7 +279,7 @@
       return wait(function () {
         var b = Array.prototype.filter.call(D.querySelectorAll("#app button"), function (x) { return /^숏폼 만들기$/.test(x.textContent.trim()); })[0];
         return b && !b.disabled ? b : null;
-      }, 15000).then(function (b) { if (b) b.click(); busy = false; });
+      }, 15000).then(function (b) { if (b && !D.querySelector(".tgsug")) b.click(); busy = false; }); /* a long material stops at the "24–34쪽 공부해 볼까요?" proposal */
     }).catch(function () { busy = false; });
   }
   function box() {

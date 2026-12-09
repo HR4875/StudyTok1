@@ -2162,7 +2162,7 @@
   }
   /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-haiku-5-5';
-  const PLAN_SPLIT = 3, PLAN_SPLIT_MODEL = 'claude-sonnet-5-5'; /* owner 12/9: 긴 자료는 Sonnet 설계자 3명이 나눠서 동시에 */
+  const PLAN_SPLIT = 5, PLAN_SPLIT_MODEL = 'claude-sonnet-5-5'; /* owner 12/9: Sonnet 설계자 5명이 쪽을 나눠 동시에 (처음엔 3명) */
   const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
@@ -2266,8 +2266,13 @@
       const w = parseInt(c.weight, 10);
       plan.concepts.push({ id, name: s(c.name || c.title, 22), full: s(c.full, 60), what: s(c.what, 140), def: s(c.def, 160), keep: s(c.keep, 28), confuse: s(c.confuse, 90), trap: s(c.trap, 60), exam: s(c.exam, 60), hook: s(c.hook, 60), hookType: s(c.hookType, 6), answer: s(c.answer, 80), fun: s(c.fun, 70), analogy: s(c.analogy, 100), limit: s(c.limit, 60), how: s(c.how, 160), visual: s(c.visual, 220), motion: s(c.motion, 120), weight: w >= 1 && w <= 3 ? w : 2, pages: pages.slice(0, 6), qs: [...new Set(arr(c.qs).map((q) => parseInt(q, 10)).filter((q) => q > 0 && q < 1000))].slice(0, 60), span: s(c.span, 40), count: Math.max(0, Math.min(99, parseInt(c.count, 10) || 0)) });
     });
-    plan.concepts = plan.concepts.slice(0, 40);
-    if (!plan.concepts.length) throw { code: 'empty_plan' };
+    plan.concepts = plan.concepts.slice(0, 60);
+    /* 12/9 owner: every page is covered. A page with nothing to learn (표지·목차·빈 쪽) comes back in skip with a reason
+       and becomes a one-line "넘어가요" card instead of a concept. */
+    const covered = new Set(plan.concepts.flatMap((c) => c.pages));
+    plan.skip = arr(raw.skip).map((x) => ({ p: parseInt(x && (x.p || x.page || x), 10), why: s(x && (x.why || x.reason), 24) || '배울 내용이 없는 쪽' }))
+      .filter((x) => pageNums.includes(x.p) && !covered.has(x.p));
+    if (!plan.concepts.length && !plan.skip.length) throw { code: 'empty_plan' };
     return plan;
   }
   function salvagePlan(text) {
@@ -2516,15 +2521,15 @@
   /* contiguous ranges of about equal text, each at least 3 pages; short materials stay whole */
   function splitPages(pages, n) {
     const total = pages.reduce((t, p) => t + Math.max(p.chars, p.imageBlob ? 600 : 0), 0);
-    n = Math.max(1, Math.min(n | 0, Math.floor(pages.length / 3), Math.floor(total / 2500)));
+    n = Math.max(1, Math.min(n | 0, Math.floor(pages.length / 2), Math.floor(total / 1200)));
     if (n <= 1) return [pages];
     const out = []; let cur = [], acc = 0, goal = total / n;
     pages.forEach((p, i) => {
       cur.push(p); acc += Math.max(p.chars, p.imageBlob ? 600 : 0);
-      const left = pages.length - i - 1, need = (n - out.length - 1) * 3;
-      if (out.length < n - 1 && cur.length >= 3 && (acc >= goal * (out.length + 1) || left <= need) && left >= need) { out.push(cur); cur = []; }
+      const left = pages.length - i - 1, need = (n - out.length - 1) * 2;
+      if (out.length < n - 1 && cur.length >= 2 && (acc >= goal * (out.length + 1) || left <= need) && left >= need) { out.push(cur); cur = []; }
     });
-    if (cur.length) { if (cur.length < 3 && out.length) out[out.length - 1] = out[out.length - 1].concat(cur); else out.push(cur); }
+    if (cur.length) { if (cur.length < 2 && out.length) out[out.length - 1] = out[out.length - 1].concat(cur); else out.push(cur); }
     return out;
   }
   /* join part plans in page order: first part's title·material·design, every part's concepts (ids made unique, a concept
@@ -2545,7 +2550,9 @@
       plan.concepts.push(cc);
       if (key) byName[key] = { c: cc, k };
     }));
-    plan.concepts = plan.concepts.slice(0, 40);
+    plan.concepts = plan.concepts.slice(0, 60);
+    const cov = new Set(plan.concepts.flatMap((c) => c.pages));
+    plan.skip = list.flatMap((x) => x.skip || []).filter((x) => !cov.has(x.p));
     return plan;
   }
   async function planPass(o) {
@@ -2626,6 +2633,10 @@
       plan.parts = parts.length;
     }
     assignPages(plan, pages);
+    { /* a page with no text and no photo is a blank page: skip it without asking anyone */
+      const cov = new Set(plan.concepts.flatMap((c) => c.pages).concat((plan.skip || []).map((x) => x.p)));
+      plan.skip = (plan.skip || []).concat(pages.filter((p) => !cov.has(p.n) && p.chars < 20 && !p.imageBlob).map((p) => ({ p: p.n, why: '빈 쪽' })));
+    }
     plan.notes = notes.slice();
     if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}
     return { plan, usage: meter, ctx: { sample, pages, rep, maxImg, maxBytes } };

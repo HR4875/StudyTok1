@@ -346,6 +346,42 @@
   ST.storageFull = function () {
     if (pruneOldest()) toast("저장 공간이 부족해 가장 오래된 자료 1개를 정리했어요");
   };
+  /* ---------------- range to study first (12/9 owner) ----------------
+     "저 교재는 1-23까지는 인트로고 24쪽부터 본격적으로 시작. 그럼 24-34 공부해볼까요? 라고 제안하고 만드는 거지".
+     A long material is studied RANGE pages at a time. The first suggestion skips the front matter: cover, 목차/차례,
+     머리말, 이 책의 구성, 시험 안내… are found by their words (and a table of contents by its dotted leaders / runs of
+     page numbers); the main text starts at the first full page after the last such page in the front part of the book. */
+  ST.RANGE = 11;
+  var INTRO = /(목\s*차|차\s*례|CONTENTS|머\s*리\s*말|서\s*문|들어가며|들어가는\s*글|이\s*책의\s*(구성|특징|활용|차례|학습)|시험\s*(안내|정보|일정|개요)|출제\s*(기준|경향|분석)|합격\s*(전략|수기|후기)|저자\s*(소개|약력)|PREFACE|GUIDE|INFORMATION|학습\s*(계획|플랜|전략)|무료\s*(강의|동영상)|일러두기|Copyright|ISBN|발행인|펴낸)/i;
+  function introLike(t) {
+    t = String(t || "");
+    var chars = t.replace(/\s/g, "").length;
+    if (chars < 120) return "short";
+    if (INTRO.test(t.slice(0, 600))) return "word";
+    var dots = (t.match(/[·.…]{4,}\s*\d{1,3}/g) || []).length;
+    var nums = (t.match(/\s\d{1,3}(?=\s|$)/g) || []).length;
+    if (dots >= 4 || (nums >= 12 && nums * 30 > chars)) return "toc";
+    return "";
+  }
+  ST.suggestRange = function (pages, from) {
+    var ps = (pages || []).filter(function (p) { return p && p.n != null; });
+    if (!ps.length || ps.length <= ST.RANGE) return null;
+    var first = ps[0].n, last = ps[ps.length - 1].n, start = from || 0, intro = null;
+    if (!start) {
+      var front = ps.slice(0, Math.min(60, Math.max(8, Math.floor(ps.length * 0.2))));
+      var lastIntro = 0;
+      front.forEach(function (p) { var k = introLike(p.text); if (k === "word" || k === "toc") lastIntro = p.n; });
+      start = first;
+      var after = ps.filter(function (p) { return p.n > lastIntro && introLike(p.text) !== "short"; })[0];
+      if (lastIntro && after) start = after.n;
+      else { var full = ps.filter(function (p) { return !introLike(p.text); })[0]; if (full) start = full.n; }
+      if (start > first) intro = { from: first, to: start - 1 };
+    }
+    var to = Math.min(last, start + ST.RANGE - 1);
+    return { from: start, to: to, last: last, intro: intro, range: start + "-" + to };
+  };
+  ST.nextRange = function (from, last) { return from + "-" + Math.min(last, from + ST.RANGE - 1); };
+
   ST.saveText = function (doc, pages, plan) {
     var rec = { at: Date.now(), pages: {}, plan: plan || null };
     var budget = 60000;
@@ -431,6 +467,7 @@
       usd: d.usd || 0,
       model: d.model || "",
       ex: !!d.ex,
+      skip: !!d.skip,
       next: d.next ? String(d.next).slice(0, 80) : "",
       tge: d.tge && typeof d.tge === "object" ? d.tge : undefined
     };
@@ -469,12 +506,16 @@
     }
     var pdfPages = pages.map(function (n) { return { n: n, text: txt[n] || "" }; });
     var deck, usd = 0, model = "";
-    if (W.TG && typeof W.TG.generateEpisode === "function") {
+    var basic = !(W.TG && typeof W.TG.generateEpisode === "function");
+    if (!basic) {
       say("이 자료에 맞는 화면을 설계하는 중");
       var plan = (ST.getText(o.doc) || {}).plan || null;
-      deck = await W.TG.generateEpisode(Object.assign({}, o, { pdfPages: pdfPages, plan: plan }));
-      usd = (deck && deck.usd) || 0; model = (deck && deck.model) || "";
-    } else {
+      try {
+        deck = await W.TG.generateEpisode(Object.assign({}, o, { pdfPages: pdfPages, plan: plan }));
+        usd = (deck && deck.usd) || 0; model = (deck && deck.model) || "";
+      } catch (e) { if (e && e.code === "no_concept") basic = true; else throw e; }
+    }
+    if (basic) {
       say("쉬운 말 카드로 옮기는 중");
       if (!o.ask) throw new Err("이 화면에서는 Claude를 부를 수 없어요.", "NO_KEY");
       var range = pages.length ? "p." + pages[0] + (pages.length > 1 ? "–" + pages[pages.length - 1] : "") : "";
@@ -484,7 +525,7 @@
       usd = (res.usage && (res.usage.usd || 0)) || 0; model = res.model || "";
     }
     deck = normalizeDeck(deck, pages);
-    if (deck.cards.length < 2) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
+    if (deck.cards.length < (deck.skip ? 1 : 2)) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
     deck.usd = usd; deck.model = model;
     say("카드를 맞춰 보는 중");
     return { script: deck, raw: rawOf(deck), usd: usd, secs: Math.round((Date.now() - t0) / 1000), model: model, v: "tg", pages: pages };
