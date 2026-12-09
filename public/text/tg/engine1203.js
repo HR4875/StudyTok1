@@ -2368,6 +2368,10 @@
   /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-haiku-5-5';
   const PLAN_SPLIT = 5, PLAN_SPLIT_MODEL = 'claude-sonnet-5-5'; /* owner 12/9: Sonnet 설계자 5명이 쪽을 나눠 동시에 (처음엔 3명) */
+  /* owner 12/9 (요금제 1쪽 1크레딧, 4,900원 = 200쪽): 판매용은 가벼운 모드. 자료 한 범위(최대 100쪽)에 설계 1번(Sonnet, Gemini 키가
+     있으면 서버가 Gemini로), 숏폼 1편이 약 4쪽을 맡고 제작은 Haiku. ?full=1 이면 예전처럼 쪽마다 1편 + 설계자 5명. */
+  const LIGHT = !(typeof location !== 'undefined' && /[?&]full=1\b/.test(location.search || ''));
+  const LIGHT_PER = 4, LIGHT_MODEL = 'claude-sonnet-5-5';
   const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
@@ -2723,6 +2727,10 @@
   function normPages(list) {
     return arr(list).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, fig: !!(p.fig && p.imageBlob), chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
   }
+  function lightCount(nPages) {
+    const n = Math.max(1, Math.round(nPages / LIGHT_PER));
+    return { per: LIGHT_PER, n, max: Math.min(50, Math.ceil(n * 1.3) + 1) };
+  }
   /* contiguous ranges of about equal text, each at least 3 pages; short materials stay whole */
   function splitPages(pages, n) {
     const total = pages.reduce((t, p) => t + Math.max(p.chars, p.imageBlob ? 600 : 0), 0);
@@ -2796,7 +2804,7 @@
       const subScans = scans.filter((p) => sub.includes(p));
       const imgPages = maxImg ? subScans.slice(0, maxImg) : [];
       const skipped = subScans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
-      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part };
+      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part, light: LIGHT && !part ? lightCount(sub.length) : null };
       const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
       const mat = material(sub, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
       args.material = mat.text; args.trimmed = mat.cut.length > 0;
@@ -2820,10 +2828,10 @@
     /* 12/9 owner: "자료 읽기, 개념 찾기가 너무 오래 걸린다. 소넷 에이전트 3명이 동시에". A long material is cut into up to
        PLAN_SPLIT contiguous page ranges of about equal text; each range gets its own designer (PLAN_SPLIT_MODEL) and they run
        at the same time. Each writes only its own range's concepts; the plans are joined in page order. */
-    const parts = o.split === false ? [pages] : splitPages(pages, o.split || PLAN_SPLIT);
+    const parts = o.split === false || (LIGHT && !o.split) ? [pages] : splitPages(pages, o.split || PLAN_SPLIT);
     let plan;
     if (parts.length === 1) {
-      const one = await designOne(pages, null, PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
+      const one = await designOne(pages, null, LIGHT ? LIGHT_MODEL : PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
       plan = one.plan; notes.push(...one.notes);
     } else {
       const texts = parts.map(() => '');
@@ -2895,7 +2903,7 @@
   /* ---------------- public API ---------------- */
   const API = {
     version: VERSION,
-    mount, generate, planPass, batchPass, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;

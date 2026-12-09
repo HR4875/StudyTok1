@@ -100,7 +100,7 @@
     TONE, SVG, FALLBACKS, LISTS, SHORT,
 
     /* PASS 1 — 읽고 생각하기 + 이 자료만을 위한 시각 설계 */
-    plan({ title, pageFrom, pageTo, material, imagePages, figPages, figRead, skipped, trimmed, part }) {
+    plan({ title, pageFrom, pageTo, material, imagePages, figPages, figRead, skipped, trimmed, part, light }) {
       return `[[TGE1203:PLAN]]
 너는 StudyTok의 학습 설계자이자 시각 디자이너다. StudyTok은 학습자가 올린 자료로 세로 숏폼(넘겨 보는 한 장짜리 설명 카드) 피드를 만든다. 카드마다 큰 제목, 네가 직접 설계한 그림 하나, 짧은 설명이 있다.
 정해진 디자인 메뉴는 없다. 이 자료를 처음 보는 사람처럼 읽고, 이 자료에 딱 맞는 시각 언어를 처음부터 설계한다.
@@ -135,7 +135,7 @@ ${TONE}
 
 ${LISTS}
 
-개념 수(owner 12/9): 1쪽 = 개념 1개 = 숏폼 1편. 건너뛸 쪽(skip)이 아니면 쪽마다 정확히 개념 하나를 만들고 pages에는 그 쪽 하나만 적는다(최대 40개). name은 그 쪽의 주제, what·def·keep·trap에는 그 쪽에 나온 정의·수치·조건·사례를 하나도 빼지 않고 담는다. 
+${light ? `개념 수(가벼운 모드, owner 12/9): 숏폼 1편이 약 ${light.per}쪽을 맡는다. 건너뛸 쪽(skip)이 아니면 이어진 쪽 2~6쪽을 주제 하나로 묶어 개념 하나를 만들고 pages에는 묶은 쪽을 모두 적는다(개념 약 ${light.n}개, 최대 ${light.max}개). name은 묶은 쪽들의 주제, what·def·keep·trap에는 그 쪽들에 나온 핵심 정의·수치·조건·사례를 담는다. 시험에 나올 내용이 한 쪽에 몰려 있으면 그 쪽 하나만 개념으로 써도 된다. ` : `개념 수(owner 12/9): 1쪽 = 개념 1개 = 숏폼 1편. 건너뛸 쪽(skip)이 아니면 쪽마다 정확히 개념 하나를 만들고 pages에는 그 쪽 하나만 적는다(최대 40개). name은 그 쪽의 주제, what·def·keep·trap에는 그 쪽에 나온 정의·수치·조건·사례를 하나도 빼지 않고 담는다. `}
 skip은 정의·용어·공식·사례·비교가 한 줄도 없는 쪽(표지·빈 쪽·광고·색인, 쪽 번호만 나열한 목차)에만 쓴다. {"p":쪽,"why":"표지"}처럼 이유 ≤10자로 적는다. 개요·학습목표·들어가며 쪽이라도 정의나 개념이 한 줄이라도 있으면 skip하지 말고 개념으로 만든다. 애매하면 개념으로 만든다. 모든 쪽은 concepts의 pages나 skip 중 한 곳에 반드시 나온다.
 개념 이름 ≤16자(긴 정식 이름은 full에).
 출력: JSON 하나만. 다른 말은 쓰지 않는다. 키 순서를 지킨다. qs·span·count는 해당될 때만.
@@ -168,7 +168,7 @@ ${figs && figs.length ? `${figs.map((p) => 'p.' + p).join(', ')}는 그림·도�
       const quizN = Math.max(1, Math.round(concepts.filter((c) => !c.span).length / 2.5), traps, Math.round(listItems / 3.5));
       const key = plan.material && plan.material.key;
       return `[[TGE1203:BATCH ids=${concepts.map((c) => c.id).join(',')}]]
-너는 쇼츠 썰 채널 작가다. 아래 개념마다(= 자료 한 쪽마다) 30~40초짜리 세로 쇼츠 한 편을 만든다. 정해진 양식·디자인 틀은 없다. 그 쪽을 읽고 그 쪽만을 위해 처음부터 설계한다.
+너는 쇼츠 썰 채널 작가다. 아래 개념마다(= 자료 한 쪽 또는 이어진 몇 쪽마다) 30~40초짜리 세로 쇼츠 한 편을 만든다. 정해진 양식·디자인 틀은 없다. 그 쪽을 읽고 그 쪽만을 위해 처음부터 설계한다.
 
 할 일은 두 가지뿐이다.
 1. 썰 준비: 그 쪽에서 읽은 개념을 쉽고 재밌고 자극적인 썰로 풀어 설명한다. 듣는 사람이 "뭐야 이거?" 하고 끝까지 보게. 주인공·사건·반전은 자료의 분야와 그 쪽 내용에서 나온다(설계의 story가 있으면 그것을 살린다). 그 쪽의 정의·조건·수치·사례는 하나도 빼거나 틀리지 않는다. 자료에 없는 사실을 지어내지 않는다(가정 장면은 "만약"으로).

@@ -230,6 +230,13 @@
     });
     (rangePages || []).forEach(function (p) {
       if (cov[p]) return; cov[p] = 1;
+      /* light mode (owner 12/9, 1쪽 1크레딧): a page the designer left out rides with the nearest short instead of costing
+         a short of its own */
+      if (E.LIGHT) {
+        var best = null, bd = 1e9;
+        eps.forEach(function (e) { if (e.skip || e.miss || !e.ids.length) return; e.pages.forEach(function (q) { var d = Math.abs(q - p); if (d < bd) { bd = d; best = e; } }); });
+        if (best && bd <= 3) { best.pages = best.pages.concat([p]).sort(function (a, b) { return a - b; }); return; }
+      }
       eps.push({ ids: [], names: [], pages: [p], title: "p." + p, miss: true, at: p - 0.4 });
     });
     eps.sort(function (a, b) { return a.at - b.at; });

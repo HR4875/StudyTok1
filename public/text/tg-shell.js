@@ -351,7 +351,8 @@
      A long material is studied RANGE pages at a time. The first suggestion skips the front matter: cover, 목차/차례,
      머리말, 이 책의 구성, 시험 안내… are found by their words (and a table of contents by its dotted leaders / runs of
      page numbers); the main text starts at the first full page after the last such page in the front part of the book. */
-  ST.RANGE = 11;
+  /* owner 12/9 요금제(1쪽 1크레딧): 가벼운 모드는 한 범위를 100쪽까지 한 번에 설계한다. ?full=1 이면 예전 11쪽 */
+  ST.RANGE = /[?&]full=1\b/.test(W.location && W.location.search || "") ? 11 : 100;
   var INTRO = /(목\s*차|차\s*례|CONTENTS|머\s*리\s*말|서\s*문|들어가며|들어가는\s*글|이\s*책의\s*(구성|특징|활용|차례|학습)|시험\s*(안내|정보|일정|개요)|출제\s*(기준|경향|분석)|합격\s*(전략|수기|후기)|저자\s*(소개|약력)|PREFACE|GUIDE|INFORMATION|학습\s*(계획|플랜|전략)|무료\s*(강의|동영상)|일러두기|Copyright|ISBN|발행인|펴낸)/i;
   function introLike(t) {
     t = String(t || "");
@@ -377,7 +378,7 @@
 
   ST.saveText = function (doc, pages, plan) {
     var rec = { at: Date.now(), pages: {}, plan: plan || null };
-    var budget = 60000;
+    var budget = 160000;
     (pages || []).forEach(function (p) { if (budget > 0) { var t = String(p.text || "").slice(0, budget); rec.pages[p.n] = t; budget -= t.length; } });
     if (!ls(TK + doc, rec)) { if (pruneOldest()) { toast("저장 공간이 부족해 가장 오래된 자료 1개를 정리했어요"); ls(TK + doc, rec); } }
     mem[doc] = rec;
