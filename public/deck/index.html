@@ -215,6 +215,18 @@ body:hover #nav{opacity:1}
 .wf-v.neg{color:var(--coral)}.wf-v.res{color:var(--blue);font-size:38px;top:8px}
 .mb{display:grid;grid-template-columns:28px 1fr auto;align-items:center;gap:12px;font-size:22px;font-weight:800;color:var(--mute)}.mb i{display:block;height:30px;width:var(--w);max-width:100%;background:var(--bs);border-radius:8px;box-shadow:inset 0 0 0 3px #B9D2F2}.mb b{color:var(--ink);font-size:26px}
 .fm{margin:6px 0 0;font-size:26px;font-weight:850;color:var(--blue)}
+.chip.sm{font-size:16px;padding:2px 10px;border-width:2px}
+.ph-slot{width:280px;height:200px;flex:none;border:3px dashed #C9D1DB;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--mute);background:#FAFBFC}
+.ph-slot b{font-size:22px;color:var(--body)}.ph-slot span{font-size:18px;font-weight:700}
+.pl{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.pl table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.pl th{font-size:20px;font-weight:800;color:var(--mute);text-align:right;padding:0 0 8px}
+.pl td{font-size:21px;font-weight:700;color:var(--body);padding:9px 0;border-top:1.5px solid var(--line);text-align:right;white-space:nowrap}
+.pl td:first-child{text-align:left;color:var(--ink);font-weight:800}
+.pl tr.top td{color:var(--ink);font-weight:850}
+.pl tr.op td{border-top:3px solid var(--ink);font-size:24px;font-weight:850;color:var(--blue)}
+.pl tr.op td.neg{color:var(--coral)}.pl tr.op small{display:block;font-size:15px;color:var(--mute);margin-top:2px}
+.pl td+td{padding-left:16px}
 .dbg{width:300px;border-radius:28px;overflow:hidden;box-shadow:0 30px 60px -28px rgba(10,40,90,.45);border:1px solid var(--line)}
 .dbg img{display:block;width:100%}
 /* AI 협업 세로 카드 */
@@ -403,12 +415,12 @@ td b{font-weight:800}
   </div>
   <p class="src">위치 기준: 화면 형식(문서·탭 / 피드 / 숏폼 한 장)과 넣는 자료(내 PDF / 남의 콘텐츠) · 12/3(NotebookLM·Scrolled)·12/9(유니브 AI) 팀원 직접 확인 · 62만 가입: 회사 주장</p>
 </section>
-<section class="s" id="p6" data-ch="2" data-who="김석휘" data-sec="40" data-steps="5" data-notes="숏폼 보던 손동작을 그대로 공부로|올린다 → 넘긴다 → 바로 푼다 → 다시 본다|4번: 교재 정독 후 복습용으로도 쓴다 (교재 대신이 아니라 교재 다음)|2번 화면은 다른 강의(파생증권론) 예시 · 쇼츠 화면·목소리는 설정에서 끔|기술 질문 오면: PDF 서버 저장 안 함, 로그인 없음">
+<section class="s" id="p6" data-ch="2" data-who="김석휘" data-sec="40" data-steps="5" data-notes="숏폼 보던 손동작을 그대로 공부로|올린다 → 넘긴다 → 바로 푼다 → 다시 본다|4번: 교재 정독 후 복습용으로도 쓴다 (교재 대신이 아니라 교재 다음)|예시는 전부 공급사슬관리 9강(EOQ) · 쇼츠 화면·썰 목소리 켜고 끄기 가능|기술 질문 오면: PDF 서버 저장 안 함, 로그인 없음">
   <p class="eb a"><i>Solution.</i> <b>Upload, swipe, solve.</b></p>
   <h2 class="a" style="--d:1">올리고, 넘기고, <b>바로 푼다</b></h2>
   <div class="how">
     <div class="st a" style="--d:2"><div class="ph"><img src="img/app-upload.jpg" alt="올리기 화면"></div><h3><em>1</em>올린다</h3><p>PDF·워드·사진<br>긴 파일은 범위 나눠서</p></div>
-    <div class="st a" style="--d:3"><div class="ph"><img src="img/app-shorts-1209.jpg" alt="쇼츠 화면 개념 카드"></div><h3><em>2</em>넘긴다</h3><p>쇼츠 화면에 개념 하나<br>썰 목소리 · 원문 쪽수</p></div>
+    <div class="st a" style="--d:3"><div class="ph"><img src="img/app-card-eoq.jpg" alt="9강 EOQ 개념 카드 화면"></div><h3><em>2</em>넘긴다</h3><p>한 장에 개념 하나<br>원문 쪽수 · 쇼츠 화면도 가능</p></div>
     <div class="st a" style="--d:4"><div class="ph"><img src="img/app-quiz-wrong-c.jpg" alt="퀴즈 오답 화면"></div><h3><em>3</em>바로 푼다</h3><p>편이 끝나면 퀴즈<br>틀리면 그 자리에서 해설</p></div>
     <div class="st a" style="--d:5"><div class="ph"><img src="img/app-retry-c.jpg" alt="다시 도전 화면"></div><h3><em>4</em>다시 본다</h3><p>틀린 건 3장 뒤 · 다음 날 출제<br>교재 정독 후 복습용으로도</p></div>
   </div>
@@ -433,26 +445,28 @@ td b{font-weight:800}
 </section>
 
 <!-- 수익 -->
-<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="50" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 (1년, 광고 없음)|자료 1개 55크레딧(30쪽까지), 넘는 쪽은 1쪽 1크레딧 → 40쪽 자료 약 3개|팩 하나 팔면: 부가세·수수료·AI 원가 빼고 2,246원(50%)|AI 원가는 Opus로 직접 만들며 잰 실측: 자료 1개 487·496·592원, 콘솔 잔액과 일치|72쪽 자료면 64%, 가장 불리해도 42% · 손익분기 월 24팩(가정)">
+<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = 범위 2개(11쪽씩), 숏폼 약 50편|처음 1개월 무료 체험(예시 + 내 자료 6쪽)|팩 하나: 부가세·카드·AI 원가 빼고 3,015원(62%), 원가 최대여도 58%|AI 원가는 실측: 설계 7회·숏폼 42편 → 범위 1개 634원|한 달로 보면 체험·환불·서버비까지 빼야 진짜 손익 → 30팩 적자, 100팩 +5만, 300팩 +31만|손익분기 월 62팩(전환 4% 가정), 전환 10%면 35팩">
   <p class="eb a"><i>Business model.</i> <b>Pay only at exam time.</b></p>
-  <h2 class="a" style="--d:1">200크레딧에 4,900원, <b>남는 돈 50%</b></h2>
-  <div class="row" style="flex:1;gap:56px;margin:34px 0 56px;align-items:center">
-    <div class="a" style="--d:2;flex:none;display:flex;flex-direction:column;align-items:center;gap:14px"><div class="dbg" style="width:300px"><img src="img/price2.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원, 자료 1개 55크레딧"></div><p class="lab" style="font-size:24px">실제 앱 요금제 <span class="chip real">실제</span></p></div>
-    <div class="wf" data-f="1" style="--nc:220px">
-      <p class="tag" style="font-size:26px;margin-bottom:8px">팩 1개를 팔면 <span style="color:var(--mute);font-weight:700">(40쪽 자료 3개)</span></p>
-      <div class="wf-r"><p class="wf-n">판매가 </p><div class="wf-t"><i class="wf-b base" style="left:0px;--w:460px;transition-delay:0.15s"></i><span class="wf-v base" style="left:474px">4,900</span></div></div><div class="wf-r"><p class="wf-n">부가세 <span class="chip real">실제</span></p><div class="wf-t"><i class="wf-b neg" style="left:418px;--w:42px;transition-delay:0.40s"></i><span class="wf-v neg" style="left:474px">−445</span></div></div><div class="wf-r"><p class="wf-n">카드 수수료 <span class="chip real">실제</span></p><div class="wf-t"><i class="wf-b neg" style="left:402px;--w:16px;transition-delay:0.65s"></i><span class="wf-v neg" style="left:432px">−172</span></div></div><div class="wf-r"><p class="wf-n">AI 원가 <span class="chip real">실측</span></p><div class="wf-t"><i class="wf-b neg" style="left:211px;--w:191px;transition-delay:0.90s"></i><span class="wf-v neg" style="left:416px">−2,037</span></div></div><div class="wf-r"><p class="wf-n">남는 돈 </p><div class="wf-t"><i class="wf-b res" style="left:0px;--w:211px;transition-delay:1.15s"></i><span class="wf-v res" style="left:225px">2,246</span></div></div>
-      <p class="lab" style="font-size:26px;margin-top:18px">72쪽 자료면 <b style="color:var(--ink)">64%</b> · 가장 불리하게 써도 <b style="color:var(--ink)">42%</b> 남음 · 손익분기 월 24팩 <span class="chip ass">가정</span></p>
+  <h2 class="a" style="--d:1">한 팩 4,900원에 62% 남고, <b>월 62팩부터 흑자</b></h2>
+  <div class="row" style="flex:1;gap:40px;margin:30px 0 20px;align-items:stretch">
+    <div class="a col" style="--d:2;flex:none;width:280px;gap:14px;align-items:center;justify-content:center">
+      <div class="dbg" style="width:280px"><img src="img/price3.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원, 범위 2개, 처음 1개월 무료 체험"></div>
+      <p class="lab" style="font-size:22px;margin:0">실제 앱 요금제 <span class="chip real sm">실제</span></p>
+      <div class="ph-slot"><b>디버그 창 캡처</b><span>발표 전 교체</span></div>
+      <p class="lab" style="font-size:20px;margin:0;text-align:center">AI 원가 실측 · 범위 1개 634원</p>
     </div>
-    <div data-f="2" class="card" style="flex:none;width:380px;gap:16px;padding:34px 36px">
-      <p class="tag" style="font-size:24px;margin:0">Opus로 직접 잰 AI 원가 <span class="chip real">실측</span></p>
-      <p class="lab" style="font-size:22px;margin:0">자료 1개를 만들 때마다</p>
-      <div class="mb"><span>1</span><i style="--w:148px"></i><b>487원</b></div>
-      <div class="mb"><span>2</span><i style="--w:151px"></i><b>496원</b></div>
-      <div class="mb"><span>3</span><i style="--w:180px"></i><b>592원</b></div>
-      <div style="border-top:2px dashed var(--line);padding-top:16px;margin-top:4px"><p class="lab" style="font-size:22px;margin:0">콘솔 잔액 <b style="color:var(--ink)">$3.56 → $2.48</b></p><p class="lab" style="font-size:22px;margin:6px 0 0">= 앱 기록 <b style="color:var(--blue)">$1.09</b>와 일치</p></div>
+    <div class="wf" data-f="1" style="--nc:200px;flex:none;width:690px;justify-content:center">
+      <p class="tag" style="font-size:26px;margin-bottom:6px">팩 1개를 팔면 <span style="color:var(--mute);font-weight:700">(범위 2개 · 숏폼 약 50편)</span></p>
+      <div class="wf-r"><p class="wf-n">판매가</p><div class="wf-t"><i class="wf-b base" style="left:0px;--w:400px;transition-delay:0.15s"></i><span class="wf-v base" style="left:414px">4,900</span></div></div><div class="wf-r"><p class="wf-n">부가세 <span class="chip real sm">실제</span></p><div class="wf-t"><i class="wf-b neg" style="left:364px;--w:36px;transition-delay:0.4s"></i><span class="wf-v neg" style="left:414px">−445</span></div></div><div class="wf-r"><p class="wf-n">카드 수수료 <span class="chip real sm">실제</span></p><div class="wf-t"><i class="wf-b neg" style="left:350px;--w:14px;transition-delay:0.65s"></i><span class="wf-v neg" style="left:378px">−172</span></div></div><div class="wf-r"><p class="wf-n">AI 원가 <span class="chip real sm">실측</span></p><div class="wf-t"><i class="wf-b neg" style="left:247px;--w:103px;transition-delay:0.9s"></i><span class="wf-v neg" style="left:364px">−1,267</span></div></div><div class="wf-r"><p class="wf-n">남는 돈</p><div class="wf-t"><i class="wf-b res" style="left:0px;--w:246px;transition-delay:1.15s"></i><span class="wf-v res" style="left:260px">3,015</span></div></div>
+      <p class="lab" style="font-size:22px;margin-top:14px">AI 원가 = 범위 634원 × 2 (실측 + 여유 10%)<br>원가가 가장 클 때도 <b style="color:var(--ink)">58%</b> 남음</p>
+    </div>
+    <div class="pl" data-f="2">
+      <p class="tag" style="font-size:26px;margin:0 0 10px">한 달로 보면 <span class="chip ass sm">팩 수 가정</span></p>
+      <table><thead><tr><th></th><th>30팩</th><th>100팩</th><th>300팩</th></tr></thead><tbody><tr class="top"><td>매출</td><td>147,000</td><td>490,000</td><td>1,470,000</td></tr><tr class=""><td>부가세·카드 <span class="chip real sm">실제</span></td><td>−18,538</td><td>−61,793</td><td>−185,380</td></tr><tr class=""><td>AI 원가 <span class="chip real sm">실측</span></td><td>−38,015</td><td>−126,715</td><td>−380,145</td></tr><tr class=""><td>무료 체험 <span class="chip ass sm">전환 4%</span></td><td>−48,855</td><td>−162,851</td><td>−488,554</td></tr><tr class=""><td>환불 충당 <span class="chip ass sm">2%</span></td><td>−2,940</td><td>−9,800</td><td>−29,400</td></tr><tr class=""><td>서버·DB 등 고정비</td><td>−79,792</td><td>−79,792</td><td>−79,792</td></tr><tr class="op"><td>영업이익</td><td class="neg">−41,140<small>−28%</small></td><td>+49,048<small>이익률 10%</small></td><td>+306,728<small>이익률 21%</small></td></tr></tbody></table>
+      <p class="lab" style="font-size:19px;margin:12px 0 0;line-height:1.45">고정비 월 79,792원 = Vercel Pro 29,000 · Supabase Pro 36,250 · PG 관리비 9,167(가정) · 면허세 3,375 · 도메인 2,000<br>손익분기: 체험 전환 4%면 <b style="color:var(--ink)">62팩</b> · 7%면 40팩 · 10%면 35팩</p>
     </div>
   </div>
-  <p class="src">실제: 요금제 화면, 부가세 10%, 카드 수수료 · 실측: Opus로 만든 자료 3개 원가, Claude 콘솔 잔액 감소분과 일치 · 가정: 사용 패턴(40쪽 자료 3개), 손익분기 월 24팩(팩당 순기여 1,419원) · 무료 체험 첫 자료 1개 20쪽, 친구 초대 둘 다 50크레딧</p>
+  <p class="src">실제: 요금제 화면, 부가세 10%, 카드 수수료 3.2%+VAT, Vercel·Supabase 요금 · 실측: 설계 7회($0.27~0.40)·숏폼 42편(편당 약 3.5원), 환율 1,450원 · 가정: 팩 수, 체험 1명 65원(6쪽·숏폼 10편)·전환 4%, 환불 2%, PG 관리비 · 간이과세면 부가세 3%로 팩당 약 300원 더 남음(세무사 확인 전)</p>
 </section>
 
 <!-- 11 AI 협업 -->
@@ -500,7 +514,7 @@ td b{font-weight:800}
   <div class="rt">
     <div></div><div class="rq a" style="--d:2">믿을 수 있나</div><div class="rq a" style="--d:3">끝까지 쓰나</div><div class="rq a" style="--d:4">왜 StudyTok</div><div class="rq a" style="--d:5">계속 굴러가나</div>
     <div class="rh" data-f="1">지금 대응</div>
-    <div class="ra" data-f="1">카드마다 원문 쪽, 확인 안 된 장면은 걸러냄</div><div class="ra" data-f="1">75초 상한, 10초 뒤 답<br>소리는 설정에서 끔</div><div class="ra" data-f="1">재미로 들어와, 범위를 끝내고 나간다</div><div class="ra" data-f="1">텍스트로 원가 절감, 파일 저장 안 함</div>
+    <div class="ra" data-f="1">카드마다 원문 쪽, 확인 안 된 장면은 걸러냄</div><div class="ra" data-f="1">75초 상한, 10초 뒤 답<br>소리는 설정에서 끔</div><div class="ra" data-f="1">재미로 들어와, 범위를 끝내고 나간다</div><div class="ra" data-f="1">원가를 실측해 값 매김, 파일 저장 안 함</div>
     <div class="rh" data-f="2" style="color:var(--coral)">아직 남은 것</div>
     <div class="rl2" data-f="2">정확도는 시연 자료로만 확인</div><div class="rl2" data-f="2">실제 학생 테스트 전</div><div class="rl2" data-f="2">“안심을 준다”는 아직 가설</div><div class="rl2" data-f="2">지불 의향 미확인</div>
   </div>
