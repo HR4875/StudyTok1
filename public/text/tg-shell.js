@@ -99,7 +99,7 @@
   /* ---------------- prefs (text feed only; speed/sound/review stay in the bundle's film.prefs) ---------------- */
   var PK = "st.tg.prefs";
   /* memo: 추가 정보 여는 법 (both | swipe | button, owner 12/4 A/B test); dev: 카드 개발 정보. Stored pace / speed are ignored. */
-  var prefDefault = { tts: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
+  var prefDefault = { tts: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
   ST.pref = function (k, v) {
     var p = Object.assign({}, prefDefault, ls(PK) || {});
     if (arguments.length === 1) return p[k];

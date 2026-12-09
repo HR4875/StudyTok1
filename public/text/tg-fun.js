@@ -39,6 +39,7 @@
       if (!cur || keyOf(cur) !== keyOf(info)) return;
       var n = D.createElement("div"); n.className = "tgsfx" + (cls ? " " + cls : ""); n.textContent = text; n.setAttribute("aria-hidden", "true");
       el.appendChild(n); setTimeout(function () { n.remove(); }, 1300);
+      try { if (ST.sound) ST.sound(text, cls); } catch (e) {}
     }, delay || 0);
   }
   function punch(info, delay) {
@@ -160,6 +161,7 @@
     return out.filter(function (x) { return x.replace(/[.\s]/g, ""); });
   }
   var spk = 0;
+  function vev(d) { try { W.dispatchEvent(new CustomEvent("st-voice", { detail: d })); } catch (e) {} }
   function caption(txt) {
     var el = cur && host(cur); if (!el) return;
     var c = el.querySelector(".tgcap2");
@@ -177,8 +179,8 @@
       var u = new SpeechSynthesisUtterance(ph);
       u.lang = "ko-KR"; if (koVoice) u.voice = koVoice;
       u.rate = rate(); u.pitch = 1.06;
-      u.onstart = function () { if (my === spk) caption(ph); };
-      if (i === all.length - 1) u.onend = function () { if (my === spk) setTimeout(function () { if (my === spk) caption(""); }, 700); };
+      u.onstart = function () { if (my === spk) { caption(ph); vev({ i: i, n: all.length }); } };
+      if (i === all.length - 1) u.onend = function () { if (my === spk) { vev({ done: true }); setTimeout(function () { if (my === spk) caption(""); }, 700); } };
       try { SS.speak(u); } catch (e) {}
     });
   }

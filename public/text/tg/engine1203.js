@@ -1319,6 +1319,7 @@
     else if (typeof an === 'string' && an.trim()) sh.an = { t: clampS(an, 48), limit: clampS(raw.limit, 48) };
     sh.extra = clampS(raw.extra, 64);
     if (raw.calm) sh.calm = true; // tragedy case: the app adds no memes, mascot or sfx
+    if (!sh.calm) { const cm = arr(raw.cmts || raw.comments).map((x) => clampS(plain(x), 32)).filter(Boolean).slice(0, 2); if (cm.length) sh.cmts = cm; } // 커뮤 댓글 (tg-shorts)
     const s = raw.source || raw.src;
     if (s && num(s.page !== undefined ? s.page : s.p, 0) > 0) sh.src = { p: num(s.page !== undefined ? s.page : s.p, 1) | 0, q: clampS(s.quote !== undefined ? s.quote : s.q, 170) };
     // quiz
