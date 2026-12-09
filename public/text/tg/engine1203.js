@@ -2404,22 +2404,39 @@
     m.usd = Math.round(((m.usd || 0) + (inp * pr[0] + outp * pr[1]) / 1e6) * 1e6) / 1e6;
     m.model = model; m.est = true;
   }
+  /* 12/9 owner: "아티팩트 오른쪽에 별도의 디버그 창" — every Claude call is announced as a window 'st-ai' event
+     (start / end / error, with its tag, time, size and estimated cost) for tg-debug.js. Nothing is sent anywhere. */
+  let AI_SEQ = 0;
+  function aiEv(d) { try { window.dispatchEvent(new CustomEvent('st-ai', { detail: d })); } catch (e) {} }
   async function askJSON(sample, prompt, o) {
     o = Object.assign({ model: MODEL }, o || {});
     const meter = o.meter; delete o.meter;
+    const tag = o.tag || ''; delete o.tag;
     const nImg = arr(o.images).length;
+    const id = ++AI_SEQ, t0 = Date.now(), mine = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const add = (mdl, out, rl) => { meterAdd(meter, mdl, prompt, out, nImg, rl); meterAdd(mine, mdl, prompt, out, nImg, rl); };
+    aiEv({ id, ev: 'start', tag, model: o.model, tier: o.modelTier || '', inBytes: typeof prompt === 'string' ? utf8(prompt) : 0, imgs: nImg, t: t0 });
+    const end = (v, mdl) => aiEv({ id, ev: 'end', tag, model: mdl || o.model, ms: Date.now() - t0, usd: mine.usd, inTok: mine.input, outTok: mine.output, real: !!mine.real, out: v });
     let real = null, realModel = '';
     o.onUsage = (u, mdl) => { real = u; realModel = mdl || ''; };
-    if (typeof sample.json === 'function') {
-      let v;
-      try { v = await sample.json(prompt, o); }
-      catch (e) { if (e && (real || (e.code === 'invalid_json' && e.text))) meterAdd(meter, realModel || o.model, prompt, e.text || '', nImg, real); throw e; }
-      meterAdd(meter, realModel || o.model, prompt, JSON.stringify(v), nImg, real);
+    try {
+      if (typeof sample.json === 'function') {
+        let v;
+        try { v = await sample.json(prompt, o); }
+        catch (e) { if (e && (real || (e.code === 'invalid_json' && e.text))) add(realModel || o.model, e.text || '', real); throw e; }
+        add(realModel || o.model, JSON.stringify(v), real);
+        end(v, realModel);
+        return v;
+      }
+      const r = await sample(prompt, o);
+      add(realModel || (r && r.modelApplied) || o.model, r && r.text, real || (r && r.usage));
+      const v = parseJSONLoose(r && r.text);
+      end(v, realModel || (r && r.modelApplied));
       return v;
+    } catch (e) {
+      aiEv({ id, ev: 'error', tag, ms: Date.now() - t0, usd: mine.usd, code: e && (e.code || e.name || ''), message: e && e.message ? String(e.message).slice(0, 200) : '', text: e && e.text ? String(e.text).slice(0, 3000) : '' });
+      throw e;
     }
-    const r = await sample(prompt, o);
-    meterAdd(meter, realModel || (r && r.modelApplied) || o.model, prompt, r && r.text, nImg, real || (r && r.usage));
-    return parseJSONLoose(r && r.text);
   }
   function repeatedLines(pages) {
     const count = {};
@@ -2801,7 +2818,7 @@
         const grp = scans.slice(i, i + maxImg);
         if (o.onStatus) try { o.onStatus(`손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`); } catch (e) {}
         let res;
-        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob), meter }); }
+        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob), meter, tag: '사진 읽기 p.' + grp.map((p) => p.n).join(',') }); }
         catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
         arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { const got = String(it.text).slice(0, 9000); pg.text = pg.fig && pg.text.trim() ? (pg.text.trim() + '\n[사진에서 읽은 내용]\n' + got).slice(0, 12000) : got; pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
       }
@@ -2822,7 +2839,7 @@
       const nts = [];
       if (mat.cut.length) nts.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
       if (skipped.length) nts.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-      const po = { meter, signal: o.signal, model, modelTier: o.planTier || (LIGHT ? 'default' : 'complex'), onText };
+      const po = { meter, signal: o.signal, model, modelTier: o.planTier || (LIGHT ? 'default' : 'complex'), onText, tag: '설계 p.' + sub[0].n + (sub.length > 1 ? '–' + sub[sub.length - 1].n : '') };
       if (o.fresh) po.cache = false;
       if (imgPages.length) po.images = imgPages.map((p) => p.imageBlob);
       let raw;
@@ -2909,7 +2926,7 @@
     const m2 = material(usePages.length ? usePages : pages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => arr(c.pages)[0]).filter(Boolean), bargs.imagePages);
     bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
     const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
-    const bo = { meter, signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default' };
+    const bo = { meter, signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default', tag: '작성 p.' + (pnums.length ? pnums[0] + (pnums.length > 1 ? '–' + pnums[pnums.length - 1] : '') : '?') };
     if (o.fresh) bo.cache = false;
     if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
     let res;

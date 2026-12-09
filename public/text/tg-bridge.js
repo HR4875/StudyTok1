@@ -426,6 +426,8 @@
      designer first checks only its own page for a figure (figChecker, in its own lane), and TG.plan returns as soon as
      the first page's design is in. generateEpisode then waits only for its own page's design. */
   var LAZY = {};
+  /* status lines also go to the debug window (tg-debug.js) */
+  function dbgSay(f) { return function (m) { try { W.dispatchEvent(new CustomEvent("st-dbg", { detail: { msg: String(m) } })); } catch (e) {} if (f) f(m); }; }
   function figChecker(doc) {
     var pdf = doc && ST.pdfDoc ? ST.pdfDoc(doc) : null;
     if (!pdf || !ST.pdfOps) return null;
@@ -515,7 +517,7 @@
 
   TG.plan = async function (pdfPages, range, title, ctx) {
     ctx = ctx || {};
-    var say = ctx.onMsg || function () {};
+    var say = dbgSay(ctx.onMsg);
     var pages = (pdfPages || []).map(function (p) { return { n: p.n, text: String(p.text || "") }; });
     var imgs = (ctx.images || []).map(toBlob).filter(Boolean);
     if (imgs.length) {
@@ -592,7 +594,7 @@
   }
 
   TG.generateEpisode = async function (o) {
-    var say = o.onMsg || function () {};
+    var say = dbgSay(o.onMsg);
     var meta = (o.plan && o.plan.plan ? o.plan : null) || (MEM.last && o.doc && MEM.byDoc && MEM.byDoc[o.doc]) || null;
     if (!meta && MEM.last && LIVE && LIVE.pid === MEM.last.pid) meta = MEM.last;
     var k = (o.ctx && +o.ctx.k) || 0, usd0 = 0;
