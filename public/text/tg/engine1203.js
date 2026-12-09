@@ -2373,7 +2373,14 @@
   /* owner 12/9 (요금제 1쪽 1크레딧, 4,900원 = 200쪽): 판매용은 가벼운 모드. 자료 한 범위(최대 100쪽)에 설계 1번(Sonnet, Gemini 키가
      있으면 서버가 Gemini로), 숏폼 1편이 약 4쪽을 맡고 제작은 Haiku. ?full=1 이면 예전처럼 쪽마다 1편 + 설계자 5명. */
   const LIGHT = !(typeof location !== 'undefined' && /[?&]full=1\b/.test(location.search || ''));
-  const LIGHT_PART_PAGES = 8, LIGHT_PART_MAX = 14;
+  const LIGHT_POOL = 16; /* 쪽마다 설계자: 한 번에 16명까지 동시에 */
+  /* run fn over items with at most n in flight; results keep item order */
+  async function pool(items, n, fn) {
+    const out = new Array(items.length); let next = 0;
+    async function lane() { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, lane));
+    return out;
+  }
   const LIGHT_PER = 4, LIGHT_MODEL = 'claude-haiku-5-5'; /* owner 12/9: "설계도 하이쿠가 다 하자" (default tier, Gemini 안 거침) */
   const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
@@ -2766,7 +2773,7 @@
       plan.concepts.push(cc);
       if (key) byName[key] = { c: cc, k };
     }));
-    plan.concepts = plan.concepts.slice(0, 60);
+    plan.concepts = plan.concepts.slice(0, 200);
     const cov = new Set(plan.concepts.flatMap((c) => c.pages));
     plan.skip = list.flatMap((x) => x.skip || []).filter((x) => !cov.has(x.p));
     return plan;
@@ -2807,7 +2814,7 @@
       const subScans = scans.filter((p) => sub.includes(p));
       const imgPages = maxImg ? subScans.slice(0, maxImg) : [];
       const skipped = subScans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
-      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part, light: LIGHT ? lightCount(sub.length) : null };
+      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part, light: LIGHT ? (sub.length === 1 ? { per: 1, n: 1, max: 2 } : lightCount(sub.length)) : null };
       const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
       const mat = material(sub, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
       args.material = mat.text; args.trimmed = mat.cut.length > 0;
@@ -2831,9 +2838,9 @@
     /* 12/9 owner: "자료 읽기, 개념 찾기가 너무 오래 걸린다. 소넷 에이전트 3명이 동시에". A long material is cut into up to
        PLAN_SPLIT contiguous page ranges of about equal text; each range gets its own designer (PLAN_SPLIT_MODEL) and they run
        at the same time. Each writes only its own range's concepts; the plans are joined in page order. */
-    /* 12/9 owner: "개념 찾기가 왜 이렇게 오래 걸려? 쪽별로 에이전트 붙이면 안 돼?" — 가벼운 모드도 한 명이 100쪽을 다 읽지 않고
-       LIGHT_PART_PAGES쪽마다 Haiku 설계자 한 명씩 동시에 (최대 LIGHT_PART_MAX명). 앞뒤 몇 쪽을 한 주제로 묶어야 해서 1쪽에 1명은 아니다. */
-    const parts = o.split === false ? [pages] : LIGHT && !o.split ? splitPages(pages, Math.min(LIGHT_PART_MAX, Math.ceil(pages.length / LIGHT_PART_PAGES))) : splitPages(pages, o.split || PLAN_SPLIT);
+    /* 12/9 owner 2차: "하이쿠로 에이전트 쪽마다 붙여 보자" — 쪽 하나에 설계자 한 명 (동시에 LIGHT_POOL명씩 돌려 요청 수 제한을 피한다).
+       같은 개념이 이웃 쪽에 이어지면 joinPlans가 이름으로 합쳐 두 쪽을 함께 적는다. */
+    const parts = o.split === false || pages.length === 1 ? [pages] : LIGHT && !o.split ? pages.map((p) => [p]) : splitPages(pages, o.split || PLAN_SPLIT);
     let plan;
     if (parts.length === 1) {
       const one = await designOne(pages, null, LIGHT ? LIGHT_MODEL : PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
@@ -2842,8 +2849,8 @@
       const texts = parts.map(() => '');
       const emit = () => { if (o.onPlan) try { o.onPlan(null, { partial: true, text: texts.join('\n'), parts: texts.length }); } catch (e) {} };
       const all = { from: pages[0].n, to: pages[pages.length - 1].n };
-      const got = await Promise.all(parts.map((sub, i) => designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, LIGHT ? LIGHT_MODEL : PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); })
-        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; })));
+      const got = await pool(parts, LIGHT ? LIGHT_POOL : parts.length, (sub, i) => designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, LIGHT ? LIGHT_MODEL : PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); })
+        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; }));
       const ok = got.filter((g) => g.plan);
       if (!ok.length) throw (got[0] && got[0].err) || { code: 'empty_plan' };
       plan = joinPlans(ok.map((g) => g.plan), o.title);
