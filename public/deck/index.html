@@ -240,6 +240,7 @@ body:hover #nav{opacity:1}
 .rv-right{flex:1;min-width:0;gap:22px;justify-content:space-between}
 .rv-right .cimgs{margin-top:12px}.rv-right .cimgs img{width:230px;border-radius:14px;display:block}
 .rv-cap{margin:10px 0 0;font-size:26px;font-weight:700;color:var(--body)}.rv-cap span{font-size:22px;color:var(--mute)}.rv-cap b.ink{color:var(--ink);font-size:inherit}.rv-cap b{color:var(--coral);font-size:32px}
+.rv-pw{position:relative;width:100%}.rv-badge{position:absolute;left:63%;top:-0.5%;width:32%;height:13%;display:flex;align-items:center;justify-content:center;border-radius:999px;background:linear-gradient(90deg,#FF6E40,#FF4867);color:#fff;font-size:23px;font-weight:850;transform:rotate(3deg);box-shadow:0 8px 18px -6px rgba(255,72,103,.55)}
 .rv-chart{width:100%;height:auto;display:block;margin-top:6px}
 .cons{margin-top:14px;display:flex;flex-direction:column;gap:8px}
 .cimgs{display:flex;align-items:center;gap:12px}
@@ -466,12 +467,12 @@ td b{font-weight:800}
 </section>
 
 <!-- 수익 -->
-<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = PDF 200쪽(1쪽 1크레딧, 올린 쪽수만큼만 빠짐). 500크레딧 9,900원, 1,000크레딧 17,900원. 200만 1개월 무료 체험|AI 원가 실측: 12/7 콘솔에서 PDF 100쪽 만들고 $4.83→$4.13, −$0.70 = 약 1,015원(환율 1,450원)|팩 하나: 부가세 445·카드 172·AI 2,030(100쪽 1,015원×2) 빼고 2,253원(46%). 서버비 빼기 전 값|한 달 손익분기(서버비 등 월 5만 원 가정): 환불 2%만 빼면 팩당 2,155원 → 24팩부터 흑자|무료 체험 비용까지 넣으면(결제 전환 4%, 체험 1명 AI 65원 → 팩당 1,625원) 팩당 530원 → 95팩|배너 광고는 추가 수익원(미반영)">
+<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = PDF 200쪽(1쪽 1크레딧, 올린 쪽수만큼만 빠짐). 500크레딧 9,900원, 1,000크레딧 17,900원. 200만 1회 무료 체험|AI 원가 실측: 12/7 콘솔에서 PDF 100쪽 만들고 $4.83→$4.13, −$0.70 = 약 1,015원(환율 1,450원)|팩 하나: 부가세 445·카드 172·AI 2,030(100쪽 1,015원×2) 빼고 2,253원(46%). 서버비 빼기 전 값|한 달 손익분기(서버비 등 월 5만 원 가정): 환불 2%만 빼면 팩당 2,155원 → 24팩부터 흑자|무료 체험 비용까지 넣으면(결제 전환 4%, 체험 1명 AI 65원 → 팩당 1,625원) 팩당 530원 → 95팩|배너 광고는 추가 수익원(미반영)">
   <p class="eb a"><i>Business model.</i> <b>Pay only at exam time.</b></p>
   <h2 class="a" style="--d:1">한 팩 4,900원에 46% 남고, <b>월 24팩부터 흑자</b></h2>
   <div class="rv">
     <div class="rv-c a" style="--d:2;width:560px"><p class="rv-h">① 요금제 <span class="chip real sm">실제 앱</span></p>
-      <div class="rv-price"><img src="img/price7.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원(1개월 무료 체험), 500 9,900원, 1,000 17,900원"></div></div>
+      <div class="rv-price"><div class="rv-pw"><img src="img/price7.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원(1회 무료 체험), 500 9,900원, 1,000 17,900원"><span class="rv-badge">1회 무료 체험!</span></div></div></div>
     <div class="rv-c a" style="--d:3;width:520px"><p class="rv-h">② 한 팩(4,900원) 팔면</p>
       <div class="rv-st"><div class="rv-col"><i style="height:193px;background:var(--blue)"></i><i style="height:174px;background:#FFB3BA"></i><i style="height:53px;background:#C9D1DB"></i></div>
         <div class="rv-lbl"><p class="rv-keep"><b>2,253원</b><br>남아요 <em>46%</em></p>
@@ -558,7 +559,7 @@ td b{font-weight:800}
   <p class="eb a"><i>What we learned.</i> <b>What we added.</b></p>
   <h2 class="a" style="--d:1">AI가 초안을 만들 때,<br><b>우리는 무엇을 더했나</b></h2>
   <div class="qs">
-    <div class="a" style="--d:2"><p>(발표 전 각자 직접 씀)</p><h3>지현우</h3></div>
+    <div class="a" style="--d:2"><p class="mine">사람만이 느낄 수 있는 감각과 자연스러움, 재미 같은 건 AI가 대신 채워 주지 못했고, 우리가 직접 더해야 했다.</p><h3>지현우</h3></div>
     <div class="a" style="--d:3"><p class="mine">AI는 정보를 빨리 찾아 줬지만, 차별점과 “그래서 사람들이 쓰나”는 우리가 찾아내야 했다.</p><h3>김석휘</h3></div>
     <div class="a" style="--d:4"><p>(발표 전 각자 직접 씀)</p><h3>이유림</h3></div>
     <div class="a" style="--d:5"><p class="mine">직접 써 보고, 왜 바꾸는지 말할 수 있을 때 AI 결과물이 우리 것이 되는 걸 배웠다.</p><h3>김연주</h3></div>
