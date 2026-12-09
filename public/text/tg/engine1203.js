@@ -1743,12 +1743,16 @@
       try { vis = R[sh.v.type](sh.v, D, ctx); } catch (e) { console.warn('[tge] visual failed', sh.v.type, e); vis = R.big({ w: plain(sh.title).slice(0, 14) }, D, ctx); }
     }
     const no = String(i + 1).padStart(2, '0');
-    const extras = isQ ? '' : (sh.an ? `<div class="z-ana" data-x="1"><span class="ana-k">비유</span><span class="ana-t">${rich(sh.an.t)}</span>${sh.an.limit ? `<span class="ana-lim"><b>여기까진 달라요</b>${rich(sh.an.limit.replace(/^여기까진 달라요\s*[:·]?\s*/, ''))}</span>` : ''}</div>` : '') +
+    /* owner 12/9: one short = a hook line, a title, ONE big picture, two spoken lines. No 비유/자료 밖/기억할 것 boxes and
+       no sticker on the card: they turned every short into a summary card. They stay in the data (왜? note, 정리). */
+    const SIMPLE = !isQ;
+    const extras = isQ || SIMPLE ? '' : (sh.an ? `<div class="z-ana" data-x="1"><span class="ana-k">비유</span><span class="ana-t">${rich(sh.an.t)}</span>${sh.an.limit ? `<span class="ana-lim"><b>여기까진 달라요</b>${rich(sh.an.limit.replace(/^여기까진 달라요\s*[:·]?\s*/, ''))}</span>` : ''}</div>` : '') +
       (sh.extra ? `<p class="z-extra" data-x="1"><span>자료 밖</span>${rich(sh.extra)}</p>` : '') +
       (sh.keep ? `<div class="z-keep" data-x="1"><span class="kp-k">기억할 것</span><b class="kp-t">${rich(sh.keep)}</b></div>` : '');
+    if (SIMPLE && sh.lines.length > 2) sh = Object.assign({}, sh, { lines: sh.lines.slice(0, 2) });
     const showLines = !isQ && (sh.lines.length || extras);
     el.innerHTML = `<div class="tge-pile"><div class="card">
-      <div class="z-meta"><span class="s-no">${no}</span><span class="s-kind">${isQ && sh.quiz.n ? `기출 ${sh.quiz.n}번 · ` : ''}${KIND_L[sh.k] || ''}</span>${sh.tag ? `<span class="sticker" data-a="rise" style="--d:${t0 + 200}ms"><span class="wob">${esc(sh.tag)}</span></span>` : ''}</div>
+      <div class="z-meta"><span class="s-no">${no}</span><span class="s-kind">${isQ && sh.quiz.n ? `기출 ${sh.quiz.n}번 · ` : ''}${KIND_L[sh.k] || ''}</span>${sh.tag && !SIMPLE ? `<span class="sticker" data-a="rise" style="--d:${t0 + 200}ms"><span class="wob">${esc(sh.tag)}</span></span>` : ''}</div>
       <div class="z-title">${!isQ && sh.hook ? `<p class="s-hook" data-a="rise" style="--d:0ms">${rich(sh.hook)}</p>` : ''}<h2 class="s-title">${titleHTML}</h2></div>
       <div class="z-body"><div class="z-vis"><div class="vis-in vt-${sh.v ? sh.v.type : isQ ? 'quiz' : 'none'}">${vis}</div></div>
       ${showLines ? `<div class="z-lines">${sh.lines.map((l, k) => `<p class="${k ? '' : 'l0'}" data-a="rise">${rich(l)}</p>`).join('')}${extras}</div>` : ''}</div>

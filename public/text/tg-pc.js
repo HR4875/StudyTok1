@@ -39,6 +39,9 @@
     last = "";
   }
   function empty() {
+    /* owner 12/9: once a PDF is open, the left side always shows the original, even before any short exists */
+    var d = ST.curDoc && ST.curDoc();
+    if (d && ST.renderSrc) { head.querySelector(".pcp-t").textContent = ""; head.querySelector(".pcp-p").textContent = "p.1"; ST.renderSrc(body, { doc: d, bare: true, deck: {}, card: { p: 1 } }); return; }
     body.innerHTML = '<div class="pcp-empty"><p class="pcp-k">StudyTok PC 웹</p><h2>원문은 크게, 숏폼은 옆에서</h2>' +
       '<ol><li><b>PDF를 올리고 숏폼을 만들어요</b><span>오른쪽 휴대폰 화면에서 바로 시작해요.</span></li>' +
       '<li><b>숏폼을 넘기면 여기 원문이 따라와요</b><span>그 카드가 나온 쪽으로 넘어가고, 가져온 문장에 노란 표시가 붙어요.</span></li>' +
@@ -48,7 +51,7 @@
   }
   function render(info, force) {
     if (!pane || !D.documentElement.classList.contains("pcweb")) return;
-    if (!info || !(info.kind === "card" || info.kind === "quiz")) { if (last !== "empty") { last = "empty"; empty(); } return; }
+    if (!info || !(info.kind === "card" || info.kind === "quiz")) { var ek = "empty:" + ((ST.curDoc && ST.curDoc()) || ""); if (last !== ek || force) { last = ek; empty(); } return; }
     var card = info.card, tge = card && card.tge || {};
     var p = card ? (card.p != null ? card.p : tge.src && tge.src.p) : info.quiz && info.quiz.p;
     var key = info.sid + ":" + info.k + ":" + (info.ci != null ? info.ci : "q") + ":" + p;
@@ -65,5 +68,7 @@
   W.addEventListener("st-feed-page", function (e) { cur = e.detail || null; render(cur); });
   if (W.matchMedia) { var mq = W.matchMedia("(min-width: 1100px)"); (mq.addEventListener ? mq.addEventListener.bind(mq, "change") : mq.addListener.bind(mq))(apply); }
   function boot() { mountSwitch(); apply(); }
+  /* a PDF opened in the app: redraw the empty pane so page 1 shows up right away */
+  setInterval(function () { if (pane && last.indexOf("empty:") === 0 && last !== "empty:" + ((ST.curDoc && ST.curDoc()) || "")) render(cur); }, 1200);
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", boot); else boot();
 })();

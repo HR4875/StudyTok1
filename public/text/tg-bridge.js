@@ -571,6 +571,7 @@
     if (sh.extra) o.extra = sh.extra;
     if (sh.calm) o.calm = true;
     if (sh.cmts) o.cmts = sh.cmts;
+    if (sh.look) o.look = sh.look; /* 12/9: the per-short design was dropped here, so every short looked the same */
     if (sh.quiz) o.quiz = sh.quiz;
     if (sh.src) o.src = sh.src;
     if (sh.v) o.v = sh.v.type === "scene" ? { type: "scene", svg: sh.v.svg, alt: sh.v.alt } : sh.v;

@@ -77,3 +77,8 @@ html[data-tgtext="1"] button.ib[aria-label="소리 켜기"], html[data-tgtext="1
 .tge .short.lk-words .z-lines { order: -1; margin-bottom: 8px; }
 .tge .short.has-look .z-keep { border-color: var(--lk-accent, currentColor); }
 .tge .short.has-look .z-keep .kp-k { color: var(--lk-accent, inherit); }
+/* 12/9 simple 썰 card: hook + title band, one big picture, two spoken lines. Nothing else on the card. */
+html[data-tgshorts="on"] .tgsh:not(.k-q) .z-meta { display: none; }
+html[data-tgshorts="on"] .tgsh:not(.k-q) .z-lines p { font-size: 19px; line-height: 1.5; font-weight: 700; margin: 0 0 6px; }
+html[data-tgshorts="on"] .tgsh:not(.k-q) .z-lines p + p { font-weight: 600; opacity: .86; }
+html[data-tgshorts="on"] .tgsh .z-lines mark.hl { background: linear-gradient(transparent 58%, color-mix(in srgb, var(--lk-accent, #FFD43B) 32%, transparent) 58%) no-repeat 0 0 / 100% 100%; color: inherit; }

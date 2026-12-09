@@ -500,21 +500,27 @@
     var tge = card && card.tge || {};
     var p = card ? (card.p != null ? card.p : tge.src && tge.src.p != null ? tge.src.p : (deck.pages || [])[0]) : q && q.p;
     var quote = card ? plain(tge.src && tge.src.q || card.quote || "") : "";
-    var doc = ST.docOf ? ST.docOf(info.sid) || "" : "";
+    var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
     var saved = doc && ST.getText ? ST.getText(doc) : null;
     var pageText = (saved && saved.pages && p != null && saved.pages[p]) || (card && card.srcText) || "";
     var tail = "";
+    body.__srcInfo = info; body.__srcAlive = alive; wireReattach(body);
+    if (info.bare) quote = "";
     if (quote) tail += '<section class="tgm-sec"><h4>이 카드가 가져온 문장</h4><blockquote class="tgm-quote">' + esc(quote) + "</blockquote></section>";
     var g = null;
-    try { if (card && doc && ST.groundCheck) g = ST.groundCheck(doc, { cards: [card] }); } catch (e) {}
+    try { if (card && doc && !info.bare && ST.groundCheck) g = ST.groundCheck(doc, { cards: [card] }); } catch (e) {}
     if (g) tail += g.length ? '<p class="tgm-ground no">원문과 글자가 달라요 · 직접 확인해 보세요</p>' : '<p class="tgm-ground ok"><i aria-hidden="true">✓</i>원문과 글자가 같아요</p>';
-    try { tail += ccMapHTML(info.sid, p, card ? cardConcepts(deck, card) : []); } catch (e) {}
+    if (!info.bare) try { tail += ccMapHTML(info.sid, p, card ? cardConcepts(deck, card) : []); } catch (e) {}
     function fallback(why) {
       var txt = String(pageText || "").trim();
       var bodyT = esc(txt ? txt.slice(0, 900) : "이 쪽의 글자가 이 기기에 남아 있지 않아요.");
       keysOf(card).forEach(function (k) { var e = esc(k); if (e) bodyT = bodyT.split(e).join('<mark class="tgm-mark-t">' + e + "</mark>"); });
       if (quote) { var eq = esc(quote.slice(0, 60)); if (eq.length >= 6 && bodyT.indexOf(eq) >= 0) bodyT = bodyT.split(eq).join('<mark class="tgm-mark-t">' + eq + "</mark>"); }
-      return '<div class="tgm-cite"><p class="tgm-note">' + esc(why) + '</p><div class="tgm-pagetext">' + bodyT + "</div></div>";
+      /* owner 12/9: never put our own text where the original PDF belongs. Ask for the PDF; the page text stays folded. */
+      var re = doc && !deck.ex && ST.openPdf && ST.attachPdf;
+      var file = re && ST.fileOf ? ST.fileOf(info.sid) || "" : "";
+      var ask = re ? '<div class="tgm-reat"><p class="tgm-reat-t">원본 PDF를 한 번만 다시 열어 주세요</p><p class="tgm-reat-d">' + (file ? "‘" + esc(file) + "’" : "같은 PDF") + '를 열면 이 자리에 원본 ' + esc(p != null ? p + "쪽" : "쪽") + '이 그대로 떠요. 이 기기에 저장해 두니까 다음부터는 안 물어봐요.</p><label class="tgm-reat-b">원본 PDF 열기<input type="file" accept="application/pdf,.pdf"></label><p class="tgm-reat-h">여기로 PDF 파일을 끌어 놓아도 돼요</p></div>' : '<p class="tgm-note">' + esc(why) + "</p>";
+      return '<div class="tgm-cite">' + ask + (txt ? '<details class="tgm-txt"' + (re ? "" : " open") + '><summary>이 쪽 글자만 보기</summary><div class="tgm-pagetext">' + bodyT + "</div></details>" : "") + "</div>";
     }
     var note = deck.ex ? "예시라서 원문 쪽 글만 보여 드려요." : "원문 그림이 이 기기에 없어요. 같은 PDF를 다시 올리면 볼 수 있어요.";
     var exm = deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(deck.sid || ""));
@@ -544,6 +550,26 @@
         if (im.complete) center(); else im.addEventListener("load", center, { once: true });
       }).catch(function () {});
     }).catch(function () { if (alive()) { var slot = body.querySelector(".tgm-page"); if (slot) slot.outerHTML = fallback(note); } });
+  }
+
+  /* 12/9: re-open the original PDF when this device lost it (an older series, another browser, cleared data) */
+  function wireReattach(body) {
+    if (body.__reat) return; body.__reat = 1;
+    function take(f) {
+      var info = body.__srcInfo, alive = body.__srcAlive;
+      if (!f || !info || !/\.pdf$|application\/pdf/i.test(f.name + " " + f.type)) return;
+      var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
+      if (!doc) return;
+      var box = body.querySelector(".tgm-reat"); if (box) box.classList.add("busy");
+      f.arrayBuffer().then(function (b) { return ST.openPdf(b); }).then(function (pdf) {
+        ST.attachPdf(doc, pdf);
+        if (alive && alive()) buildSrc(body, info, alive);
+      }).catch(function (e) { console.warn("[reattach]", e); if (box) { box.classList.remove("busy"); box.querySelector(".tgm-reat-h").textContent = "이 파일은 열 수 없어요. 다른 PDF를 골라 주세요."; } });
+    }
+    body.addEventListener("change", function (e) { var i = e.target; if (i && i.matches && i.matches(".tgm-reat input")) take(i.files && i.files[0]); });
+    body.addEventListener("dragover", function (e) { if (body.querySelector(".tgm-reat")) { e.preventDefault(); body.classList.add("tgm-drop"); } });
+    body.addEventListener("dragleave", function () { body.classList.remove("tgm-drop"); });
+    body.addEventListener("drop", function (e) { if (!body.querySelector(".tgm-reat")) return; e.preventDefault(); body.classList.remove("tgm-drop"); take(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
   }
 
   /* 12/9 PC 웹: the big source pane beside the phone (tg-pc.js) draws the same 원문 view as the left note */
