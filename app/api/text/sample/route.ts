@@ -117,8 +117,9 @@ export async function POST(req: Request) {
   if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
   // 노력은 서버가 정한다 (설계 low, 제작 medium). 앱이 보낸 effort는 쓰지 않는다
   const effort: Effort = tier.effort;
-  // 설계(complex)만 Gemini로: Vercel 환경변수 DESIGN_PROVIDER=gemini 이거나, 시험용 ?plan=gemini (키가 있을 때만)
-  const useGemini = tierName === "complex" && geminiEnabled() && (process.env.DESIGN_PROVIDER === "gemini" || body.provider === "gemini");
+  // 설계(complex)는 Gemini로 (12/9 오너 결정: "Hydrogen 설계 + Haiku 작성"). Vercel에 GEMINI_API_KEY만 넣으면 켜진다.
+  // 다시 Claude로 설계하려면 DESIGN_PROVIDER=claude. 키가 없거나 Gemini가 글을 하나도 못 주면 Claude로 설계한다
+  const useGemini = tierName === "complex" && geminiEnabled() && process.env.DESIGN_PROVIDER !== "claude";
 
   if (!mock) {
     // lib/rateLimit.ts: IP당 하루 한도 (DAILY_LIMIT, 기본 150). 생각을 켜는 complex는 2회로 센다

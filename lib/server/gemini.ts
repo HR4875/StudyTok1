@@ -1,6 +1,6 @@
 // Google Gemini API (REST, 스트리밍)로 글을 받는 호출. 설계(complex) 단계에서만 쓴다.
 // 12/9 오너: "외부 AI API 연결" 연구 결과 설계 = Gemini 4 Hydrogen(생각 LOW), 제작 = Claude Haiku 유지가 비용 -50% 안팎.
-// 켜는 법(Vercel 환경변수): GEMINI_API_KEY + DESIGN_PROVIDER=gemini. 모델은 GEMINI_PLAN_MODEL(기본 gemini-4-hydrogen).
+// 켜는 법(Vercel 환경변수): GEMINI_API_KEY만 넣으면 설계가 Gemini로 간다 (끄려면 DESIGN_PROVIDER=claude). 모델은 GEMINI_PLAN_MODEL(기본 gemini-4-hydrogen).
 // 키는 서버 환경변수에만 둔다. SDK 없이 fetch로 부른다(의존성 추가 없음).
 import { AiError } from "@/lib/server/claude";
 
