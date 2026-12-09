@@ -78,3 +78,8 @@
   html[data-theme="dark"].pcweb, html[data-theme="dark"].pcweb body { background: #0E0E12 !important; }
   html[data-theme="dark"] .pcsw.in-h { box-shadow: 0 0 0 1px #2C3036; }
 }
+/* 12/9 owner: "그냥 원래부터 붙여놓으면 안되는거야?" — the phone frame's fit-to-height shrink is for the demo frame only.
+   In PC 웹 the shorts column is the full height of the window and joined to the PDF pane at every size. */
+@media (min-width: 1100px) {
+  html.pcweb #phone { transform: none !important; margin: 0 !important; top: auto !important; left: auto !important; }
+}

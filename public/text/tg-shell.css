@@ -295,3 +295,13 @@ html[data-theme="dark"] .toss .film .setsheet .glabel { color: #9E9EA4; }
 @media (prefers-reduced-motion: reduce) { .tgi-go { animation: none; } }
 /* red team: a transformed .thome made the fixed '화면 색' sheet size to the whole page (bottom options off screen) */
 .toss .film .thome:has(.tsheet-wrap) { transform: none !important; animation: none !important; filter: none !important; }
+/* 12/9 owner: the big upload box is the whole home. No three rows under it, no scrolling; 요금제 small at the bottom. */
+.tgcard.tstag { display: none !important; }
+.thlinks { margin-top: 6px !important; padding: 0 !important; }
+.thlinks .textbtn { font-size: 12px !important; opacity: .7; padding: 4px 8px !important; min-height: 0 !important; }
+.thome.fresh { height: 100%; min-height: 0 !important; display: flex; flex-direction: column; box-sizing: border-box; padding-bottom: 76px !important; overflow: hidden; }
+.thome.fresh > * { flex-shrink: 0; }
+.thome.fresh .thvid { flex: 0 1 300px; min-height: 120px; overflow: hidden; }
+.thome.fresh .tgdrop { flex: 1 1 200px; min-height: 150px; display: flex; flex-direction: column; }
+.thome.fresh .tgdrop-in { flex: 1 1 auto; min-height: 0 !important; height: auto !important; }
+.thome.fresh .thlinks { flex: none; text-align: center; margin-top: auto !important; }
