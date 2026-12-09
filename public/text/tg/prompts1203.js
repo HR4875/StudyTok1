@@ -158,7 +158,7 @@ ${figs && figs.length ? `${figs.map((p) => 'p.' + p).join(', ')}는 그림·도�
     },
 
     /* PASS 2 — 숏폼 묶음: 4-6 concepts per call, drawn against the design brief */
-    batch({ plan, concepts, source, imagePages, figPages, isFirst, isLast, prevTitles, ocrPages }) {
+    batch({ plan, concepts, source, imagePages, figPages, isFirst, isLast, prevTitles, ocrPages, perPage }) {
       const brief = { title: plan.title, material: plan.material, fun: plan.fun, all: plan.concepts.map((c) => c.id + ' ' + c.name).join(' / ') };
       const hasQs = concepts.some((c) => c.qs && c.qs.length);
       const isList = concepts.some((c) => c.span);
@@ -183,7 +183,7 @@ ${figs && figs.length ? `${figs.map((p) => 'p.' + p).join(', ')}는 그림·도�
 - 비극(재난·사망·파산 피해) 사례는 들뜬 말 없이 담담하게.
 ${ocrPages && ocrPages.length ? `- p.${ocrPages.join(', p.')}은 손글씨·스캔을 옮겨 적은 글이다. [판독 불가] 자리는 채우지 않는다.\n` : ''}
 숏폼 JSON: {"kind":"concept","c":["개념id"],"hook":"","title":"","keep":"","lines":["",""],"beats":[{"cap":"","svg":"<svg viewBox=\\"0 0 360 360\\" xmlns=\\"http://www.w3.org/2000/svg\\">…</svg>"},{"cap":"","big":"12,000명"},{"cap":""},…]}
-개념 하나에 숏폼 하나. 확인 문제는 만들지 않는다.
+${perPage ? `쪽마다 숏폼 하나(owner 12/9, 100쪽에 100편): 개념마다 pages에 적힌 쪽 하나에 숏폼 하나씩, 쪽 순서대로 만든다. 숏폼마다 "source":{"page":쪽번호}를 넣고 그 쪽에 나온 내용으로 썰을 짠다(앞 편과 인물·사건이 겹치지 않게). 장면은 8~12개, svg는 장면 두세 개마다 하나면 된다(나머지 장면은 cap·big만). 정의·사례가 한 줄도 없는 쪽(표지·목차·빈 쪽)은 건너뛴다.` : '개념 하나에 숏폼 하나.'} 확인 문제는 만들지 않는다.
 
 출력: JSON 하나만. {"shorts":[숏폼, …]} 다른 말은 쓰지 않는다. SVG는 JSON 문자열 안에 넣으므로 큰따옴표는 \\" 로, 줄바꿈 없이 한 줄로 쓴다.
 

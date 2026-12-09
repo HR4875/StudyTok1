@@ -2881,7 +2881,7 @@
     const firstP = concepts.map((c) => arr(c.pages)[0]);
     const bImgs = maxImg ? usePages.filter((p) => p.imageBlob && (p.fig || (p.chars < 40 && !p.ocr)))
       .sort((a, b) => (firstP.includes(b.n) - firstP.includes(a.n)) || (b.fig - a.fig) || (a.n - b.n)).slice(0, maxImg).sort((a, b) => a.n - b.n) : [];
-    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr && !p.fig).map((p) => p.n), imagePages: bImgs.map((p) => p.n), figPages: bImgs.filter((p) => p.fig).map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) };
+    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr && !p.fig).map((p) => p.n), imagePages: bImgs.map((p) => p.n), figPages: bImgs.filter((p) => p.fig).map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) , perPage: LIGHT };
     const fixedB = utf8(P.batch(bargs));
     const m2 = material(usePages.length ? usePages : pages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => arr(c.pages)[0]).filter(Boolean), bargs.imagePages);
     bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
