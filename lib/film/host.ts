@@ -11,6 +11,8 @@ export interface HostCopy {
   /** 닿지 못했을 때 (다시 확인한다) */
   seriesDown: string;
   makeDown: string;
+  /** 만들 수 있는지 아직 확인하는 중일 때 (만들기 단추 위) */
+  makeWait: string;
   /** 계획하는 동안 */
   planQuiet: string;
   /** 만들기 화면의 순서 설명 */
@@ -45,6 +47,7 @@ export const HOST: HostCopy = {
   makeNone: "지금은 새로 만들 수 없어요. 이미 있는 시리즈는 그대로 볼 수 있어요.",
   seriesDown: "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요. 연결되면 다시 확인합니다. 이미 있는 편은 그대로 볼 수 있어요.",
   makeDown: "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요. 연결되면 다시 확인합니다.",
+  makeWait: "만들 수 있는지 확인하는 중이에요.",
   planQuiet: "",
   steps: [],
   privacy: () => "",

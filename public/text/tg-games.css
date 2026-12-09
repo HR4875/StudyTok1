@@ -1,0 +1,92 @@
+/* StudyTok 미니 게임 카드 — games.js 와 같이 써요 */
+.stg {
+  --stg-card: #E8F3FF; --stg-ink: #191F28; --stg-sub: #6B7684; --stg-blue: #0A5FC4;
+  --stg-seg: rgba(10, 95, 196, .08); --stg-seg-on: #FFFFFF; --stg-line: #C9DDF5; --stg-rest: #6B7684;
+  --stg-ft: "Wanted Sans Variable", "Wanted Sans", "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  --stg-fb: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  box-sizing: border-box; width: 100%; max-width: 430px; margin: 0 auto; padding: 16px 16px 14px;
+  border-radius: 24px; background: var(--stg-card); color: var(--stg-ink); font-family: var(--stg-fb);
+  -webkit-tap-highlight-color: transparent;
+}
+.stg *, .stg *::before, .stg *::after { box-sizing: border-box; }
+.stg[data-theme="dark"] {
+  --stg-card: #1B2A44; --stg-ink: #F2F4F6; --stg-sub: #B0B8C1; --stg-blue: #4C8EF0;
+  --stg-seg: rgba(0, 0, 0, .22); --stg-seg-on: #2B4370; --stg-line: #2C3D5C; --stg-rest: #B0B8C1;
+}
+.stg-title { margin: 0 0 12px; font: 800 17px/1.35 var(--stg-ft); letter-spacing: -.01em; }
+.stg-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 16px; background: var(--stg-seg); }
+.stg .stg-tab {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; min-width: 0; padding: 6px 2px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--stg-sub); cursor: pointer; font-family: inherit;
+  transition: background-color .2s, color .2s;
+}
+.stg .stg-tab b { font: 900 16px/1 var(--stg-ft); }
+.stg .stg-tab span { font: 700 12px/1.2 var(--stg-fb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.stg .stg-tab[aria-selected="true"] { background: var(--stg-seg-on); color: var(--stg-blue); }
+.stg[data-theme="dark"] .stg-tab[aria-selected="true"] { color: #FFFFFF; }
+.stg .stg-tab:focus-visible, .stg .stg-rest:focus-visible, .stg .stg-btn:focus-visible { outline: 3px solid var(--stg-blue); outline-offset: 2px; }
+.stg-hud { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-bottom: 8px; font: 700 13px/1 var(--stg-fb); color: var(--stg-sub); }
+.stg-name { flex: 1; min-width: 0; color: var(--stg-ink); font: 800 16px/1.2 var(--stg-ft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stg-stat { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.stg-stat b { font: 900 18px/1 var(--stg-ft); color: var(--stg-ink); font-variant-numeric: tabular-nums; }
+.stg-stat.dim b { font-size: 15px; color: var(--stg-sub); }
+.stg .stg-rest {
+  min-height: 44px; min-width: 56px; padding: 0 14px; border: 1.5px solid var(--stg-line); border-radius: 999px;
+  background: transparent; color: var(--stg-rest); font: 800 13px/1 var(--stg-fb); cursor: pointer;
+}
+.stg .stg-rest[hidden] { display: none; }
+.stg-stage { position: relative; border-radius: 16px; overflow: hidden; background: #064489; }
+.stg-cv { display: block; width: 100%; height: 300px; touch-action: none; -webkit-user-select: none; user-select: none; cursor: pointer; outline: none; }
+.stg-cv:focus-visible { box-shadow: inset 0 0 0 3px var(--stg-blue); }
+.stg-veil {
+  position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(25, 31, 40, .18); pointer-events: none; opacity: 1; transition: opacity .18s;
+}
+.stg-vc {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; max-width: 260px; padding: 20px 18px 18px;
+  border-radius: 20px; background: #FFFFFF; color: #191F28; text-align: center; border: 1px solid #E5E8EB;
+}
+.stg[data-theme="dark"] .stg-vc { background: #1E2126; color: #F2F4F6; border-color: #2C3036; }
+.stg[data-theme="dark"] .stg-veil { background: rgba(0, 0, 0, .38); }
+.stg-veil.off { opacity: 0; visibility: hidden; }
+.stg-veil b { font: 900 22px/1.25 var(--stg-ft); letter-spacing: -.01em; }
+.stg-veil span { font: 600 14px/1.45 var(--stg-fb); color: #6B7684; }
+.stg[data-theme="dark"] .stg-veil span { color: #B0B8C1; }
+.stg .stg-btn {
+  pointer-events: auto; width: 100%; min-height: 48px; margin-top: 8px; padding: 0 24px; border: 0; border-radius: 14px;
+  background: #0A5FC4; color: #FFFFFF; font: 800 16px/1 var(--stg-ft); cursor: pointer;
+}
+.stg .stg-btn:active { transform: scale(.97); }
+.stg-toast {
+  position: absolute; z-index: 2; left: 50%; top: 12px; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 999px;
+  background: #191F28; color: #FFFFFF; font: 800 14px/1.3 var(--stg-fb); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transform: translate(-50%, -8px); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+}
+.stg-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.stg-toast.ok { background: #FFD43B; color: #191F28; }
+.stg-toast.new { background: #FFFFFF; color: #0A5FC4; border: 1px solid #C9E2FF; }
+.stg-toast.no { background: #FFFFFF; color: #191F28; border: 2px solid #F04452; }
+.stg-hint { margin: 10px 0 0; text-align: center; font: 500 13px/1.45 var(--stg-fb); color: var(--stg-sub); }
+@media (prefers-reduced-motion: reduce) {
+  .stg-toast, .stg-veil, .stg .stg-tab { transition: none; }
+  .stg-toast { transform: translate(-50%, 0); }
+.stg .stg-btn:active { transform: none; }
+}
+
+/* 12/9: A–E 버튼을 제목 옆으로. 자리가 모자라면 (좁은 폰) 버튼 줄이 제목 아래로 내려가 한 줄을 꽉 채워요 */
+.stg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.stg-head .stg-title { flex: 999 1 176px; min-width: 0; margin: 0; font-size: 15px; overflow-wrap: anywhere; word-break: keep-all; }
+.stg-head .stg-tabs { display: flex; gap: 2px; margin: 0; padding: 3px; flex: 1 0 auto; border-radius: 12px; }
+.stg-head .stg-tab { flex: 1 1 0; min-height: 36px; min-width: 34px; padding: 0; border-radius: 9px; }
+.stg-head .stg-tab b { font-size: 15px; }
+.stg-hud { min-height: 44px; margin-bottom: 6px; } /* 쉬기 버튼(44px)이 나타나도 줄 높이가 안 바뀌게 */
+.stg-hint { margin-top: 6px; }
+.stg-veil span, .stg-hint { text-wrap: balance; }
+@media (max-width: 380px) {
+  .stg-hud { gap: 8px; }
+  .stg .stg-rest { min-width: 52px; padding: 0 12px; }
+}
+/* 12/9 owner: tabs sit beside the short title on a phone (wrap below only when there is truly no room) */
+.stg-head .stg-title { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stg-head .stg-tabs { flex: 0 0 auto; }
+.stg-head .stg-tab { flex: 0 0 34px; }

@@ -20,6 +20,7 @@ import PdfmWaiting from "@/components/pdfm/PdfmWaiting";
 import { makeFromPdf } from "@/lib/pdfm/make";
 import { pdfmShortsFor } from "@/lib/film/pdfm";
 import { setDebug, useJob } from "@/lib/pdfm/store";
+import { HOST } from "@/lib/film/host";
 
 // 원본 PDF 모션그래픽(1202_C 방식)은 PDF 원본 바이트가 필요하다. 고른 PDF를 여기 들고 있는다 (탭을 닫으면 사라진다).
 let lastPdf: { buf: ArrayBuffer; name: string; fixed?: number[] } | null = null;
@@ -198,6 +199,14 @@ export default function TossMake() {
   }, []);
   const [over, setOver] = useState(false);
   const [topicOpen, setTopicOpen] = useState(() => !!d.topic.trim() && !d.pages);
+  // 만들 수 있는지 확인이 길어지면(허용 창 대기, 연결 지연) 아무 안내 없이 단추만 꺼져 있지 않게: 8초 뒤 "다시 시도" 단추를 보인다 (12/3 사용자 제보)
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (gen.avail !== "wait") return;
+    const t = window.setTimeout(() => setSlow(true), 8000);
+    return () => window.clearTimeout(t);
+  }, [gen.avail]);
 
   const run = gen.v2;
   if (job) return <PdfmWaiting onRetry={startPdfm} />;
@@ -213,7 +222,7 @@ export default function TossMake() {
   const shorts = Math.max(1, Math.round(pages / 3));
   const krw = pages * USD_PER_PAGE * KRW_PER_USD;
   const isPdf = !!(d.pages && lastPdf && d.file === lastPdf.name);
-  const err = d.err || (gen.error && gen.error.kind === "plan" ? gen.error.message : "") || (gen.avail === "none" ? "지금은 새로 만들 수 없어요. 이미 있는 시리즈는 그대로 볼 수 있어요." : "") || (gen.avail === "down" ? "서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요." : "");
+  const err = d.err || (gen.error && gen.error.kind === "plan" ? gen.error.message : "") || (gen.avail === "none" ? HOST.makeNone : "") || (gen.avail === "down" ? HOST.makeDown : "");
 
   const onDrop = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
@@ -326,8 +335,14 @@ export default function TossMake() {
       ) : null}
 
       <div className="tdock">
-        <p className="t7 tcenter">{COPY.makePrivacy}</p>
-        {gen.avail === "down" ? (
+        {gen.avail === "wait" ? (
+          <p className="t7 tcenter twait" role="status">
+            {HOST.makeWait}
+          </p>
+        ) : (
+          <p className="t7 tcenter">{COPY.makePrivacy}</p>
+        )}
+        {gen.avail === "down" || (gen.avail === "wait" && slow) ? (
           <button className="btn primary" type="button" onClick={retryGen}>
             {COPY.makeRetry}
           </button>

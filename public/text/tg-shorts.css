@@ -1,0 +1,73 @@
+/* StudyTok · tg-shorts.css — 진짜 쇼츠 프레임 (12/9 owner: "진짜 유튜브 쇼츠 보는 느낌으로. 자극적으로. 커뮤니티 썰 느낌으로")
+   Concept and quiz shorts sit in a 썰-channel frame: black top band (hook in white, title in yellow, like the intro band),
+   the content on a panel in the middle, a channel line with a 구독 button, a red progress bar that fills while the voice
+   reads and then stops, community comments that pop in when the reading ends, and a double-tap heart.
+   보기 설정 '쇼츠 화면' off → html[data-tgshorts="off"] and none of this applies. */
+:root { --sh-bg: #000000; --sh-ink: #FFFFFF; --sh-yel: #FFE500; --sh-sub: #B0B8C1; --sh-panel: var(--tge-card, #FFFFFF); --sh-red: #FF0033;
+  --sh-cm-bg: #F2F4F6; --sh-cm-fg: #191F28; --sh-cm-sub: #8B95A1; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sh-cm-bg: #2C2C35; --sh-cm-fg: #F2F4F6; --sh-cm-sub: #9E9EA4; } }
+:root[data-theme="dark"] { --sh-cm-bg: #2C2C35; --sh-cm-fg: #F2F4F6; --sh-cm-sub: #9E9EA4; }
+
+/* ---------- frame ---------- */
+html[data-tgshorts="on"] .tge .short.tgsh .card { background: var(--sh-bg); box-shadow: none; padding: 10px 0 4px; }
+html[data-tgshorts="on"] .tge .short.tgsh .z-meta { padding: 0 12px; color: var(--sh-sub); }
+html[data-tgshorts="on"] .tge .short.tgsh .z-meta .s-no, html[data-tgshorts="on"] .tge .short.tgsh .z-meta .s-kind { color: var(--sh-sub); background: transparent; }
+html[data-tgshorts="on"] .tge .short.tgsh .z-title { padding: 2px 14px 12px; text-align: center; margin-top: 4px; }
+html[data-tgshorts="on"] .tge .short.tgsh .s-hook { color: var(--sh-ink); font-size: calc(18px * var(--tge-scale, 1)); margin-bottom: 2px; }
+html[data-tgshorts="on"] .tge .short.tgsh .s-title { color: var(--sh-yel); }
+html[data-tgshorts="on"] .tge .short.tgsh.k-q .s-title { color: var(--sh-ink); }
+html[data-tgshorts="on"] .tge .short.tgsh .s-title .hl, html[data-tgshorts="on"] .tge .short.tgsh .s-title mark { color: #191F28; }
+html[data-tgshorts="on"] .tge .short.tgsh .z-body { background: var(--sh-panel); margin: 0 8px; padding: 10px 12px 12px; border-radius: 16px; position: relative; }
+html[data-tgshorts="on"] .tge .short.tgsh .z-foot { padding: 4px 12px 0; }
+html[data-tgshorts="on"] .tge .short.tgsh .z-foot .tge-mark, html[data-tgshorts="on"] .tge .short.tgsh .z-foot .ex-mark { color: var(--sh-sub); }
+
+/* channel line (left of the meta row) */
+.tgch { display: none; align-items: center; gap: 6px; margin-right: auto; min-width: 0; }
+html[data-tgshorts="on"] .tgsh .tgch { display: inline-flex; }
+.tgch-av { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, #FF3D57, #FFB300); display: grid; place-items: center; font-size: 13px; flex: none; }
+.tgch-n { font-size: 13px; font-weight: 800; color: var(--sh-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 128px; }
+.tge .tgch .tgch-sub { border: 0; border-radius: 999px; padding: 5px 11px; font: 800 12px/1 inherit; background: var(--sh-ink); color: #000; cursor: pointer; flex: none; transition: transform .15s; }
+.tge .tgch .tgch-sub:active { transform: scale(.92); }
+.tge .tgch .tgch-sub.on { background: #3A3D45; color: var(--sh-sub); }
+html[data-tgshorts="on"] .tgsh .z-meta .s-kind { display: none; }
+
+/* red progress bar: fills while the voice reads, then stays full (the card stops) */
+.tgprog { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .22); overflow: hidden; z-index: 5; pointer-events: none; display: none; }
+html[data-tgshorts="on"] .tgsh .tgprog { display: block; }
+.tgprog i { display: block; height: 100%; width: 0; background: var(--sh-red); transition: width .5s linear; }
+.tgprog.done i { width: 100% !important; transition: width .3s ease-out; }
+
+/* community comments: live-chat bubbles over the panel bottom, one at a time after the reading, then a small 💬 chip */
+.tgcm { display: none; position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 6; pointer-events: none; }
+html[data-tgshorts="on"] .tgsh .tgcm { display: block; }
+.tgcm-i { position: absolute; left: 0; bottom: 0; max-width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-radius: 14px; background: rgba(25, 31, 40, .88); color: #fff; box-shadow: 0 8px 20px rgba(0, 0, 0, .25); opacity: 0; transform: translateY(14px) scale(.94); transition: opacity .22s, transform .35s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
+.tgcm-i.in { opacity: 1; transform: none; pointer-events: auto; }
+.tgcm-i.out { opacity: 0; transform: translateY(-10px); }
+.tgcm-i .w { flex: 1; min-width: 0; }
+.tgcm-i .n { display: block; font-size: 11px; font-weight: 700; color: #B0B8C1; margin-bottom: 1px; }
+.tgcm-i .n em { font-style: normal; color: #FF5A6E; margin-left: 4px; }
+.tgcm-i .t { display: block; font-size: 15px; font-weight: 800; line-height: 1.3; word-break: keep-all; }
+.tge .tgcm .tgcm-lk { all: unset; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 700 11px/1 inherit; color: #B0B8C1; cursor: pointer; flex: none; min-width: 30px; }
+.tgcm-lk b { font-size: 17px; line-height: 1; filter: grayscale(1) brightness(1.6); transition: transform .2s; }
+.tge .tgcm .tgcm-lk.on { color: #FF5A6E; }
+.tgcm-lk.on b { filter: none; transform: scale(1.2); }
+.tge .tgcm .tgcm-chip { all: unset; position: absolute; right: 0; bottom: 0; padding: 6px 10px; border-radius: 999px; background: rgba(25, 31, 40, .78); color: #fff; font: 800 12px/1 inherit; cursor: pointer; pointer-events: auto; opacity: 0; transform: scale(.8); transition: opacity .2s, transform .25s cubic-bezier(.2, 1.4, .4, 1); }
+.tge .tgcm .tgcm-chip.in { opacity: 1; transform: none; }
+/* double-tap heart */
+.tgheart { position: absolute; z-index: 40; width: 96px; height: 96px; margin: -48px 0 0 -48px; pointer-events: none; font-size: 84px; line-height: 96px; text-align: center; animation: tgheart .8s cubic-bezier(.2, 1.4, .4, 1) both; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); }
+@keyframes tgheart { 0% { opacity: 0; transform: scale(.2) rotate(-12deg); } 25% { opacity: 1; transform: scale(1.15) rotate(-8deg); } 55% { transform: scale(.95) rotate(-8deg); } 100% { opacity: 0; transform: translateY(-60px) scale(1.05) rotate(-8deg); } }
+
+/* screen shake on a big reveal (두둥) */
+html[data-tgshorts="on"] .tge .short.tgsh.tgshake .card { animation: tgshake .42s cubic-bezier(.36, .07, .19, .97); }
+@keyframes tgshake { 10%, 90% { transform: translate(-1px, 0); } 20%, 80% { transform: translate(3px, 1px); } 30%, 50%, 70% { transform: translate(-5px, -1px); } 40%, 60% { transform: translate(5px, 1px); } }
+
+/* captions sit over the panel bottom, bigger in the frame */
+html[data-tgshorts="on"] .tgsh-host .tgcap2 { font-size: 26px; bottom: 132px; }
+
+@media (prefers-reduced-motion: reduce) { .tgheart, html[data-tgshorts="on"] .tge .short.tgsh.tgshake .card { animation: none !important; } .tgcm-i { transition: none; } }
+.tgemo { display: none; }
+html[data-tgshorts="on"] .tgsh .tgemo { display: inline-block; animation: tgemo 1.6s .4s ease-in-out infinite; }
+@keyframes tgemo { 0%, 100% { transform: rotate(0) scale(1); } 20% { transform: rotate(-14deg) scale(1.2); } 40% { transform: rotate(10deg) scale(1.1); } 60% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-tgshorts="on"] .tgsh .tgemo { animation: none; } }
+/* text mode: hide the video player's header sound toggle (it controls nothing in the text feed) */
+html[data-tgtext="1"] button.ib[aria-label="소리 켜기"], html[data-tgtext="1"] button.ib[aria-label="소리 끄기"] { display: none; }

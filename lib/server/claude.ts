@@ -195,6 +195,8 @@ export async function callJson(c: JsonCall): Promise<JsonResult> {
 /** 생각을 끄는 설정. 모델마다 다르고, 끌 수 없는 모델(Opus 5.5 등)은 설정을 보내지 않고 effort로만 조절한다. */
 const THINK_OFF: Record<string, Anthropic.Beta.BetaThinkingConfigParam> = {
   "claude-sonnet-5-5": { type: "between_tools" },
+  // Haiku 5.5는 생각이 기본으로 켜져 있다. 끄지 않으면 생각 토큰이 max_tokens를 먹어 JSON이 잘린다 (effort high 이하에서만 disabled 허용)
+  "claude-haiku-5-5": { type: "disabled" } as Anthropic.Beta.BetaThinkingConfigParam,
 };
 
 export interface TextCall {
@@ -252,7 +254,8 @@ export async function callText(c: TextCall): Promise<TextResult> {
       {
         model: m.id,
         max_tokens: c.maxTokens,
-        system: systemParam(c.system),
+        // 빈 지시문("")이면 system을 보내지 않는다 (TEXT 앱의 sample: 프롬프트 전체가 사용자 메시지에 있다)
+        ...(c.system === "" ? {} : { system: systemParam(c.system) }),
         messages: [{ role: "user", content }],
         output_config: { effort: c.effort ?? DEFAULT_EFFORT },
         ...(thinking ? { thinking } : {}),
