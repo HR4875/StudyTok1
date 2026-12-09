@@ -2371,7 +2371,7 @@
   /* owner 12/9 (요금제 1쪽 1크레딧, 4,900원 = 200쪽): 판매용은 가벼운 모드. 자료 한 범위(최대 100쪽)에 설계 1번(Sonnet, Gemini 키가
      있으면 서버가 Gemini로), 숏폼 1편이 약 4쪽을 맡고 제작은 Haiku. ?full=1 이면 예전처럼 쪽마다 1편 + 설계자 5명. */
   const LIGHT = !(typeof location !== 'undefined' && /[?&]full=1\b/.test(location.search || ''));
-  const LIGHT_PER = 4, LIGHT_MODEL = 'claude-sonnet-5-5';
+  const LIGHT_PER = 4, LIGHT_MODEL = 'claude-haiku-5-5'; /* owner 12/9: "설계도 하이쿠가 다 하자" (default tier, Gemini 안 거침) */
   const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
@@ -2811,7 +2811,7 @@
       const nts = [];
       if (mat.cut.length) nts.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
       if (skipped.length) nts.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-      const po = { meter, signal: o.signal, model, modelTier: o.planTier || 'complex', onText };
+      const po = { meter, signal: o.signal, model, modelTier: o.planTier || (LIGHT && !part ? 'default' : 'complex'), onText };
       if (o.fresh) po.cache = false;
       if (imgPages.length) po.images = imgPages.map((p) => p.imageBlob);
       let raw;
