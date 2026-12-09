@@ -2849,8 +2849,10 @@
       const texts = parts.map(() => '');
       const emit = () => { if (o.onPlan) try { o.onPlan(null, { partial: true, text: texts.join('\n'), parts: texts.length }); } catch (e) {} };
       const all = { from: pages[0].n, to: pages[pages.length - 1].n };
+      let doneN = 0, t0p = Date.now();
+      const tick = () => { doneN++; if (o.onStatus) try { o.onStatus(`쪽별 설계 ${doneN}/${parts.length} 끝 · ${Math.round((Date.now() - t0p) / 1000)}초`); } catch (e) {} };
       const got = await pool(parts, LIGHT ? LIGHT_POOL : parts.length, (sub, i) => designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, LIGHT ? LIGHT_MODEL : PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); })
-        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; }));
+        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; }).then((g) => { tick(); return g; }));
       const ok = got.filter((g) => g.plan);
       if (!ok.length) throw (got[0] && got[0].err) || { code: 'empty_plan' };
       plan = joinPlans(ok.map((g) => g.plan), o.title);

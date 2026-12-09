@@ -309,6 +309,7 @@
     var log = [];
     for (var i = 0; i < pages.length; i++) {
       if (signal && signal.aborted) return out;
+      if (say && pages.length > 10 && i % 10 === 0) say("쪽마다 그림이 많은지 살펴보는 중 " + i + "/" + pages.length);
       var p = pages[i], chars = String(p.text || "").replace(/\s/g, "").length, mz = { area: 0, paths: 0, imgs: 0 };
       try {
         var pg = await pdf.getPage(p.n);
@@ -447,7 +448,7 @@
           liveSet({ text: info.text });
           gameWords(E.streamConcepts ? E.streamConcepts(info.text || "") : []);
           var n = (String(info.text).match(/"name"\s*:/g) || []).length;
-          if (n) say("개념 " + n + "개째 설계하는 중");
+          if (n && !info.parts) say("개념 " + n + "개째 설계하는 중"); /* 쪽별 설계는 엔진이 "쪽별 설계 k/N 끝"을 띄운다 */
         }
       });
     } catch (e) { liveSet({ text: "", failed: true }); if (!isCancel(e)) TG._planFailed = true; throw appErr(e, ctx.Err); }
