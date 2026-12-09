@@ -1398,6 +1398,7 @@
       }
       const big = clampS(plain(b.big || ''), 12);
       const o = v ? { cap, v } : { cap }; if (big) o.big = big;
+      if (b.tone === 'red' || b.tone === 'yellow') o.tone = b.tone; /* 12/9: 결정타 빨강, 전환 노랑 기울임 (부산 쇼츠 자막) */
       out.push(o);
     });
     if (out.length < 2) return null;
@@ -1798,6 +1799,7 @@
       }
       S.key = key;
       cap.innerHTML = rich(B[i].cap);
+      cap.parentNode.classList.toggle('t-red', B[i].tone === 'red'); cap.parentNode.classList.toggle('t-yellow', B[i].tone === 'yellow');
       { const ov = el.querySelector('.st-over'); if (ov) { ov.textContent = B[i].big || ''; ov.classList.remove('in'); if (B[i].big) { void ov.offsetWidth; ov.classList.add('in'); } } }
       cap.parentNode.classList.remove('in'); void cap.offsetWidth; cap.parentNode.classList.add('in');
     }
