@@ -240,7 +240,7 @@
   function compactPlan(plan) {
     return {
       title: plan.title, material: plan.material, hard: plan.hard, fun: plan.fun, design: plan.design, skip: plan.skip || [],
-      concepts: plan.concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full, pages: c.pages, weight: c.weight, what: c.what, def: c.def, keep: c.keep, confuse: c.confuse, trap: c.trap, exam: c.exam, hook: c.hook, hookType: c.hookType, answer: c.answer, fun: c.fun, analogy: c.analogy, limit: c.limit, how: c.how, visual: c.visual, motion: c.motion, qs: c.qs, span: c.span, count: c.count }; })
+      concepts: plan.concepts.map(function (c) { return { id: c.id, name: c.name, full: c.full, pages: c.pages, weight: c.weight, what: c.what, def: c.def, keep: c.keep, confuse: c.confuse, trap: c.trap, exam: c.exam, hook: c.hook, hookType: c.hookType, answer: c.answer, fun: c.fun, analogy: c.analogy, limit: c.limit, how: c.how, visual: c.visual, motion: c.motion, story: c.story, qs: c.qs, span: c.span, count: c.count }; })
     };
   }
 

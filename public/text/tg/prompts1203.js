@@ -80,7 +80,7 @@
 - look(숏폼마다 꼭 직접 설계): {"bg":"#RRGGBB 위 띠 색","title":"#RRGGBB 제목 색","hook":"#RRGGBB 훅 색","panel":"#RRGGBB 내용 판 색(밝은 색)","accent":"#RRGGBB 강조 색","order":"pic|words"}. 이 개념의 분위기와 썰 내용에 맞춰 매번 새로 고른다(예: 손실·위험은 붉은 계열, 권리·선택은 파랑, 돈·수익은 초록·금색, 시간은 보라, 비교는 두 색 대비). 바로 앞 숏폼과 같은 조합을 쓰지 않는다. 그림이 주인공이면 pic, 말이 먼저 꽂혀야 하면 words.
 - visual은 개념 숏폼마다 반드시 넣고 카드의 주인공으로 크게 그린다(높이 300~400, 폭 360을 꽉 채움, 작은 상자 두세 개로 끝내지 않는다). 숫자·비율·손익이 있으면 축과 눈금이 있는 그래프나 막대·표로, 두 개념 비교면 좌우 대결 그림으로, 과정이면 화살표 흐름으로, 정의면 사람·물건이 주고받는 장면으로 그린다. 앞 숏폼과 다른 형태의 그림을 쓴다.
 - 그림 글자는 서로, 그리고 선·도형 경계와 겹치지 않게 30px 이상 띄운다. 이름표는 짧게(≤8자), 글자 크기 16 이상.
-- 썰·도파민(owner 12/9): hook은 그 쪽 내용으로 만든 자극적인 썰 한 줄(사장님·알바생·자취생·친구가 겪은 일, 반전, 숫자 충격). 그림 속에도 그 썰의 인물·장면을 개념 이름표와 함께 넣어 재미있게.
+- 썰·도파민(owner 12/9): 설계의 story(그 쪽 전용 썰)를 카드로 옮긴다. hook은 story.hook을 그대로 또는 더 세게 다듬고, 그림 속에 story의 인물·장면을 개념 이름표·축·숫자와 함께 넣어 '그 썰이 그래프 위에서 벌어지는' 그림으로 만든다. lines 하나는 story의 반전(twist)으로. 인물·무대는 자료 분야에서 나온 것만 쓰고(경제 자료에 연애 썰, 법 자료에 카페 사장님처럼 분야와 동떨어진 설정 금지), 바로 앞 숏폼과 같은 인물·무대를 다시 쓰지 않는다.
 확인 숏폼: {"kind":"quiz","c":["방금 본 개념id"],"title":"확인 문제","quiz":{…},"visual":{"svg":"…높이 ≤200…"}(그림·그래프를 보고 푸는 문제일 때만. 이런 문제는 숏폼 사이에 그림과 함께 바로 나온다)}
 확인 숏폼의 why는 정답 이유와 함께, 가장 많이 고르는 오답이 어떤 함정이라 틀렸는지 구체적으로 짚는다("카드를 다시 보세요"는 쓰지 않는다).
  quiz 종류:
@@ -136,6 +136,7 @@
   hook은 이 자료로 답할 수 있어야 하고, answer에 그 답을 자료 근거로 적는다(≤50자). "○○, 왜 중요할까요?"처럼 아무 개념에나 붙는 말은 쓰지 않는다.
 - fun: 이 개념만의 의외의 사실·반전·일상 연결 한 줄(≤40자, 자료 속 사실에서. 없으면 ""). 한 편(개념 2개)에 하나 이상 있게 한다.
 - analogy: 개념마다 기본으로 일상 비유 하나(대학생이 겪는 구체적 장면, 듣자마자 그림이 그려지게)와 limit(여기까진 달라요, ≤36자). 비유가 개념을 틀리게 만들 때만 둘 다 "". visual은 되도록 이 비유 장면 위에 개념 이름표를 붙이는 그림으로.
+- story: 이 쪽만을 위한 자극적인 썰 하나(owner 12/9, 모든 분야). {"who":"주인공 ≤14자","scene":"무슨 일이 벌어졌나 ≤50자","twist":"반전·숫자 충격 ≤40자","hook":"썰 한 줄 ≤26자"}. 인물과 무대는 이 자료의 분야와 이 쪽 내용에서 고른다: 경제·경영이면 사장님·개미 투자자·알바생·스타트업, 법이면 그 조문으로 소송 붙은 당사자(이웃·세입자·건물주), 과학·공학이면 실험이 터진 연구원·공장, 의학·간호면 응급실 환자 케이스, 역사면 인물의 뒷얘기·결정적 실수, IT면 서버 장애·해킹 사건, 언어·문학이면 작가·화자의 속사정, 수학이면 그 계산 하나로 돈·시간을 날리거나 번 사람. 자료에 실제 사례·수치가 있으면 그것을 썰로 바꾸고(날짜·수치 그대로), 없으면 "만약에" 장면으로 쓰되 지어낸 사실처럼 보이게 하지 않는다. 쪽마다 인물·무대가 달라야 한다(앞 쪽 사장님을 또 쓰지 않는다). 비극 사례는 담담하게.
 - how: 어떤 글·시각 자료로 보여주면 쉽게 이해될지, 다른 방식보다 왜 나은지 한 문장.
 - visual: 실제로 그릴 장면을 구체적으로(무엇이 어디에 있고 어떤 순서로 나타나고 무엇이 움직이는지, 화면 폭 360 기준, ≤120자). 개념마다 다른 그림이 되게 한다. 같은 모양의 장면이 세 번 연속 나오면 안 된다. 한 장면의 글자 덩어리는 6개, 숫자는 3개까지, 가장 중요한 한 곳만 노랑으로. 그보다 많으면 개념을 둘로 나눈다.
 - motion: "크게"(과정·변화·흐름) 또는 "등장만"(정의·비교·분류).
@@ -149,7 +150,7 @@ ${LISTS}
 skip은 정의·용어·공식·사례·비교가 한 줄도 없는 쪽(표지·빈 쪽·광고·색인, 쪽 번호만 나열한 목차)에만 쓴다. {"p":쪽,"why":"표지"}처럼 이유 ≤10자로 적는다. 개요·학습목표·들어가며 쪽이라도 정의나 개념이 한 줄이라도 있으면 skip하지 말고 개념으로 만든다. 애매하면 개념으로 만든다. 모든 쪽은 concepts의 pages나 skip 중 한 곳에 반드시 나온다.
 개념 이름 ≤16자(긴 정식 이름은 full에).
 출력: JSON 하나만. 다른 말은 쓰지 않는다. 키 순서를 지킨다. qs·span·count는 해당될 때만.
-{"title":"자료 제목 ≤24자","material":{"what":"이 자료는 무엇인가 1~2문장","who":"누가 무엇을 위해 1문장","form":"자료 형태","goal":"다 보면 할 수 있게 되는 것 1문장","order":"이 순서인 이유 1문장","key":"정답·해설 있음|없음(기출일 때만)"},"hard":["≤4개"],"fun":["≤3개"],"design":{"world":"","style":"","terms":"","formulas":"","examples":"","quotes":"","dialogue":"","quizStyle":"","motion":"","tone":"이 자료에 맞는 말투 한 줄"},"concepts":[{"id":"c1","name":"","full":"","pages":[1],"weight":2,"hook":"","hookType":"착각|숫자|장면|예측|결과|썰|POV","answer":"","what":"","def":"","keep":"","confuse":"","trap":"","exam":"","fun":"","analogy":"","limit":"","how":"","visual":"","motion":"크게|등장만","qs":[문항번호],"span":"첫~끝","count":0}],"skip":[{"p":1,"why":"목차"}]}
+{"title":"자료 제목 ≤24자","material":{"what":"이 자료는 무엇인가 1~2문장","who":"누가 무엇을 위해 1문장","form":"자료 형태","goal":"다 보면 할 수 있게 되는 것 1문장","order":"이 순서인 이유 1문장","key":"정답·해설 있음|없음(기출일 때만)"},"hard":["≤4개"],"fun":["≤3개"],"design":{"world":"","style":"","terms":"","formulas":"","examples":"","quotes":"","dialogue":"","quizStyle":"","motion":"","tone":"이 자료에 맞는 말투 한 줄"},"concepts":[{"id":"c1","name":"","full":"","pages":[1],"weight":2,"hook":"","hookType":"착각|숫자|장면|예측|결과|썰|POV","answer":"","what":"","def":"","keep":"","confuse":"","trap":"","exam":"","fun":"","analogy":"","limit":"","how":"","visual":"","motion":"크게|등장만","story":{"who":"","scene":"","twist":"","hook":""},"qs":[문항번호],"span":"첫~끝","count":0}],"skip":[{"p":1,"why":"목차"}]}
 
 자료: ${title || '제목 없음'} (${pageFrom}~${pageTo}쪽)
 ${part ? `분담: 이 자료(전체 ${part.allFrom}~${part.allTo}쪽)를 설계자 ${part.n}명이 쪽 순서대로 나눠 동시에 설계한다. 너는 ${part.i}번째로 ${part.from}~${part.to}쪽만 맡는다. 아래 글은 맡은 쪽만이다. 맡은 쪽의 개념만 빠짐없이 쓰고(맡은 쪽마다 하나도 놓치지 않게, 최대 ${Math.min(40, (part.to - part.from + 1) * 4)}개), 앞뒤 쪽에서 시작하거나 이어지는 개념은 맡은 쪽에 실제로 나온 내용만 쓴다. title·material·design은 맡은 쪽으로 짐작한 자료 전체 기준으로 쓴다.\n` : ''}${imagePages && imagePages.length ? `첨부한 사진 ${imagePages.length}장은 이 자료의 쪽 사진이다. 첨부 순서대로 ${imagePages.map((p) => '[p.' + p + ' 그림]').join(', ')}. 손글씨·스캔이면 직접 읽어서 내용에 넣는다.\n` : ''}${FIGS(figPages, figRead)}${skipped && skipped.length ? `${skipped.map((p) => 'p.' + p).join(', ')}는 글자도 사진도 없다. 지어내지 말고 다루지 않는다.\n` : ''}${trimmed ? '자료가 길어서 일부 쪽은 끝이 "…(생략)"으로 잘렸다. hard에 한 줄로 적는다.\n' : ''}
@@ -183,7 +184,7 @@ ${figs && figs.length ? `${figs.map((p) => 'p.' + p).join(', ')}는 그림·도�
 
 할 일
 - 지정된 개념을 하나도 빼지 않는다. 개념당 개념 숏폼 1개(내용이 많으면 2개로 나누고, 나눴다고 lines에 쓰지 않아도 된다). "c"에 다루는 개념 id를 꼭 넣는다.
-- 개념마다 설계의 hook·keep·analogy(+limit)·fun을 카드에 살린다. fun은 lines나 그림 속 한 장면으로.
+- 개념마다 설계의 story(썰)·hook·keep·analogy(+limit)·fun을 카드에 살린다. story가 있으면 그 썰이 카드의 뼈대다. fun은 lines나 그림 속 한 장면으로.
 - 그림은 설계의 world·style을 이어 가서 피드 전체가 한 사람이 그린 것처럼 보이게 한다. 개념의 visual 설계를 실제 SVG로 옮긴다. 더 쉬운 그림이 떠오르면 바꿔도 된다.
 - 그림 속 글은 자료 내용 그대로 정확하게. 숫자·기호·고유명사를 틀리지 않는다. 한 장면의 글자 덩어리는 6개, 숫자는 3개까지, 노랑 강조는 한 곳만. 넘치면 숏폼을 둘로 나눈다.
 - 확인 숏폼: 개념 숏폼 2~3개마다 1개, 이번 묶음에 ${quizN}개 안팎. 방금 본 개념의 헷갈리는 점을 묻는다. 설계의 quizStyle을 따른다. weight 3이고 trap이 있는 개념은 그 함정을 꼭 묻는다(정확한 틀린 문장으로 만든 OX가 좋다).
@@ -204,7 +205,7 @@ ${JSON.stringify(brief)}
 </설계>
 
 <이번에 만들 개념>
-${JSON.stringify(concepts.map((c) => ({ id: c.id, name: c.name, full: c.full || undefined, pages: c.pages, weight: c.weight || undefined, hook: c.hook, hookType: c.hookType || undefined, answer: c.answer || undefined, what: c.what, def: c.def || undefined, keep: c.keep || undefined, confuse: c.confuse, trap: c.trap || undefined, exam: c.exam || undefined, fun: c.fun || undefined, analogy: c.analogy, limit: c.limit || undefined, how: c.how, visual: c.visual, motion: c.motion, qs: c.qs && c.qs.length ? c.qs : undefined, span: c.span || undefined, count: c.count || undefined })))}
+${JSON.stringify(concepts.map((c) => ({ id: c.id, name: c.name, full: c.full || undefined, pages: c.pages, weight: c.weight || undefined, hook: c.hook, hookType: c.hookType || undefined, answer: c.answer || undefined, what: c.what, def: c.def || undefined, keep: c.keep || undefined, confuse: c.confuse, trap: c.trap || undefined, exam: c.exam || undefined, fun: c.fun || undefined, analogy: c.analogy, limit: c.limit || undefined, how: c.how, visual: c.visual, motion: c.motion, story: c.story || undefined, qs: c.qs && c.qs.length ? c.qs : undefined, span: c.span || undefined, count: c.count || undefined })))}
 </이번에 만들 개념>
 
 <근거 자료>
