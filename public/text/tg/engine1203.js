@@ -1388,6 +1388,31 @@
       lines.slice(0, 6).forEach((l, i) => { const sp = document.createElementNS(SVGNS, 'tspan'); sp.setAttribute('x', x); sp.setAttribute('dy', String(i ? lh : shift)); sp.textContent = l; t.appendChild(sp); });
     });
   }
+  /* 12/9 owner screenshot: two labels the model put on the same spot ("옵션주식+무위험자산" on top of each other).
+     After wrapping, any text that overlaps an earlier text is moved down just below it (its y attribute, so CSS
+     entrance animations that use transform still work). Texts are taken top to bottom, so a pushed label can push
+     the next one. */
+  function untangleTexts(svg) {
+    const ts = [...svg.querySelectorAll('text')].filter((t) => t.textContent.trim() && t.hasAttribute('y') && !t.closest('[transform*="rotate"]'));
+    const box = (t) => { try { const b = t.getBBox(); return b && b.width ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; } catch (e) { return null; } };
+    const items = ts.map((t) => ({ t, b: box(t) })).filter((x) => x.b).sort((a, b) => a.b.y - b.b.y || a.b.x - b.b.x);
+    let moved = 0;
+    for (let i = 1; i < items.length && moved < 12; i++) {
+      const cur = items[i];
+      for (let j = 0; j < i; j++) {
+        const a = items[j].b, b = cur.b;
+        const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        if (ox <= 2 || oy <= 2) continue;
+        if (ox * oy < 0.2 * Math.min(a.w * a.h, b.w * b.h)) continue;
+        const dy = a.y + a.h + 3 - b.y;
+        const y = parseFloat(cur.t.getAttribute('y')) || 0;
+        cur.t.setAttribute('y', String(Math.round((y + dy) * 10) / 10));
+        cur.b = box(cur.t) || { x: b.x, y: b.y + dy, w: b.w, h: b.h };
+        moved++;
+      }
+    }
+    return moved;
+  }
   /* grow the viewBox to the drawn content so nothing the model placed a little outside is cut */
   function fitViewBox(svg) {
     let bb;
@@ -1746,7 +1771,7 @@
     if (!ctx || el._mounted || !el.isConnected) return;
     el._mounted = true;
     ctx.after.forEach((f) => { try { f(el); } catch (e) { console.warn('[tge] after hook', e); } });
-    if (ctx.scene) { try { wrapTexts(ctx.scene.svg); fitViewBox(ctx.scene.svg); } catch (e) {} }
+    if (ctx.scene) { try { wrapTexts(ctx.scene.svg); untangleTexts(ctx.scene.svg); fitViewBox(ctx.scene.svg); } catch (e) {} }
     fit(el);
   }
 
@@ -2690,7 +2715,7 @@
   /* ---------------- public API ---------------- */
   const API = {
     version: VERSION,
-    mount, generate, planPass, batchPass, validate, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    mount, generate, planPass, batchPass, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;
