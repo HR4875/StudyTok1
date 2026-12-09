@@ -1377,9 +1377,9 @@
   const BEAT_T = new Set(['stamp', 'chat', 'list', 'formula', 'big', 'vs', 'svg', 'emoji']);
   function fixBeats(raw, report) {
     const out = [];
-    arr(raw).slice(0, 12).forEach((b) => {
+    arr(raw).slice(0, 20).forEach((b) => {
       if (!b || typeof b !== 'object') return;
-      const cap = clampS(b.cap || b.caption || b.t || '', 44);
+      const cap = clampS(b.cap || b.caption || b.t || '', 30);
       if (!cap) return;
       let v0 = b.v || b.screen || null;
       if (!v0 && str(b.svg)) v0 = { type: 'svg', svg: b.svg };
@@ -1396,7 +1396,9 @@
         else if (t === 'emoji' && str(v0.e)) v = { type: t, e: clampS(v0.e, 8), t: clampS(plain(v0.t), 18) };
         else if (t === 'svg' && str(v0.svg)) { const r = sanitizeSVG(v0.svg, { alt: v0.alt }); if (r) v = { type: 'svg', svg: r.svg }; else if (report) report.notes.push('beat svg rejected'); }
       }
-      out.push(v ? { cap, v } : { cap });
+      const big = clampS(plain(b.big || ''), 12);
+      const o = v ? { cap, v } : { cap }; if (big) o.big = big;
+      out.push(o);
     });
     if (out.length < 2) return null;
     if (!out[0].v) out[0].v = { type: 'big', n: clampS(plain(raw && raw[0] && (raw[0].cap || '')).split(/\s+/)[0] || '👀', 10), t: '' };
@@ -1743,12 +1745,12 @@
   const KIND_L = { c: '개념', q: '확인 문제', r: '정리' };
 
   /* ---------------- 12/9 story short: beats with a caption and one engine-drawn screen ---------------- */
-  const beatMs = (b) => cl(1100 + plain(b.cap).length * 95, 2300, 4800);
+  const beatMs = (b) => cl(700 + plain(b.cap).length * 90, 1700, 3400);
   const mmss = (ms) => { const t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
   function storyHTML(sh) {
     const total = sh.beats.reduce((a, b) => a + beatMs(b), 0);
-    return `<div class="z-body st-body"><div class="st-stage" aria-live="polite"></div>
-      <div class="st-cap"><p></p></div>
+    return `<div class="z-body st-body"><div class="st-frame"><div class="st-stage" aria-live="polite"></div><div class="st-over" aria-hidden="true"></div>
+      <div class="st-cap"><p></p></div></div>
       <div class="st-bar"><span class="st-src"></span><span class="st-time">0:00 / ${mmss(total)}</span><i class="st-prog"><b></b></i></div>
       <div class="st-ctl" hidden><button type="button" class="st-prev" aria-label="이전 장면">‹</button><button type="button" class="st-pp" aria-label="재생">▶</button><button type="button" class="st-next" aria-label="다음 장면">›</button></div>`;
   }
@@ -1796,6 +1798,7 @@
       }
       S.key = key;
       cap.innerHTML = rich(B[i].cap);
+      { const ov = el.querySelector('.st-over'); if (ov) { ov.textContent = B[i].big || ''; ov.classList.remove('in'); if (B[i].big) { void ov.offsetWidth; ov.classList.add('in'); } } }
       cap.parentNode.classList.remove('in'); void cap.offsetWidth; cap.parentNode.classList.add('in');
     }
     function paint(t) {
