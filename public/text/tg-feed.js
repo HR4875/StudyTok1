@@ -92,7 +92,10 @@
     return d;
   }
   ST.feedDeck = function (sid, k) { return ST.deckOf ? deckOf(ST.deckOf(sid, k), sid, k) : null; };
-  ST.cardCount = function (raw) { return raw && Array.isArray(raw.cards) && raw.cards.length ? raw.cards.length : 1; };
+  /* 12/9 owner: "목차·표지는 넘어가도 돼". A page its writer skipped (cover, contents, empty answer sheet) has a deck (so
+     the series keeps its numbering) but no page in the feed: the reader goes straight to the next real card. */
+  function skipDeckRaw(raw) { return !!(raw && raw.skip && Array.isArray(raw.cards) && raw.cards[0] && raw.cards[0].skipPage); }
+  ST.cardCount = function (raw) { if (skipDeckRaw(raw)) return 0; return raw && Array.isArray(raw.cards) && raw.cards.length ? raw.cards.length : 1; };
 
   /* ---------------- geometry: card + rail column ---------------- */
   var BAR = 56, RAILW = 44;
@@ -195,7 +198,11 @@
         else if (first && !reduce()) stagger(); else allOn(true);
         /* position memory + seen: the episode counts as seen when its last card is reached */
         try {
-          if (ci >= n - 1) { ST.savePos(sid, k, null); H.ba && H.ba(sid, k, { done: true, at: Date.now() }); }
+          if (ci >= n - 1) {
+            ST.savePos(sid, k, null); H.ba && H.ba(sid, k, { done: true, at: Date.now() });
+            /* the skipped pages right after this episode have no card of their own: they are seen with it */
+            if (ST.deckOf && H.ba) for (var kk = k + 1; kk < k + 12 && skipDeckRaw(ST.deckOf(sid, kk)); kk++) H.ba(sid, kk, { done: true, at: Date.now() });
+          }
           else ST.savePos(sid, k, ci);
         } catch (e) {}
         ST.speak(b.text, 1);

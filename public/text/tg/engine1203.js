@@ -1306,6 +1306,20 @@
   function validateShort(raw, report) {
     if (!raw || typeof raw !== 'object') { report.dropped++; return null; }
     const sh = { k: KINDS[String(raw.kind || raw.k || '').toLowerCase()] || 'c' };
+    if (raw.scene) { /* 12/9 읽는 썰: one scene of a page's story (picture part + lines); nothing else on the card */
+      const sc = fixScene(raw.scene);
+      if (sc) {
+        const o = { k: 'c', c: arr(raw.c || raw.concepts).map(str).filter(Boolean).slice(0, 4), title: clampR(plainR(raw.title), 26), hook: clampR(plainR(raw.hook || ''), 26), lines: [], think: [], tag: '', scene: sc, pal: PALS.includes(raw.pal) ? raw.pal : 'midnight' };
+        if (Array.isArray(raw.sn) && raw.sn.length === 2) o.sn = [cl(raw.sn[0] | 0, 1, 20), cl(raw.sn[1] | 0, 1, 20)];
+        if (raw.cname) o.cname = clampR(plainR(raw.cname), 18);
+        if (raw.keep) o.keep = clampR(plainR(raw.keep), 44);
+        const s0 = raw.source || raw.src;
+        if (s0 && num(s0.page !== undefined ? s0.page : s0.p, 0) > 0) o.src = { p: num(s0.page !== undefined ? s0.page : s0.p, 1) | 0, q: '' };
+        report.kept++;
+        Object.defineProperty(o, '_ok', { value: true });
+        return o;
+      }
+    }
     sh.c = arr(raw.c || raw.concepts || raw.covers).map(str).filter(Boolean).slice(0, 4);
     sh.title = clampS(plain(raw.title), 34);
     sh.lines = addHighlights(list(raw.lines || raw.text, 3, S(84)), raw.highlights || raw.hl);
@@ -1742,6 +1756,507 @@
     return `<div class="v-cover${compact ? ' compact' : ''}" id="${id}"><div class="cv-sum" data-a="rise" ${D(0)}><b>${ok}/${v.items.length}</b><span>개념을 모두 다뤘는지 확인했어요</span></div><div class="cv-bar" data-a="rise" ${D(60)}><i style="width:${Math.round((100 * ok) / Math.max(1, v.items.length))}%"></i></div>${v.items.map((x, i) => `<div class="cv-row${x.ok ? '' : ' miss'}" data-a="rise" ${D(140 + Math.min(i, 8) * 70)}><span class="cv-ck">${x.ok ? '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>' : ''}</span><span class="cv-tx">${esc(x.l)}${x.d ? `<span>${esc(x.d)}</span>` : ''}</span>${x.n ? `<span class="cv-n">숏폼 ${x.n}</span>` : !x.ok ? '<span class="cv-n">빠짐</span>' : ''}</div>`).join('')}${ok < v.items.length && ctx.onFill ? '<button type="button" class="cv-fill">빠진 개념 만들기</button>' : ''}</div>`;
   };
 
+  /* ======================= 12/9 owner: 읽는 썰 쇼츠 (read scene) =======================
+     "영상형 말고, 텍스트가 쭉 뜨는 걸로. 초반 모션그래픽으로 글·그림이 팝업하고 그대로 정지. 씬을 여러 개로 나눠 스크롤로 넘긴다."
+     "그래픽이 너무 쓰레기다" → the model no longer draws SVG coordinates. Each scene picks ONE picture part and fills in
+     its data (about 40~80 output tokens instead of 500+); the engine draws it. "획일화된 디자인만 피해줘" → 20 parts,
+     one type used once per page, and every page gets its own palette (12, rotated by page number).
+     A page = one call (pagePass): the page's own agent decides skip / story / pictures / quiz in a single answer.
+     Money is written with $ in many textbooks, so nothing here reads $...$ as math (clampR / plainR / inline). */
+  const PALS = ['midnight', 'ember', 'paper', 'forest', 'grape', 'ocean', 'gold', 'rose', 'mint', 'slate', 'sunset', 'lime'];
+  const palOf = (n, seed) => PALS[Math.abs(((n | 0) * 5 + (seed | 0))) % PALS.length];
+  const plainR = (s) => str(s).replace(/==|\*\*/g, '');
+  function clampR(s, n) {
+    s = str(s).replace(/\s+/g, ' ').trim();
+    if (s.length > n) s = s.slice(0, n - 1).trimEnd() + '…';
+    if ((s.match(/==/g) || []).length % 2) s = s.replace(/==(?!.*==)/, '');
+    return s;
+  }
+  const T_ = (v, n) => clampR(plainR(typeof v === 'number' ? String(v) : v), n);
+  const emo = (e) => {
+    e = str(e).trim();
+    if (!e || /^[\x00-\x7F]+$/.test(e)) return '';
+    try { if (typeof Intl !== 'undefined' && Intl.Segmenter) { const it = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(e)[Symbol.iterator]().next(); if (it && it.value) return it.value.segment; } } catch (x) {}
+    return Array.from(e).slice(0, 2).join('');
+  };
+  const nval = (x) => { if (typeof x === 'number') return isFinite(x) ? x : NaN; const m = str(x).replace(/[,\s]/g, '').replace(/[−–]/g, '-').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+  const SV_ALIAS = { bar: 'bars', chart: 'bars', graph: 'line', pie: 'donut', compare: 'vs', formula: 'eq', equation: 'eq', steps: 'flow', number: 'big', dict: 'term', word: 'term', check: 'list', checklist: 'list', people: 'cast', actors: 'cast', balance: 'scale', seesaw: 'scale', meter: 'gauge', bill: 'receipt', calc: 'receipt', message: 'chat', talk: 'chat', kakao: 'chat', class: 'tree', kinds: 'tree' };
+  const SVF = {
+    big: (v) => { const n = T_(v.n !== undefined ? v.n : v.w, 12); return n ? { n, t: T_(v.t, 26), bad: !!v.bad } : null; },
+    chat: (v) => { const msgs = list(v.msgs || v.items, 4, (m) => { if (typeof m === 'string') m = { t: m }; const t = clampR(m && (m.t || m.text), 42); return t ? { who: T_(m.who, 8) || (m.me ? '나' : '?'), e: emo(m.e), t, me: !!m.me } : null; }); return msgs.length ? { msgs } : null; },
+    vs: (v) => { const side = (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 10); return t ? { e: emo(s.e), t, d: T_(s.d, 26) } : null; }; const a = side(v.a), b = side(v.b); return a && b ? { a, b, win: v.win === 'a' || v.win === 'b' ? v.win : '' } : null; },
+    bars: (v) => { const items = list(v.items, 5, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); return l && isFinite(n) ? { l, n, t: T_(it.t, 10) || String(it.n) } : null; }); return items.length >= 2 ? { title: T_(v.title, 20), items, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < items.length ? v.hi : -1 } : null; },
+    line: (v) => { const pts = arr(v.pts).map(nval).filter((x) => isFinite(x)).slice(0, 12); if (pts.length < 3) return null; const p2 = arr(v.pts2).map(nval).filter((x) => isFinite(x)).slice(0, 12); const o = { title: T_(v.title, 18), pts, labels: list(v.labels, pts.length, (x) => T_(x, 6)), end: T_(v.end, 10), bad: !!v.bad }; if (p2.length === pts.length) { o.pts2 = p2; o.names = list(v.names, 2, (x) => T_(x, 8)); } return o; },
+    donut: (v) => { const items = list(v.items, 4, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); return l && n > 0 ? { l, n } : null; }); return items.length >= 2 ? { items, center: T_(v.center, 8) } : null; },
+    eq: (v) => { const parts = list(v.parts, 9, (p) => { if (typeof p === 'string' || typeof p === 'number') { const s = String(p).trim(); if (/^[+\-−–×x*÷/=<>≥≤≠≈]$/.test(s)) return { op: s.replace(/[-–]/, '−').replace(/[x*]/, '×').replace('/', '÷') }; const t = T_(s, 12); return t ? { t, s: '' } : null; } if (p && p.op) return { op: T_(p.op, 2) }; const t = T_(p && p.t, 12); return t ? { t, s: T_(p.s, 14) } : null; }); return parts.filter((p) => p.t).length >= 2 && parts.some((p) => p.op) ? { parts } : null; },
+    flow: (v) => { const steps = list(v.steps || v.items, 5, (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 14); return t ? { e: emo(s.e), t, d: T_(s.d, 22) } : null; }); return steps.length >= 2 ? { steps } : null; },
+    list: (v) => { const items = list(v.items, 6, (x) => clampR(typeof x === 'string' ? x : x && x.t, 28)); return items.length >= 2 ? { title: T_(v.title, 20), items, mark: /^(check|x|num|dot)$/.test(v.mark) ? v.mark : 'check' } : null; },
+    table: (v) => { const cols = list(v.cols, 4, (c) => T_(c, 10)); const n = cl(Math.max(cols.length, ...arr(v.rows).map((r) => arr(r).length), 2), 2, 4); const rows = list(v.rows, 6, (r) => { const rr = arr(r).slice(0, n).map((c) => T_(c, n >= 4 ? 9 : n === 3 ? 12 : 16)); while (rr.length < n) rr.push(''); return rr.some(Boolean) ? rr : null; }); return rows.length ? { cols: cols.length === n ? cols : [], rows, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < rows.length ? v.hi : -1 } : null; },
+    receipt: (v) => { const row = (r) => { const a = Array.isArray(r) ? r : r && typeof r === 'object' ? [r.l, r.n !== undefined ? r.n : r.t] : null; if (!a) return null; const l = T_(a[0], 18), n = T_(a[1], 12); return l && n ? [l, n] : null; }; const rows = list(v.rows, 7, row); const total = row(v.total); return rows.length >= 2 ? { title: T_(v.title, 24), rows, total } : null; },
+    scale: (v) => { const side = (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 8); return t ? { t, n: T_(s.n, 9) } : null; }; const a = side(v.a), b = side(v.b); return a && b ? { a, b, heavy: v.heavy === 'a' || v.heavy === 'b' ? v.heavy : 'even' } : null; },
+    quote: (v) => { const t = clampR(v.t || v.q, 130); if (!t) return null; const o = { t, p: num(v.p, 0) | 0 }; if (typeof v.exact === 'boolean') o.exact = v.exact; return o; },
+    term: (v) => { const w = T_(v.w || v.term, 16), easy = clampR(v.easy || v.mean, 46); return w && easy ? { w, en: T_(v.en, 32), easy, ex: clampR(v.ex, 46) } : null; },
+    emoji: (v) => { const e = emo(v.e); return e ? { e, t: T_(v.t, 24) } : null; },
+    cast: (v) => { const items = list(v.items, 3, (s) => { const e = emo(s && s.e), t = T_(s && s.t, 8); return e && t ? { e, t, d: T_(s.d, 10) } : null; }); if (items.length < 2) return null; const links = Array.isArray(v.links) ? v.links.slice(0, items.length - 1).map((x) => T_(x, 10)) : [T_(v.link, 10)]; return { items, links }; },
+    gauge: (v) => { const n = nval(v.v !== undefined ? v.v : v.n); return isFinite(n) ? { v: cl(n, 0, 100), l: T_(v.l, 14), t: T_(v.t, 10) || Math.round(n) + '%', bad: !!v.bad } : null; },
+    timeline: (v) => { const ev = list(v.ev || v.events || v.items, 5, (e) => { if (typeof e === 'string') e = { l: e }; const l = T_(e && e.l, 20); return l ? { t: T_(e.t, 8), l } : null; }); return ev.length >= 2 ? { ev } : null; },
+    stamp: (v) => { const t = T_(v.t, 8); return t ? { t, sub: T_(v.sub, 16) } : null; },
+    tree: (v) => { const root = T_(v.root || v.t, 14); const kids = list(v.kids || v.items, 5, (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 12); return t ? { e: emo(s.e), t, d: T_(s.d, 18) } : null; }); return root && kids.length >= 2 ? { root, kids } : null; }
+  };
+  const SV_BARE = new Set(['big', 'emoji', 'stamp', 'chat', 'vs', 'cast', 'receipt', 'quote', 'term']); /* these bring their own surface (no panel behind) */
+  function fixSV(v) {
+    if (!v || typeof v !== 'object') return null;
+    if (v.type && SVF[v.type] && v._ok) return v;
+    let t = String(v.type || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!SVF[t] && SV_ALIAS[t]) t = SV_ALIAS[t];
+    if (!SVF[t]) return null;
+    try { const o = SVF[t](v); if (o) { o.type = t; return o; } } catch (e) {}
+    return null;
+  }
+  /* a line of the story. Marks at the start: "!" 결정타(빨강·크게) "~" 전환(노랑) "#" 크게, a whole line in (괄호) = 작게 */
+  const LINE_MARK = { '!': 'red', '~': 'yellow', '#': 'big' };
+  function fixLine(x) {
+    let t = '', tone = '';
+    if (typeof x === 'string') t = x;
+    else if (x && typeof x === 'object') { t = str(x.t || x.text); tone = str(x.tone || x.s); }
+    t = t.trim();
+    const m = t.match(/^([!~#])\s*(?=\S)/);
+    if (m) { tone = tone || LINE_MARK[m[1]]; t = t.slice(m[0].length); }
+    if (!tone && /^\(.+\)$/.test(t)) tone = 'small';
+    t = clampR(t, 40);
+    if (!t) return null;
+    return /^(red|yellow|big|small)$/.test(tone) ? { t, tone } : { t };
+  }
+  function fixScene(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const lines = arr(raw.lines || raw.text).slice(0, 9).map(fixLine).filter(Boolean);
+    const v = fixSV(raw.v || raw.visual);
+    if (!lines.length && !v) return null;
+    const o = v ? { v, lines } : { lines };
+    if (v && raw.after && lines.length) o.after = true;
+    /* notes survive: cleanPage attaches them (noteScenes), and the scene passes through here again when the feed validates its card */
+    const notes = arr(raw.notes).slice(0, 3).map((g) => (g && typeof g === 'object' ? { w: clampR(plainR(g.w), 18), t: clampR(plainR(g.t), 28) } : null)).filter((g) => g && g.w && g.t);
+    if (notes.length) o.notes = notes;
+    return o;
+  }
+  const fmtPct = (f) => { const p = f * 100; return (p >= 10 || p === 0 ? Math.round(p) : Math.round(p * 10) / 10) + '%'; };
+  const SVR = {
+    big: (v, D) => `<div class="sv2 sv2-big${v.bad ? ' bad' : ''}"><b class="n n${v.n.length <= 4 ? 1 : v.n.length <= 6 ? 2 : v.n.length <= 9 ? 3 : 4}" data-a="pop" ${D(0)}>${esc(v.n)}</b>${v.t ? `<p data-a="rise" ${D(260)}>${esc(v.t)}</p>` : ''}</div>`,
+    chat: (v, D) => `<div class="sv2 sv2-chat">${v.msgs.map((m, i) => `<div class="m${m.me ? ' me' : ''}" data-a="rise" ${D(i * 300)}>${m.me ? '' : `<span class="av">${esc(m.e || Array.from(m.who)[0] || '?')}</span>`}<div class="b"><small>${esc(m.who)}</small><p>${inline(m.t)}</p></div></div>`).join('')}</div>`,
+    vs: (v, D) => { const side = (s, k, i) => `<div class="s ${k}${v.win === k ? ' win' : v.win ? ' lose' : ''}" data-a="rise" ${D(i * 200)}>${s.e ? `<span class="e">${esc(s.e)}</span>` : ''}<b>${esc(s.t)}</b>${s.d ? `<p>${esc(s.d)}</p>` : ''}</div>`; return `<div class="sv2 sv2-vs">${side(v.a, 'a', 0)}<i data-a="pop" ${D(380)}>VS</i>${side(v.b, 'b', 1)}</div>`; },
+    bars: (v, D) => { const mx = Math.max(...v.items.map((x) => Math.abs(x.n))) || 1; return `<div class="sv2 sv2-bars">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}${v.items.map((x, i) => { const c = (i === v.hi ? ' hi' : '') + (x.n < 0 ? ' neg' : ''); return `<span class="l${c}" data-a="rise" ${D(80 + i * 120)}>${esc(x.l)}</span><span class="tr${c}" data-a="fade" ${D(80 + i * 120)}><i style="width:${Math.max(4, Math.round((100 * Math.abs(x.n)) / mx))}%;--d:${Math.round(D.at(220 + i * 120))}ms" data-a="growX"></i></span><b class="${c.trim()}" data-a="rise" ${D(260 + i * 120)}>${esc(x.t)}</b>`; }).join('')}</div>`; },
+    line: (v, D) => {
+      const W = 320, H = 196, L = 14, R = v.end ? Math.max(40, tw(v.end, 13) + 26) : 20, T = v.title || v.pts2 ? 42 : 18, B = v.labels.length ? 30 : 14;
+      const all = v.pts.concat(v.pts2 || []);
+      let lo = Math.min(...all), hi = Math.max(...all);
+      if (hi === lo) { hi += 1; lo -= 1; }
+      const pad = (hi - lo) * 0.16; lo -= pad; hi += pad;
+      const n = v.pts.length;
+      const X = (i) => L + ((W - L - R) * i) / (n - 1), Y = (y) => T + (H - T - B) * (1 - (y - lo) / (hi - lo));
+      const path = (pts) => pts.map((y, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1)).join('');
+      const id = uid(), p1 = path(v.pts);
+      const grid = [0, 0.33, 0.66, 1].map((f) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${(T + (H - T - B) * f).toFixed(1)}" y2="${(T + (H - T - B) * f).toFixed(1)}"/>`).join('');
+      const labs = v.labels.length ? v.labels.map((l, i) => (i >= n || (v.labels.length > 6 && i % 2 && i !== n - 1) ? '' : `<text class="xl" x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(l)}</text>`)).join('') : '';
+      const ex = X(n - 1), ey = Y(v.pts[n - 1]), ew = Math.max(30, tw(v.end, 13) + 14);
+      return `<div class="sv2 sv2-line${v.bad ? ' bad' : ''}"><svg viewBox="0 0 ${W} ${H}" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0"/><stop offset="1" class="g1"/></linearGradient></defs>${grid}
+        ${v.title ? `<text class="tt" x="${L}" y="24" data-a="fade" ${D(0)}>${esc(v.title)}</text>` : ''}
+        ${v.pts2 ? `<text class="lg" x="${W - 8}" y="24" text-anchor="end" data-a="fade" ${D(500)}>${v.names && v.names[0] ? `<tspan class="k1">● ${esc(v.names[0])}</tspan>  ` : ''}<tspan class="k2">● ${esc((v.names && v.names[1]) || '')}</tspan></text><path class="ln2" d="${path(v.pts2)}" data-a="fade" ${D(420)}/>` : ''}
+        <path class="ar" d="${p1}L${ex.toFixed(1)} ${H - B}L${L} ${H - B}Z" fill="url(#${id})" data-a="fade" ${D(640)}/>
+        <path class="ln1" d="${p1}" pathLength="1" data-a="draw" ${D(120)}/>
+        ${v.pts.map((y, i) => `<circle class="dt" cx="${X(i).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="${i === n - 1 ? 6 : 3.5}" data-a="pop" ${D(160 + (i * 600) / n)}/>`).join('')}
+        ${v.end ? `<g data-a="pop" ${D(880)}><rect class="eb" x="${(ex + 9).toFixed(1)}" y="${(ey - 13).toFixed(1)}" width="${ew.toFixed(0)}" height="26" rx="8"/><text class="et" x="${(ex + 9 + ew / 2).toFixed(1)}" y="${(ey + 4.6).toFixed(1)}" text-anchor="middle">${esc(v.end)}</text></g>` : ''}
+        ${labs}</svg></div>`;
+    },
+    donut: (v, D) => {
+      const tot = v.items.reduce((a, x) => a + x.n, 0) || 1, C = 2 * Math.PI * 42;
+      let acc = 0;
+      const segs = v.items.map((x, i) => { const f = x.n / tot; const s = `<g data-a="fade" ${D(i * 200)}><circle class="sg sg${i}" cx="60" cy="60" r="42" fill="none" stroke-width="17" stroke-dasharray="${Math.max(0, f * C - 2).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-acc * C).toFixed(2)}"/></g>`; acc += f; return s; }).join('');
+      const top = v.items.reduce((a, x) => (x.n > a.n ? x : a), v.items[0]);
+      const ct = v.center || fmtPct(top.n / tot);
+      return `<div class="sv2 sv2-donut"><svg viewBox="0 0 120 120" role="img"><g transform="rotate(-90 60 60)">${segs}</g><text class="ct${ct.length > 5 ? ' sm' : ''}" x="60" y="${ct.length > 5 ? 65 : 67}" text-anchor="middle" data-a="pop" ${D(520)}>${esc(ct)}</text></svg><div class="lg">${v.items.map((x, i) => `<div class="lr" data-a="rise" ${D(200 + i * 160)}><i class="sw sw${i}"></i><span>${esc(x.l)}</span><b>${fmtPct(x.n / tot)}</b></div>`).join('')}</div></div>`;
+    },
+    eq: (v, D) => {
+      let seenEq = false;
+      const wide = v.parts.reduce((a, p) => a + (p.op ? 26 : Math.max(tw(p.t, 17), tw(p.s || '', 12)) + 30), 0) > 300;
+      return `<div class="sv2 sv2-eq${wide ? ' wide' : ''}">${v.parts.map((p, i) => { if (p.op) { const br = p.op === '=' && wide && !seenEq ? '<span class="br"></span>' : ''; if (p.op === '=') seenEq = true; return `${br}<i class="op" data-a="pop" ${D(i * 140)}>${esc(p.op)}</i>`; } return `<div class="p${seenEq ? ' res' : ''}" data-a="rise" ${D(i * 140)}><b>${esc(p.t)}</b>${p.s ? `<small>${esc(p.s)}</small>` : ''}</div>`; }).join('')}</div>`;
+    },
+    flow: (v, D) => { const hz = v.steps.length <= 3 && v.steps.every((s) => s.t.length <= 6 && (!s.d || s.d.length <= 8)); return `<div class="sv2 sv2-flow ${hz ? 'h' : 'v'}">${v.steps.map((s, i) => `${i && hz ? `<i class="ar" data-a="fade" ${D(i * 260 - 60)}>➜</i>` : ''}<div class="st" data-a="rise" ${D(i * 260)}>${hz ? '' : `<span class="no">${i + 1}</span>`}${s.e ? `<span class="e">${esc(s.e)}</span>` : ''}<span class="tx"><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}</span></div>`).join('')}</div>`; },
+    list: (v, D) => `<div class="sv2 sv2-list mk-${v.mark}">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}${v.items.map((x, i) => `<div class="li" data-a="rise" ${D(100 + i * 160)}><i>${v.mark === 'num' ? i + 1 : v.mark === 'x' ? '✕' : v.mark === 'dot' ? '' : '✓'}</i><span>${inline(x)}</span></div>`).join('')}</div>`,
+    table: (v, D) => `<div class="sv2 sv2-table c${v.rows[0].length}"><table>${v.cols.length ? `<thead><tr data-a="fade" ${D(0)}>${v.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${v.rows.map((r, i) => `<tr class="${i === v.hi ? 'hi' : ''}" data-a="rise" ${D(100 + i * 140)}>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+    receipt: (v, D) => { const cls = (n) => (/^\s*[-−–]/.test(n) ? 'neg' : /^\s*\+/.test(n) ? 'pos' : ''); return `<div class="sv2 sv2-receipt"><div class="rot"><div class="paper" data-a="rise" ${D(0)}><p class="tt">${esc(v.title || '영수증')}</p>${v.rows.map((r, i) => `<div class="rw" data-a="fade" ${D(240 + i * 150)}><span>${esc(r[0])}</span><b class="${cls(r[1])}">${esc(r[1])}</b></div>`).join('')}${v.total ? `<div class="tot" data-a="pop" ${D(320 + v.rows.length * 150)}><span>${esc(v.total[0])}</span><b class="${cls(v.total[1])}">${esc(v.total[1])}</b></div>` : ''}</div></div></div>`; },
+    scale: (v, D) => {
+      const s = v.heavy === 'a' ? 1 : v.heavy === 'b' ? -1 : 0, th = (s * 9 * Math.PI) / 180, cx = 160, cy = 126, hl = 100;
+      const lx = cx - hl * Math.cos(th), ly = cy + hl * Math.sin(th), rx = cx + hl * Math.cos(th), ry = cy - hl * Math.sin(th);
+      const box = (x, y, sd, k, i) => `<g class="bx ${k}${v.heavy === k ? ' hv' : ''}" data-a="pop" ${D(220 + i * 220)}><rect x="${(x - 56).toFixed(1)}" y="${(y - 72).toFixed(1)}" width="112" height="66" rx="13"/><text class="bl" x="${x.toFixed(1)}" y="${(y - (sd.n ? 46 : 33)).toFixed(1)}" text-anchor="middle">${esc(sd.t)}</text>${sd.n ? `<text class="bn" x="${x.toFixed(1)}" y="${(y - 20).toFixed(1)}" text-anchor="middle">${esc(sd.n)}</text>` : ''}</g>`;
+      return `<div class="sv2 sv2-scale"><svg viewBox="0 0 320 178" role="img"><polygon class="fu" points="${cx - 24},170 ${cx + 24},170 ${cx},${cy + 2}" data-a="fade" ${D(0)}/><line class="gd" x1="64" x2="256" y1="171" y2="171"/><line class="bm" x1="${lx.toFixed(1)}" y1="${ly.toFixed(1)}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" data-a="fade" ${D(80)}/>${box(lx, ly, v.a, 'a', 0)}${box(rx, ry, v.b, 'b', 1)}</svg></div>`;
+    },
+    quote: (v, D) => `<div class="sv2 sv2-quote"><div class="q" data-a="rise" ${D(0)}><span class="tg">교재${v.p ? ' p.' + v.p : ''}${v.exact === false ? ' 내용' : ' 원문'}</span><p>${inline(v.t)}</p></div></div>`,
+    term: (v, D) => `<div class="sv2 sv2-term"><div class="c" data-a="rise" ${D(0)}><span class="k">용어 풀이</span><b>${esc(v.w)}</b>${v.en ? `<small>${esc(v.en)}</small>` : ''}<p class="ez" data-a="rise" ${D(260)}>${inline(v.easy)}</p>${v.ex ? `<p class="ex" data-a="rise" ${D(420)}><i>예</i><span>${inline(v.ex)}</span></p>` : ''}</div></div>`,
+    emoji: (v, D) => `<div class="sv2 sv2-emoji"><span class="e" data-a="pop" ${D(0)}>${esc(v.e)}</span>${v.t ? `<p data-a="rise" ${D(260)}>${esc(v.t)}</p>` : ''}</div>`,
+    cast: (v, D) => `<div class="sv2 sv2-cast n${v.items.length}">${v.items.map((s, i) => `${i ? `<div class="lk" data-a="fade" ${D(i * 280 - 80)}><em>${esc(v.links[i - 1] || '') || '&nbsp;'}</em><i></i></div>` : ''}<div class="a" data-a="pop" ${D(i * 280)}><span class="e">${esc(s.e)}</span><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}</div>`).join('')}</div>`,
+    gauge: (v, D) => `<div class="sv2 sv2-gauge${v.bad ? ' bad' : ''}"><svg viewBox="0 0 220 134" role="img"><path class="bg" d="M20 112A90 90 0 0 1 200 112" pathLength="100"/><path class="fg" d="M20 112A90 90 0 0 1 200 112" pathLength="100" stroke-dasharray="${v.v.toFixed(1)} 100" data-a="fade" ${D(140)}/><text class="gt" x="110" y="102" text-anchor="middle" data-a="pop" ${D(440)}>${esc(v.t)}</text>${v.l ? `<text class="gl" x="110" y="127" text-anchor="middle">${esc(v.l)}</text>` : ''}</svg></div>`,
+    timeline: (v, D) => `<div class="sv2 sv2-tl">${v.ev.map((e, i) => `<div class="ev${i === v.ev.length - 1 ? ' last' : ''}" data-a="rise" ${D(i * 220)}><span class="t">${esc(e.t)}</span><i></i><b>${esc(e.l)}</b></div>`).join('')}</div>`,
+    stamp: (v, D) => `<div class="sv2 sv2-stamp"><div class="rot"><div class="s" data-a="slam" ${D(160)}>${v.sub ? `<small>${esc(v.sub)}</small>` : ''}<b class="${v.t.length > 5 ? 'sm' : ''}">${esc(v.t)}</b></div></div></div>`,
+    tree: (v, D) => `<div class="sv2 sv2-tree"><div class="rt" data-a="pop" ${D(0)}>${esc(v.root)}</div><div class="ks">${v.kids.map((k, i) => `<div class="kd" data-a="rise" ${D(200 + i * 170)}>${k.e ? `<span class="e">${esc(k.e)}</span>` : ''}<span class="tx"><b>${esc(k.t)}</b>${k.d ? `<small>${esc(k.d)}</small>` : ''}</span></div>`).join('')}</div></div>`
+  };
+  function readHTML(sh, ctx) {
+    const sc = sh.scene, base = (ctx.v0 || 0) + 120;
+    const mk = (b) => { const D = (ms) => `style="--d:${Math.round(b + ms)}ms"`; D.at = (ms) => b + ms; return D; };
+    const nL = sc.lines.length, after = !!(sc.after && sc.v);
+    const tL = after ? base : base + (sc.v ? 560 : 0), tV = after ? base + nL * 150 + 200 : base;
+    let vis = '';
+    if (sc.v && SVR[sc.v.type]) { try { vis = SVR[sc.v.type](sc.v, mk(tV)); } catch (e) { console.warn('[tge] read visual failed', sc.v.type, e); vis = ''; } }
+    const lines = sc.lines.map((l, k) => `<p class="ln${l.tone ? ' t-' + l.tone : ''}" data-a="rise" style="--d:${Math.round(tL + k * 150)}ms">${inline(l.t)}</p>`).join('');
+    const tN = Math.max(tL + nL * 150, vis ? tV + 700 : 0) + 200;
+    const notes = (sc.notes || []).slice(0, 3).map((g, k) => `<p class="nt" data-a="fade" style="--d:${Math.round(tN + k * 160)}ms"><b>${esc(g.w)}</b><span>${esc(g.t)}</span></p>`).join('');
+    const foot = notes ? `<div class="rd-notes" aria-label="낱말 풀이" data-a="fade" style="--d:${Math.round(tN - 60)}ms;--t:360ms">${notes}</div>` : '';
+    ctx.entranceEnd = Math.max(tL + nL * 150, vis ? tV + 1100 : 0, notes ? tN + 320 : 0) + 520;
+    const pips = sh.sn && sh.sn[1] > 1 ? `<div class="rd-pg" aria-label="장면 ${sh.sn[0]} / ${sh.sn[1]}">${Array.from({ length: sh.sn[1] }, (_, k) => `<i class="${k + 1 === sh.sn[0] ? 'on' : k + 1 < sh.sn[0] ? 'did' : ''}"></i>`).join('')}</div>` : '';
+    const stage = vis ? `<div class="rd-stage vt-${sc.v.type}${SV_BARE.has(sc.v.type) ? ' bare' : ''}"><div class="rd-in">${vis}</div></div>` : '';
+    const text = nL ? `<div class="rd-text n${Math.min(nL, 9)}">${lines}</div>` : '';
+    return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}"><div class="rd-mid">${after ? text + stage : stage + text}${foot}</div>${pips}</div>`;
+  }
+  /* one scene = one full card: headline (first scene) or a slim title row (later scenes), one picture part, the story lines */
+  function renderRead(sh, i, ctx0) {
+    const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
+    const el = document.createElement('section');
+    const first = !sh.sn || sh.sn[0] === 1;
+    el.className = 'short k-c pre rd-short pal-' + (PALS.includes(sh.pal) ? sh.pal : 'midnight') + (first ? ' rd-first' : ' rd-next');
+    el.dataset.i = i;
+    const pg = sh.src && sh.src.p ? 'p.' + sh.src.p : '';
+    const tag = [pg, sh.cname || ''].filter(Boolean).join(' · ');
+    let head = '';
+    if (first) {
+      const words = plainR(sh.title).split(/\s+/).filter(Boolean);
+      const gap = Math.min(60, 380 / Math.max(1, words.length)), t0 = sh.hook ? 240 : 60;
+      head = `<div class="z-title rd-head">${tag ? `<span class="rd-tag" data-a="fade" style="--d:0ms">${esc(tag)}</span>` : ''}${sh.hook ? `<p class="s-hook" data-a="rise" style="--d:40ms">${inline(sh.hook)}</p>` : ''}<h2 class="s-title">${words.map((w, k) => `<span class="w" data-a="word" style="--d:${Math.round(t0 + k * gap)}ms">${esc(w)}</span>`).join(' ')}</h2></div>`;
+      ctx.v0 = t0 + Math.min(420, Math.round((words.length - 1) * gap) + 220);
+    } else {
+      head = `<div class="z-title rd-head"><span class="rd-mini">${esc(plainR(sh.title))}</span>${tag ? `<span class="rd-tag">${esc(tag)}</span>` : ''}</div>`;
+      ctx.v0 = 0;
+    }
+    el.innerHTML = `<div class="tge-pile"><div class="card">${head}${readHTML(sh, ctx)}</div></div>`;
+    el._tg = ctx;
+    el._short = sh;
+    el.addEventListener('tg:refit', () => fit(el));
+    return el;
+  }
+  /* nothing may clip: the headline shrinks to one line, then the words shrink (down to 15px), then the picture.
+     A scene with room to spare grows instead (words up to 1.25x, an HTML picture up to 1.17x), so a short scene does
+     not float in an empty card. Growing never adds a line break to a story line. */
+  const RD_SVG = new Set(['line', 'scale', 'gauge', 'donut']); /* drawn in a viewBox: they follow the width (--rz), not zoom */
+  function fitRead(el) {
+    const card = el.querySelector('.card');
+    if (!card || !card.offsetHeight) return;
+    const setF = (n, px) => { if (px) n.style.setProperty('font-size', px + 'px', 'important'); else n.style.removeProperty('font-size'); };
+    el.querySelectorAll('.rd-head .s-hook, .rd-head .s-title').forEach((h) => {
+      setF(h, 0); h.classList.remove('wrap');
+      let fs = parseFloat(getComputedStyle(h).fontSize) || 24, g = 0;
+      const lo = Math.max(17, Math.round(fs * 0.7));
+      while (h.scrollWidth > h.clientWidth + 1 && fs > lo && g++ < 16) { fs -= 1; setF(h, fs); }
+      if (h.scrollWidth > h.clientWidth + 1) h.classList.add('wrap');
+    });
+    const body = el.querySelector('.rd-body'), mid = el.querySelector('.rd-mid'), tx = el.querySelector('.rd-text'), st = el.querySelector('.rd-stage');
+    if (!body || !body.clientHeight) return;
+    const giants = () => {
+      el.querySelectorAll('.sv2-big .n').forEach((n) => { setF(n, 0); let fs = parseFloat(getComputedStyle(n).fontSize) || 60, g = 0; while (n.scrollWidth > n.clientWidth + 1 && fs > 26 && g++ < 30) { fs -= 3; setF(n, fs); } });
+      el.querySelectorAll('.sv2-stamp b').forEach((n) => { setF(n, 0); const s = n.closest('.s'), box = n.closest('.rd-in'); if (!s || !box) return; let fs = parseFloat(getComputedStyle(n).fontSize) || 60, g = 0; while (s.offsetWidth > box.clientWidth - 30 && fs > 24 && g++ < 30) { fs -= 3; setF(n, fs); } });
+    };
+    if (tx) tx.style.fontSize = '';
+    let z = 1;
+    const setZ = (v) => { z = Math.round(v * 100) / 100; st.style.zoom = z === 1 ? '' : String(z); if (z < 1) st.style.setProperty('--rz', String(z)); else st.style.removeProperty('--rz'); };
+    if (st) setZ(1);
+    giants();
+    const over = () => body.scrollHeight - body.clientHeight > 1;
+    const wide = () => !!st && st.scrollWidth > st.clientWidth + 1;
+    let fs = tx ? parseFloat(getComputedStyle(tx).fontSize) || 20 : 0, g = 0;
+    while (wide() && z > 0.7) setZ(z - 0.04);
+    if (over()) {
+      while (tx && over() && fs > 17 && g++ < 10) { fs -= 1; tx.style.fontSize = fs + 'px'; }
+      while (st && over() && z > 0.8) setZ(z - 0.04);
+      while (tx && over() && fs > 15 && g++ < 16) { fs -= 1; tx.style.fontSize = fs + 'px'; }
+      while (st && over() && z > 0.58) setZ(z - 0.04);
+      return;
+    }
+    if (!mid || z < 1) return;
+    const kids = Array.from(mid.children);
+    if (!kids.length) return;
+    const fill = () => { const a = kids[0].getBoundingClientRect(), b = kids[kids.length - 1].getBoundingClientRect(), m = mid.getBoundingClientRect(); return m.height ? (b.bottom - a.top) / m.height : 1; };
+    const lns = tx ? Array.from(tx.children) : [];
+    const rows = () => lns.map((p) => Math.round(p.offsetHeight / (parseFloat(getComputedStyle(p).lineHeight) || 1))).join();
+    const r0 = rows(), top = Math.round(fs * (st ? 1.25 : 1.2));
+    g = 0;
+    while (tx && fs < top && fill() < 0.84 && g++ < 12) { fs += 1; tx.style.fontSize = fs + 'px'; if (over() || rows() !== r0) { fs -= 1; tx.style.fontSize = fs + 'px'; break; } }
+    const type = st ? (st.className.match(/vt-([a-z]+)/) || [])[1] : '';
+    if (st && !RD_SVG.has(type)) {
+      /* a taller-than-scaled picture means something inside wrapped to a new row: stop one step earlier */
+      const h0 = st.getBoundingClientRect().height;
+      const wrapped = () => st.getBoundingClientRect().height > h0 * z * 1.035 + 1;
+      g = 0;
+      while (z < 1.17 && fill() < 0.84 && g++ < 8) { setZ(z + 0.03); if (over() || wide() || wrapped()) { setZ(z - 0.03); break; } }
+      if (z !== 1) { giants(); if (over()) { setZ(1); giants(); } }
+    }
+  }
+  function cleanQuiz(q) {
+    if (!q || typeof q !== 'object') return null;
+    const qq = clampR(q.q, 100), opts = list(q.opts || q.choices, 4, (x) => clampR(plainR(x), 44));
+    /* the prompt asks for the right answer first (the app shuffles); an explicit index still wins */
+    const a = Number.isInteger(q.a) ? q.a : Number.isInteger(q.answer) ? q.answer : 0;
+    if (!qq || opts.length < 2 || a < 0 || a >= opts.length) return null;
+    return { q: qq, opts, a, why: clampR(q.why, 130) };
+  }
+  const normQ = (t) => String(t || '').replace(/[\s ·•‧∙'"“”‘’`ü=]/g, '').replace(/[‐-―−]/g, '-').toLowerCase();
+
+  /* ---- arithmetic check: "628 − 391 − 130 = 107" in a line or a picture must really add up (a study card with a wrong
+     sum is worse than no card). Only pure number expressions are read; anything with words in it is left alone.
+     Korean units stack ("2천만", "1억 2천만", "1,509백만"), and a table often writes its unit once and drops it on the
+     other rows ("$1,509백만 − 750 − 65"): when at most one unit is in play, the bare numbers are checked as well, so a
+     way of writing is never reported as a wrong sum (12/9: "1억 × 20% = 2천만" was read as 2천 and sent back). ---- */
+  const K_SMALL = { '십': 10, '백': 100, '천': 1e3 }, K_BIG = { '만': 1e4, '억': 1e8, '조': 1e12 };
+  /* "2천만" → {v: 2e7, tol: 5e6, mant: 2, dec: 0, unit: '천만'} · "1억2천만" → {v: 1.2e8, …, mant: null, unit: '*'} */
+  function kNum(str) {
+    const src = String(str);
+    let s = src, total = 0, groups = 0, lastUnit = 1, dec = 0, m;
+    while (s) {
+      let small = 0, got = false, u = 1;
+      while ((m = s.match(/^(\d+(?:\.\d+)?)?(십|백|천)/))) { small += (m[1] ? parseFloat(m[1]) : 1) * K_SMALL[m[2]]; u = K_SMALL[m[2]]; dec = m[1] ? (m[1].split('.')[1] || '').length : 0; s = s.slice(m[0].length); got = true; }
+      if ((m = s.match(/^\d+(?:\.\d+)?/))) { small += parseFloat(m[0]); u = 1; dec = (m[0].split('.')[1] || '').length; s = s.slice(m[0].length); got = true; }
+      m = s.match(/^(만|억|조)/);
+      if (m) { total += (got ? small : 1) * K_BIG[m[1]]; lastUnit = u * K_BIG[m[1]]; s = s.slice(1); }
+      else if (got) { total += small; lastUnit = u; if (s) return null; }
+      else return null;
+      groups++;
+    }
+    if (!groups || !isFinite(total)) return null;
+    const one = src.match(/^(\d+(?:\.\d+)?)([십백천만억조]*)$/);
+    return { v: total, tol: 0.5 * Math.pow(10, -dec) * lastUnit, mant: one ? parseFloat(one[1]) : null, dec: one ? (one[1].split('.')[1] || '').length : 0, unit: one ? one[2] : '*' };
+  }
+  /** one number with its sign, unit and % → {v, tol, unit}; bare = read only the written digits ("1,509백만" → 1509) */
+  function numTok(str0, bare) {
+    const m = String(str0).replace(/[,\s$₩]/g, '').replace(/[−–]/g, '-').match(/^([+-]?)([\d.십백천만억조]+?)(?:원|달러)?(%)?$/);
+    if (!m) return null;
+    const k = kNum(m[2]);
+    if (!k) return null;
+    const pc = m[3] ? 0.01 : 1, sg = m[1] === '-' ? -1 : 1;
+    if (bare) return k.mant === null ? null : { v: sg * k.mant * pc, tol: 0.5 * Math.pow(10, -k.dec) * pc, unit: k.unit };
+    return { v: sg * k.v * pc, tol: k.tol * pc, unit: k.unit };
+  }
+  const numToks = (src) => String(src).replace(/[,\s$₩]/g, '').replace(/[−–]/g, '-').replace(/원|달러/g, '').match(/[\d.십백천만억조]+%?/g) || [];
+  function calcExpr(src, bare) {
+    const toks = String(src).replace(/[,\s$₩]/g, '').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/원|달러/g, '').match(/[\d.십백천만억조]+%?|[-+*/()]/g);
+    if (!toks) return null;
+    let i = 0, ops = 0;
+    const atom = () => {
+      const t = toks[i++];
+      if (t === '(') { const v = sum(); if (toks[i++] !== ')') throw 0; return v; }
+      if (t === '-') return -atom();
+      if (t === '+') return atom();
+      const n = numTok(t, bare); if (!n) throw 0; return n.v;
+    };
+    const prod = () => { let v = atom(); while (toks[i] === '*' || toks[i] === '/') { const o = toks[i++]; const r = atom(); ops++; v = o === '*' ? v * r : v / r; } return v; };
+    const sum = () => { let v = prod(); while (toks[i] === '+' || toks[i] === '-') { const o = toks[i++]; const r = prod(); ops++; v = o === '+' ? v + r : v - r; } return v; };
+    try { const v = sum(); return i === toks.length && ops > 0 && isFinite(v) ? v : null; } catch (e) { return null; }
+  }
+  /* true when the numbers carry at most one kind of unit: then a dropped unit is a way of writing, not a mistake */
+  function oneUnit(strs) {
+    const us = new Set();
+    for (const t of strs) { const k = numTok(t); if (!k) return false; if (k.unit) us.add(k.unit); }
+    return us.size <= 1 && !us.has('*');
+  }
+  const EQ_RE = /[\d$₩(][\d\s.,$₩()+\-−–×*÷\/%십백천만억조원]*?=\s*[+\-−]?[$₩]?\d[\d,]*(?:\.\d+)?[십백천만억조]*(?:\s?\d[\d,]*(?:\.\d+)?[십백천만억조]+)*(?:\s?(?:원|달러))?%?/g;
+  /** '' when every pure-number equation in the text holds, else the first one that does not */
+  function mathBad(text) {
+    const t = String(text || '').replace(/==|\*\*/g, '');
+    const holds = (L, R, bare) => {
+      const lhs = calcExpr(L, bare), rhs = numTok(R, bare);
+      if (lhs === null || !rhs) return null;
+      return Math.abs(lhs - rhs.v) <= rhs.tol + Math.abs(rhs.v) * 1e-9 + 1e-9;
+    };
+    const fine = (m) => {
+      const k = m.lastIndexOf('='), L = m.slice(0, k), R = m.slice(k + 1);
+      const ok = holds(L, R, false);
+      return ok === null || ok || (oneUnit(numToks(L).concat([R])) && !!holds(L, R, true));
+    };
+    const re = new RegExp(EQ_RE.source, 'g');
+    let hit;
+    while ((hit = re.exec(t))) {
+      /* a sign in front of the first number may belong to it ("−30만 + 0원 = −30만") or be a dash that joins two things
+         ("A-30 + 5 = 35"): the equation is fine when either reading holds (12/9: the first one was sent back as "30만 + 0원 = −30만") */
+      const b1 = t[hit.index - 1], b2 = t[hit.index - 2];
+      const signed = !!b1 && /[-−–]/.test(b1);
+      if (fine(hit[0]) || (signed && fine('-' + hit[0]))) continue;
+      const unary = signed && (b2 === undefined || !/[\d)%십백천만억조원A-Za-z가-힣]/.test(b2));
+      return ((unary ? '−' : '') + hit[0]).trim();
+    }
+    return '';
+  }
+  function sceneMath(sc) {
+    for (const l of sc.lines) { const b = mathBad(l.t); if (b) return b; }
+    const v = sc.v;
+    if (v && v.type === 'eq') { const b = mathBad(v.parts.map((p) => (p.op ? p.op : p.t)).join(' ')); if (b) return b; }
+    if (v && v.type === 'big' && v.t) { const b = mathBad(v.t + ' = ' + v.n); if (b) return b; }
+    if (v && v.type === 'receipt' && v.total) {
+      const adds = (bare) => {
+        const ns = v.rows.map((r) => numTok(r[1], bare)), tot = numTok(v.total[1], bare);
+        if (!tot || !ns.every(Boolean) || ns.length < 2) return null;
+        const signed = ns.reduce((a, x) => a + x.v, 0), abs = ns.reduce((a, x) => a + Math.abs(x.v), 0), firstMinus = Math.abs(ns[0].v) * 2 - abs;
+        const tol = Math.max(tot.tol, ...ns.map((x) => x.tol)) + 1e-9;
+        return [signed, abs, firstMinus].some((x) => Math.abs(x - tot.v) <= tol || Math.abs(x + tot.v) <= tol);
+      };
+      if (adds(false) === false && !(oneUnit(v.rows.map((r) => r[1]).concat([v.total[1]])) && adds(true))) return (v.title || '장부') + ': ' + v.rows.map((r) => r[1]).join(', ') + ' → ' + v.total[1];
+    }
+    return '';
+  }
+  /* ---- 낱말 풀이: "용어 = 쉬운 말" pairs from the writer. Each is shown once, as a small footnote, in the scene where the
+     term first appears (12/9 owner: "유동자산이 뭔데? 유동부채가 뭔데?" · judges: 8 of 18 pages used a term it never explained).
+     A scene that already explains the term in its own words, or shows a term card for it, gets no footnote. ---- */
+  function cleanWords(raw) {
+    const out = [];
+    arr(raw).slice(0, 10).forEach((x) => {
+      let w = '', t = '';
+      if (typeof x === 'string') { const k = x.indexOf('='); if (k > 0) { w = x.slice(0, k); t = x.slice(k + 1); } }
+      else if (x && typeof x === 'object') { w = x.w || x.term || ''; t = x.t || x.easy || ''; }
+      w = clampR(plainR(w).trim(), 18); t = clampR(plainR(t).trim(), 28);
+      if (w.length >= 2 && t.length >= 2 && normQ(w) !== normQ(t) && !out.some((o) => normQ(o.w) === normQ(w))) out.push({ w, t });
+    });
+    return out;
+  }
+  const strsOf = (v, out) => { if (typeof v === 'string') out.push(v); else if (Array.isArray(v)) v.forEach((x) => strsOf(x, out)); else if (v && typeof v === 'object') Object.keys(v).forEach((k) => { if (k !== 'type') strsOf(v[k], out); }); return out; };
+  /* length of the longest run of characters two strings share */
+  function sharedRun(a, b) {
+    let best = 0, prev = new Array(b.length + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = new Array(b.length + 1).fill(0);
+      for (let j = 1; j <= b.length; j++) if (a[i - 1] === b[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+      prev = cur;
+    }
+    return best;
+  }
+  function noteScenes(scenes, words) {
+    if (!words.length) { scenes.forEach((sc) => { delete sc.notes; }); return; }   /* notes come only from the page's own word list */
+    const pend = words.map((g) => ({ w: g.w, t: g.t, k: normQ(g.w), e: normQ(g.t), done: false })).filter((g) => g.k).sort((a, b) => b.k.length - a.k.length);
+    scenes.forEach((sc) => {
+      const full = normQ(sc.lines.map((l) => l.t).concat(sc.v ? strsOf(sc.v, []) : []).join(' '));
+      let hay = full;
+      const here = [];
+      /* longer terms first, and a found term is masked: "자산" inside "유동자산" is not an appearance of its own */
+      pend.forEach((g) => { if (g.done) return; const at = hay.indexOf(g.k); if (at < 0) return; here.push({ g, at: full.indexOf(g.k) }); hay = hay.split(g.k).join('\u0001'); });
+      const notes = [];
+      here.sort((a, b) => a.at - b.at).forEach(({ g }) => {
+        const card = sc.v && sc.v.type === 'term' && normQ(sc.v.w) === g.k;
+        const said = g.e && sharedRun(full, g.e) >= (g.e.length <= 4 ? 2 : Math.min(5, Math.ceil(g.e.length * 0.6)));
+        if (card || said) { g.done = true; return; }
+        if (notes.length < 3) { notes.push({ w: g.w, t: g.t }); g.done = true; }   /* a fourth one waits for its next appearance */
+      });
+      if (notes.length) sc.notes = notes; else delete sc.notes;
+    });
+  }
+  /* the page agent's answer → {skip} or {name, easy, keep, hook, title, scenes[], quiz, words?, lint?} */
+  /* formulas this page taught ("순운전자본 = 유동자산 − 유동부채"): a later exercise page is told them, so it solves with the textbook's own formula.
+     A formula has "=" and an operator, and is not a worked number example (at most 3 digits). */
+  function cleanFormulas(raw, keep) { /* formula v2 */
+    const out = [], seen = {}, op = /[+−×÷]|\s[-–\/*]\s/;
+    arr(raw).concat([keep]).forEach((x) => {
+      plainR(typeof x === 'string' ? x : '').split(/,\s+|;\s*/).forEach((piece) => {
+        const t = clampR(piece.replace(/^[^=:]{1,20}:\s*/, '').replace(/\s*\([^()=+−×÷]*\)\s*$/, '').trim(), 60);
+        if (t.length < 5 || t.indexOf('=') < 0 || !op.test(t) || /=\s*[(−-]?\d/.test(t) || (t.match(/\d/g) || []).length > 3) return;
+        const k = t.replace(/\s+/g, '');
+        if (seen[k] || out.length >= 8) return;
+        seen[k] = 1; out.push(t);
+      });
+    });
+    return out;
+  }
+  function cleanPage(raw, n, text) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw { code: 'invalid_json' };
+    const scenes = arr(raw.scenes).slice(0, 8).map(fixScene).filter(Boolean);
+    if (raw.skip && scenes.length < 2) return { skip: clampR(plainR(typeof raw.skip === 'string' ? raw.skip : '배울 내용이 없는 쪽'), 16) || '배울 내용이 없는 쪽' };
+    if (scenes.length < 3) throw { code: 'invalid_json', message: '장면이 부족해요' };
+    /* one picture type once per page (the prompt asks for it; a repeat keeps its words and drops the picture) */
+    const seen = {}, src = normQ(text);
+    let lint = '';
+    scenes.forEach((s) => {
+      if (!lint) lint = sceneMath(s);
+      if (!s.v) return;
+      if (seen[s.v.type] && s.lines.length >= 2) { delete s.v; delete s.after; return; }
+      seen[s.v.type] = 1;
+      if (s.v.type === 'quote') { s.v.p = n; const q = normQ(s.v.t.replace(/…$/, '')); s.v.exact = !!src && q.length >= 6 && src.indexOf(q) >= 0; }
+    });
+    const words = cleanWords(raw.words || raw.gloss || raw.map);
+    noteScenes(scenes, words);
+    const hook = clampR(plainR(raw.hook), 22), title = clampR(plainR(raw.title), 22);
+    const name = clampR(plainR(raw.name), 24) || title || 'p.' + n;
+    const quiz = cleanQuiz(raw.quiz);
+    if (!lint && quiz) lint = mathBad(quiz.why) || mathBad(quiz.q);
+    const out = { name, easy: clampR(plainR(raw.easy), 70), keep: clampR(plainR(raw.keep), 44), hook, title: title || name, scenes, quiz };
+    if (words.length) out.words = words;
+    const formulas = cleanFormulas(raw.facts, raw.keep);
+    if (formulas.length) out.formulas = formulas;
+    if (lint) out.lint = lint;
+    return out;
+  }
+  /* what a page call is given: the cleaned text and, for a picture page, its photo. One place, so the page's writer
+     (pagePass) and the tail check (skipPass) always look at the same thing. */
+  async function pageGiven(o, sample) {
+    const pg = normPages([o.page])[0];
+    if (!pg) throw { code: 'no_text', message: '읽을 쪽이 없어요' };
+    let lim = null;
+    try { lim = sample.limits ? await sample.limits() : null; } catch (e) { lim = null; }
+    const canImg = !!(lim && lim.images);
+    const img = canImg && pg.imageBlob && (pg.chars < 40 || pg.fig) ? pg.imageBlob : null;
+    const text = pageText(pg, o.rep || new Set()).slice(0, 9000);
+    return { pg, img, text, blank: text.replace(/\s/g, '').length < 3 && !img };
+  }
+  /** skipPass({page:{n,text,imageBlob?,fig?}, title, rep?, signal, fresh?}) -> {page, skip: reason | '', usage}
+      12/9 tail check. A short call (Haiku, a fraction of the page prompt) that only tells whether pagePass would skip
+      this page; '' = it has something to learn. It decides the ORDER pages are written in: a page at the end of the
+      file that is not a skip waits for its turn, so its writer gets the words and formulas of the pages before it.
+      What is shown always comes from pagePass. */
+  const SKIP_TEXT = 2500;
+  async function skipPass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P || !P.pageSkip) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const { pg, img, text, blank } = await pageGiven(o, sample);
+    if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '끝 쪽 확인 p.' + pg.n };
+    if (o.fresh) po.cache = false; /* asked twice */
+    if (img) po.images = [img];
+    let raw;
+    try { raw = await askJSON(sample, P.pageSkip({ n: pg.n, title: o.title || '', text: text.slice(0, SKIP_TEXT), hasImage: !!img, cut: text.length > SKIP_TEXT }), po); }
+    catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
+    const why = raw && typeof raw.skip === 'string' ? clampR(plainR(raw.skip), 16) : (raw && raw.skip === true ? '배울 내용이 없는 쪽' : '');
+    return { page: pg.n, skip: why, usage: meter };
+  }
+  /** pagePass({page:{n,text,imageBlob?,fig?}, title, seed?, near?:{prev,next}, prior?:[titles already written], learned?:["개념 = 쉬운 말" of earlier pages], formulas?:[formulas earlier pages taught], rep?, signal, fresh?, fix?}) -> {page, skip? | data, usage}
+      One call per page (Haiku). A page with nothing on it costs no call. A wrong sum throws {code:'bad_math'} once
+      (the caller asks again with o.fix = that sum); the second answer is taken as it is. */
+  async function pagePass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P || !P.page) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const { pg, img, text, blank } = await pageGiven(o, sample);
+    if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
+    /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '썰 p.' + pg.n };
+    if (o.fresh || o.fix) po.cache = false;
+    if (img) po.images = [img];
+    const brief = P.pageBrief ? P.pageBrief(pg.n, o.seed | 0) : {};
+    let raw, data;
+    /* a failed call still cost money: the caller's budget reads e.usage */
+    try {
+      raw = await askJSON(sample, P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '' }, brief)), po);
+      data = cleanPage(raw, pg.n, text);
+    } catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
+    if (data.skip) return { page: pg.n, skip: data.skip, usage: meter };
+    if (data.lint && !o.fix) throw { code: 'bad_math', message: data.lint, usage: meter };
+    return { page: pg.n, data, usage: meter };
+  }
+
   /* ---------------- short assembly (layout zones) ---------------- */
   const KIND_L = { c: '개념', q: '확인 문제', r: '정리' };
 
@@ -1782,7 +2297,7 @@
   function storyWire(el, sh, ctx) {
     const B = sh.beats, dur = B.map(beatMs), total = dur.reduce((a, b) => a + b, 0);
     const stage = el.querySelector('.st-stage'), cap = el.querySelector('.st-cap p'), prog = el.querySelector('.st-prog b'), time = el.querySelector('.st-time'), pp = el.querySelector('.st-pp');
-    const S = { i: -1, t: 0, playing: false, timer: 0, raf: 0, key: '' };
+    const S = { i: -1, t: 0, playing: false, timer: 0, raf: 0, key: '', rate: 1 };
     const startOf = (i) => dur.slice(0, i).reduce((a, b) => a + b, 0);
     function show(i) {
       S.i = i;
@@ -1814,11 +2329,12 @@
       S.playing = true; pp.textContent = '❚❚'; pp.setAttribute('aria-label', '멈춤'); el.classList.add('st-on');
       let i = 0; while (i < B.length - 1 && startOf(i + 1) <= S.t) i++;
       if (i !== S.i) show(i);
-      const t0 = performance.now() - S.t;
+      /* the clock adds real time × speed each frame, so 2배속 and ±5초 never need a restart */
+      let last = performance.now();
       const tick = (now) => {
         if (!S.playing) return;
         if (!el.isConnected) { stop(); return; }
-        S.t = Math.min(total, now - t0); paint(S.t);
+        S.t = Math.min(total, S.t + Math.max(0, now - last) * S.rate); last = now; paint(S.t);
         let j = 0; while (j < B.length - 1 && startOf(j + 1) <= S.t) j++;
         if (j !== S.i) show(j);
         if (S.t >= total) { stop(); paint(total); if (ctx.onStoryEnd) try { ctx.onStoryEnd(el); } catch (e) {} return; }
@@ -1830,29 +2346,73 @@
     pp.addEventListener('click', (e) => { e.stopPropagation(); if (S.playing) stop(); else run(); });
     el.querySelector('.st-prev').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i - (S.t - startOf(S.i) > 900 ? 0 : 1)); });
     el.querySelector('.st-next').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i + 1); });
-    /* 12/9 owner: no buttons. Like YouTube: tap = play/pause, double tap = heart (tg-shorts), hold = pause while held.
-       A drag cancels the hold so swiping (원본 PDF, next short) still works. */
-    let hold = 0, held = false, tapT = 0, lastUp = 0, sx = 0, sy = 0, moved = false;
+    /* 12/9 owner: no buttons, the usual video gestures.
+         tap                         play / pause
+         double tap, left half       5초 뒤로      double tap, right half      5초 앞으로
+         hold                        pause while held
+         hold, right side top/bottom 2배속 while held
+       A drag cancels the hold so swiping (원본 PDF, next short) still works. No heart: the comment system is gone. */
+    const frame = el.querySelector('.st-frame') || el;
+    function badge(cls, text, ms) {
+      let b = frame.querySelector('.st-gs.' + cls.split(' ')[0]);
+      if (!b) { b = document.createElement('div'); b.className = 'st-gs ' + cls; b.setAttribute('aria-hidden', 'true'); frame.appendChild(b); }
+      b.className = 'st-gs ' + cls; b.textContent = text; b.classList.remove('in'); void b.offsetWidth; b.classList.add('in');
+      clearTimeout(b._t); if (ms) b._t = setTimeout(() => b.remove(), ms);
+      return b;
+    }
+    function seek(d) {
+      S.t = cl(S.t + d, 0, total);
+      let i = 0; while (i < B.length - 1 && startOf(i + 1) <= S.t) i++;
+      if (i !== S.i) show(i);
+      paint(S.t);
+      if (S.t >= total - 1) { S.t = total; const was = S.playing; stop(); paint(total); if (was && ctx.onStoryEnd) try { ctx.onStoryEnd(el); } catch (e) {} }
+      else if (!S.playing) { pp.textContent = '▶'; }
+    }
+    const zoneOf = (e) => {
+      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / (r.width || 1), y = (e.clientY - r.top) / (r.height || 1);
+      return { right: x >= 0.5, fast: x >= 0.6 && (y <= 0.42 || y >= 0.58) };
+    };
+    let hold = 0, held = '', wasPlaying = false, tapT = 0, lastUp = 0, lastSide = null, sx = 0, sy = 0, moved = false;
     el.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button, a, input, .tgcmt, .tgch')) return;
-      sx = e.clientX; sy = e.clientY; moved = false; held = false;
+      if (e.pointerType === 'mouse' && e.button !== 0) return; /* gestures: primary button only */
+      sx = e.clientX; sy = e.clientY; moved = false; held = '';
+      const z = zoneOf(e);
       clearTimeout(hold);
-      hold = setTimeout(() => { if (!moved && S.playing) { held = true; stop(); el.classList.add('st-held'); } }, 380);
+      hold = setTimeout(() => {
+        if (moved) return;
+        clearTimeout(tapT); lastUp = 0;
+        wasPlaying = S.playing;
+        if (z.fast) { held = 'fast'; S.rate = 2; el.classList.add('st-fast'); badge('rate', '2배속 ▶▶', 0); if (!S.playing) run(); }
+        else if (S.playing) { held = 'pause'; stop(); el.classList.add('st-held'); }
+      }, 380);
     });
     el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) { moved = true; clearTimeout(hold); } });
     const release = (e) => {
       clearTimeout(hold);
-      if (held) { held = false; el.classList.remove('st-held'); run(); return; }
+      if (held === 'fast') { held = ''; S.rate = 1; el.classList.remove('st-fast'); const b = frame.querySelector('.st-gs.rate'); if (b) b.remove(); return; }
+      if (held === 'pause') { held = ''; el.classList.remove('st-held'); if (wasPlaying) run(); return; }
       if (moved || !e || e.type !== 'pointerup' || e.target.closest('button, a, input, .tgcmt, .tgch')) return;
-      const now = Date.now();
-      if (now - lastUp < 320) { clearTimeout(tapT); lastUp = 0; return; } /* double tap: heart only */
-      lastUp = now;
-      tapT = setTimeout(() => { if (S.playing) stop(); else run(); }, 320);
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const now = Date.now(), right = zoneOf(e).right;
+      if (now - lastUp < 320 && lastSide === right) {            /* double tap: 5 seconds back or ahead */
+        clearTimeout(tapT); lastUp = now;                         /* a third quick tap seeks again, like a video player */
+        seek(right ? 5000 : -5000);
+        badge(right ? 'seek r' : 'seek l', right ? '5초 ▶▶' : '◀◀ 5초', 620);
+        return;
+      }
+      lastUp = now; lastSide = right;
+      clearTimeout(tapT);
+      tapT = setTimeout(() => { lastUp = 0; if (S.playing) stop(); else run(); }, 320);
     };
     el.addEventListener('pointerup', release);
     el.addEventListener('pointercancel', release);
+    /* a long press on a phone asks for the context menu just when the hold gesture begins: the hold wins */
+    let downAt = 0;
+    el.addEventListener('pointerdown', () => { downAt = Date.now(); }, true);
+    el.addEventListener('contextmenu', (e) => { if (held || (e.pointerType && e.pointerType !== 'mouse') || Date.now() - downAt > 300) { if (!e.target.closest('a, input, textarea')) e.preventDefault(); } });
     show(0); paint(0);
-    ctx.story = { run, stop, total, S };
+    ctx.story = { run, stop, seek, total, S };
     ctx.play.push(() => { S.t = 0; run(); });
     /* only the short on screen plays */
     if ('IntersectionObserver' in window) {
@@ -1861,6 +2421,7 @@
     }
   }
   function renderShort(sh, i, ctx0) {
+    if (sh && sh.scene) return renderRead(sh, i, ctx0);
     const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
     const el = document.createElement('section');
     el.className = 'short k-' + sh.k + ' pre';
@@ -1958,6 +2519,7 @@
 
   /* fit: title type scale, then the visual zone. Nothing may clip; no text under 12px. */
   function fit(el) {
+    if (el.classList.contains('rd-short')) { fitRead(el); return; }
     const card = el.querySelector('.card');
     if (!card || !card.offsetHeight) return;
     const sh = el._short || {};
@@ -2451,7 +3013,21 @@
     if (n >= 3) Object.keys(count).forEach((k) => { if (count[k] >= Math.max(3, n * 0.5)) rep.add(k); });
     return rep;
   }
-  function pageText(p, rep) { return String(p.text || '').split('\n').filter((l) => !rep.has(l.trim().replace(/\d+/g, '#'))).join('\n').replace(/[ \t]{2,}/g, ' ').trim(); }
+  /* a running header can come glued to the page's own first line ("제2장 재무제표, 세금, 현금흐름부채와 자기자본"): cut the
+     repeated part off the front of the first lines instead of keeping the whole line */
+  const repRx = (k) => new RegExp('^\\s*' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/#/g, '\\d+') + '\\s*(?:[|·:\\-]\\s*)?');
+  function pageText(p, rep) {
+    rep = rep || new Set();
+    const keys = rep.size ? Array.from(rep).filter((k) => k.replace(/[#\s|]/g, '').length >= 6).sort((x, y) => y.length - x.length) : [];
+    let seen = 0;
+    return String(p.text || '').split('\n').map((l) => {
+      const t = l.trim(); if (!t) return l;
+      const nl = t.replace(/\d+/g, '#');
+      if (rep.has(nl)) return null;
+      if (seen++ < 2) for (const k of keys) if (nl.length > k.length + 1 && nl.startsWith(k)) { const cut = t.replace(repRx(k), ''); if (cut && cut.length < t.length) return cut; }
+      return l;
+    }).filter((l) => l != null).join('\n').replace(/[ \t]{2,}/g, ' ').trim();
+  }
   /* material text for pages under a byte budget; prio pages stay whole */
   function material(pages, budgetBytes, rep, prio, sent) {
     prio = prio || []; sent = sent || [];
@@ -2943,7 +3519,7 @@
   /* ---------------- public API ---------------- */
   const API = {
     version: VERSION,
-    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, skipPass, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;

@@ -366,13 +366,14 @@
       meta.eps.forEach(function (ep, i) {
         var d = ST.deckOf ? ST.deckOf(sid, i + 1) : null;
         if (!d || !d.cards) { (ep.pages || []).forEach(function (p) { pend[p] = 1; }); return; }
+        if (d.skip) { (ep.pages || []).forEach(function (p) { cov[+p] = 1; }); return; }
         d.cards.forEach(function (c) {
           var t = c && c.tge; if (!t || (c.k !== "concept" && c.k !== "quiz")) return;
           if (t.src && +t.src.p) cov[+t.src.p] = 1;
           (t.c || []).forEach(function (id) { ((byId[id] && byId[id].pages) || []).forEach(function (p) { cov[+p] = 1; }); });
         });
       });
-      var blank = meta.blank || [], figs = meta.figs || [];
+      var blank = (meta.blank || []).concat(Object.keys(meta.skips || {}).map(Number)), figs = meta.figs || [];
       from = +from || 1; to = +to || from;
       var covered = [], missing = [], pending = [];
       for (var p = from; p <= to; p++) {
@@ -515,6 +516,349 @@
     return { sets: sets, titles: meta.eps.map(function (x) { return x.title; }), concepts: nums.length, usd: 0, meta: meta, title: clip(flat(meta.plan.title || ""), 30), after: "" };
   }
 
+  /* ======================= 12/9 owner 4차: 읽는 썰 (쪽마다 Haiku 한 번) =======================
+     "영상형 말고 텍스트가 쭉 뜨는 걸로 · 쉽고 재밌고 자극적인 썰 · 쪽마다 새로 설계 · 목차에 퀴즈를 왜 내 · Haiku로 100쪽에 1000원."
+     There is no plan pass. Every page has its own writer (E.pagePass): in ONE call it decides skip / story scenes /
+     picture parts / quiz. Pages are written a few at a time, the asked page first and the next ones ahead of the reader.
+     - TG.plan waits only until the first page with something to learn is known; the pages before it (cover, contents,
+       part title: their own writers said so) are left out of the series, so the first card is never a "넘어가요" card.
+     - A later page with nothing to learn becomes a skip deck: it has no quiz and the feed does not lay it out.
+     - A page that fails is asked once more (a wrong sum is sent back for a recount), then fails honestly: never the
+       basic one-call card. */
+  var READ = {};
+  var READ_LANES = 5, READ_AHEAD = 4, READ_EST = 0.003;
+  /* tail check at plan time: wait only for pages asked less than TAIL_FRESH ago (older ones are stories being written), TAIL_WAIT at most */
+  var TAIL_FRESH = 4000, TAIL_WAIT = 6000;
+  function headOf(text, rep) {
+    var t = String(text || "");
+    try { if (E.pageText) t = E.pageText({ text: t }, rep || new Set()); } catch (e) {}   /* drops the running header, glued or not */
+    var ls = t.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+    for (var i = 0; i < ls.length; i++) if (!rep || !rep.has(ls[i].replace(/\d+/g, "#"))) return clip(ls[i].replace(/^[•·ü\-\s]+/, ""), 28);
+    return "";
+  }
+  var NO_RETRY = /rate_limited|not_granted|sampling_disabled|not_declared|capability|unavailable|session_expired|no_credit|no_key|budget|no_prompts/;
+  /* a page and its picture. The picture is measured and rendered once, whoever asks first (the tail check or the page's
+     writer; "다시 만들기" reuses it too), so one page never counts twice against the picture limit */
+  async function pageOf(R, n) {
+    var pg = { n: n, text: R.text[n] || "" };
+    if (!R.chk) return pg;
+    R.figOf = R.figOf || {};
+    if (!R.figOf[n]) R.figOf[n] = (async function () { var q = { n: n, text: pg.text }; try { await R.chk(q); } catch (e) {} return { imageBlob: q.imageBlob || null, fig: !!q.fig }; })();
+    var f = await R.figOf[n];
+    if (f.imageBlob) { pg.imageBlob = f.imageBlob; pg.fig = f.fig; }
+    return pg;
+  }
+  /* the tail check's short question: would this page's writer skip it? "" = it has something to learn, or nobody answered
+     (then the page is simply written in its turn). Its small cost counts toward the cap like any other call. */
+  async function skipAsk(R, n, sig, again) {
+    if (R.done[n]) return R.done[n].skip || "";
+    if ((sig && sig.aborted) || !E.skipPass || R.spent + READ_EST > R.cap) return "";
+    var u = 0, why = "";
+    try { var r = await E.skipPass({ page: await pageOf(R, n), title: R.title, rep: R.rep, signal: sig, fresh: !!again }); u = (r.usage && r.usage.usd) || 0; why = r.skip || ""; }
+    catch (e) { u = (e && e.usage && e.usage.usd) || 0; }
+    R.spent += u; R.probeUsd = (R.probeUsd || 0) + u;
+    return why;
+  }
+  async function writePage(R, n, sig) {
+    if (sig && sig.aborted) throw { code: "cancelled" };
+    if (R.spent + READ_EST > R.cap) throw { code: "budget" };
+    var pg = await pageOf(R, n);
+    var i = R.nums.indexOf(n);
+    var near = { prev: i > 0 ? headOf(R.text[R.nums[i - 1]], R.rep) : "", next: i >= 0 && i + 1 < R.nums.length ? headOf(R.text[R.nums[i + 1]], R.rep) : "" };
+    var fk = R.pid + ":p" + n, usd = 0, fix = "";
+    for (var t = 0; ; t++) {
+      try {
+        /* headlines the series already has (nearest pages first), so this page picks another incident and stage */
+        var prior = Object.keys(R.done).map(Number).filter(function (k) { return k !== n && R.done[k] && R.done[k].data; })
+          .sort(function (x, y) { return Math.abs(x - n) - Math.abs(y - n); }).slice(0, 8)
+          .map(function (k) { var d = R.done[k].data; return clip(flat([d.hook, d.title].filter(Boolean).join(" · ")), 34); }).filter(Boolean);
+        /* what earlier pages already taught (nearest earlier page first, one per concept): the same easy words, and a name for what an exercise page computes */
+        var seenName = {}; var learned = [];
+        Object.keys(R.done).map(Number).filter(function (k) { return k < n && R.done[k] && R.done[k].data && R.done[k].data.name; })
+          .sort(function (x, y) { return y - x; })
+          .forEach(function (k) { var d = R.done[k].data, key = flat(d.name); if (seenName[key] || learned.length >= 6) return; seenName[key] = 1; learned.push(clip(key + (d.easy ? " = " + flat(d.easy) : ""), 48)); });
+        /* formulas earlier pages taught (nearest earlier page first), so an exercise page solves with the textbook's own formula */
+        var seenF = {}; var formulas = [];
+        Object.keys(R.done).map(Number).filter(function (k) { return k < n && R.done[k] && R.done[k].data && Array.isArray(R.done[k].data.formulas); })
+          .sort(function (x, y) { return y - x; })
+          .forEach(function (k) { R.done[k].data.formulas.forEach(function (f) { var key = flat(f).replace(/\s+/g, ""); if (!key || seenF[key]) return; seenF[key] = 1; formulas.push(clip(flat(f), 60)); }); });
+        /* formula pick v2: the 10 nearest, then up to 6 older ones that name at least two things this page's text also names (a long PDF's exercise page reaches back for them) */
+        if (formulas.length > 10) {
+          var body = String(pg.text || ""), older = formulas.slice(10).map(function (f, i) {
+            var hit = 0; f.split(/[=+−×÷\-–\/*()\s,·:]+/).forEach(function (w) { if (w.length >= 2 && !/^\d+$/.test(w) && body.indexOf(w) >= 0) hit++; });
+            return { f: f, hit: hit, i: i };
+          }).filter(function (o) { return o.hit >= 2; }).sort(function (x, y) { return y.hit - x.hit || x.i - y.i; }).slice(0, 6).map(function (o) { return o.f; });
+          formulas = formulas.slice(0, 10).concat(older);
+        }
+        var r = await E.pagePass({ page: pg, title: R.title, seed: R.seed, near: near, prior: prior, learned: learned, formulas: formulas, rep: R.rep, signal: sig, fresh: !!FAILED[fk] || t > 0, fix: fix });
+        delete FAILED[fk];
+        r.usd = usd + ((r.usage && r.usage.usd) || 0);
+        R.spent += r.usd;
+        return r;
+      } catch (e) {
+        var u = (e && e.usage && e.usage.usd) || 0; usd += u; R.spent += u;
+        var code = String((e && e.code) || "").toLowerCase();
+        if (isCancel(e) || t >= 1 || NO_RETRY.test(code)) { if (!isCancel(e)) FAILED[fk] = 1; throw e; }
+        fix = code === "bad_math" ? String(e.message || "") : "";
+        dbgSay()("p." + n + " 다시 쓰는 중" + (fix ? " · 계산이 맞지 않음: " + clip(fix, 40) : ""));
+      }
+    }
+  }
+  /* what a finished page tells the series: its concept (wait screen, coverage, game words) or that it was skipped */
+  function noteDone(R, n, r) {
+    var meta = R.meta; if (!meta || !r) return;
+    var i = -1; (meta.eps || []).forEach(function (ep, j) { if (ep.pages[0] === n) i = j; });
+    if (r.skip) {
+      meta.skips = meta.skips || {}; meta.skips[n] = r.skip;
+      if (i >= 0) { meta.eps[i].skip = r.skip; meta.eps[i].title = "p." + n + " · " + clip(r.skip, 14); }
+    } else if (r.data) {
+      var d = r.data, id = "q" + n + "_c1";
+      if (!meta.plan.concepts.some(function (c) { return c.id === id; })) {
+        meta.plan.concepts.push({ id: id, name: d.name, pages: [n], what: d.easy, keep: d.keep, hook: flat([d.hook, d.title].filter(Boolean).join(" ")), weight: 2 });
+        meta.plan.concepts.sort(function (a, b) { return a.pages[0] - b.pages[0]; });
+        gameWords([{ name: d.name, keep: d.keep, what: d.easy }]);
+      }
+      if (i >= 0) { meta.eps[i].ids = [id]; meta.eps[i].title = clip(flat(d.name), 26); }
+    }
+    if (LIVE && LIVE.pid === R.pid && LIVE.eps && i >= 0 && LIVE.eps[i]) { LIVE.eps[i].title = meta.eps[i].title; LIVE.eps[i].ids = meta.eps[i].ids || []; liveSet({ plan: meta.plan }); }
+  }
+  /* 12/9: a page that sets a problem (numbers and a question, no worked answer) is solved with formulas that EARLIER
+     pages taught, most of them right before it (a chapter ends: summary, then exercises). With five writers at once
+     such a page used to be written next to its summary page, without those formulas. So its writer waits until the
+     teaching pages before it that are being written have finished, and gets everything they taught.
+     - Only read-ahead pages wait. A page somebody asked for is written at once (in reading order the pages before
+       it are finished by then anyway).
+     - Pages that wait never wait for each other, so a wrong guess costs one round at most. */
+  var ASKS = /(?:계산|작성|구|답|풀이|설명|비교|추정|결정|판단|분석|산출|도출|증명|서술|기술|완성)하(?:라|시오|세요|여라|여\s*보자|여\s*보라)|(?:구|풀|쓰|고르|채우|밝히|보이|나타내)(?:시오|어라|라\.|세요\.|어\s*보자|어\s*보라)|얼마(?:인가|일까|인지|입니까)|무엇(?:인가|일까|입니까)|연습\s*문제|예제\s*\d|문제\s*\d|\b(?:calculate|compute|determine|prepare|construct|solve|find the|what (?:is|are|was|were)|how (?:much|many))\b|\b(?:exercise|problem|question)s?\s*\d/i;
+  function needsEarlier(R, n) {
+    R.asks = R.asks || {};
+    if (R.asks[n] == null) {
+      var t = String(R.text[n] || "");
+      try { if (E.pageText) t = E.pageText({ text: t }, R.rep || new Set()); } catch (e) {}
+      /* a question, or bare data: many numbers and not one formula of its own (a line with = and + − × ÷) */
+      var big = (t.match(/\d[\d,]*(?:\.\d+)?/g) || []).filter(function (x) { return x.replace(/\D/g, "").length >= 2; }).length;
+      var own = t.split("\n").some(function (l) { return l.indexOf("=") >= 0 && /[+−×÷]/.test(l); });
+      R.asks[n] = ASKS.test(t) || (big >= 8 && !own) ? 1 : 0;
+    }
+    return !!R.asks[n];
+  }
+  function ready(R, it) {
+    if (it.probe || R.want[it.n] || !needsEarlier(R, it.n)) return true;
+    for (var k in R.job) { k = +k; if (k < it.n && !R.done[k] && !needsEarlier(R, k)) return false; }
+    return true;
+  }
+  /* which waiting page goes first: a short tail question, then an asked page, then a page of the tail check (last page first), then the lowest page */
+  function sooner(R, a, b) {
+    if (!a.probe !== !b.probe) return !!a.probe;
+    var wa = R.want[a.n] ? 0 : 1, wb = R.want[b.n] ? 0 : 1;
+    if (wa !== wb) return wa < wb;
+    var ta = R.tail && R.tail[a.n] ? 1 : 0, tb = R.tail && R.tail[b.n] ? 1 : 0;
+    if (ta !== tb) return ta < tb;
+    return ta ? a.n > b.n : a.n < b.n;
+  }
+  function pump(R) {
+    while (R.lanes < READ_LANES && R.q.length) {
+      var bi = -1;
+      for (var i = 0; i < R.q.length; i++) if (ready(R, R.q[i]) && (bi < 0 || sooner(R, R.q[i], R.q[bi]))) bi = i;
+      if (bi < 0) break; /* only pages waiting for an earlier page are left: the page that finishes pumps again */
+      var it = R.q.splice(bi, 1)[0];
+      R.lanes++;
+      (function (it) {
+        (it.probe ? skipAsk(R, it.n, it.sig, it.again).then(function (v) { it.res(v); }, function () { it.res(""); })
+          : writePage(R, it.n, it.sig).then(function (v) { R.done[it.n] = v; try { noteDone(R, it.n, v); } catch (e) {} it.res(v); }, function (e) { delete R.job[it.n]; it.rej(e); }))
+          .then(function () { R.lanes--; pump(R); });
+      })(it);
+    }
+  }
+  function askSkip(R, n, again) {
+    return new Promise(function (res) { R.q.push({ n: n, probe: 1, again: !!again, res: res, sig: R.signal }); pump(R); });
+  }
+  function readPage(R, n, prio) {
+    if (prio) R.want[n] = 1;
+    if (R.done[n]) return Promise.resolve(R.done[n]);
+    if (R.job[n]) { if (prio) pump(R); return R.job[n]; }
+    var p = new Promise(function (res, rej) { R.q.push({ n: n, res: res, rej: rej, sig: R.signal }); });
+    p.catch(function () {});
+    R.job[n] = p;
+    pump(R);
+    return p;
+  }
+  function ahead(R, n) {
+    var i = R.nums.indexOf(n), k = 0;
+    for (var j = i + 1; j < R.nums.length && k < READ_AHEAD; j++) { var m = R.nums[j]; if (R.done[m]) continue; k++; if (!R.job[m] && !FAILED[R.pid + ":p" + m]) readPage(R, m, false); }
+  }
+  function newRead(pid, title, seed, nums, texts, doc, signal) {
+    var R = { pid: pid, title: clip(flat(title || ""), 40), seed: seed | 0, nums: nums, text: texts, rep: new Set(), chk: doc ? figChecker(doc) : null, doc: doc || "", job: {}, done: {}, q: [], lanes: 0, want: {}, signal: signal || null, meta: null,
+      cap: Math.max(1, nums.length) * USD_PER_PAGE, spent: 0 };
+    try { R.rep = E.repeatedLines(nums.map(function (n) { return { n: n, text: texts[n] || "" }; })); } catch (e) {}
+    READ[pid] = R;
+    return R;
+  }
+  /* 12/9: lecture slides often end on empty answer sheets or a closing slide; their writers say "skip" as well. So the
+     end of the file is checked while the first pages are written: one short question per page (askSkip: "would this
+     page be skipped?"), the last page first and then three at a time while everything comes back as a skip.
+     A page the short question calls a skip is written at once: its own writer has the last word, and a skip costs
+     little (if the writer finds something to learn after all, its story is kept and the check ends there).
+     The first page with something to learn ends the check and is NOT written early. It waits for its turn, so
+     its writer gets the words and formulas of the pages before it (the exercise pages that close a chapter need them
+     most; written first, they had none). TG.plan then leaves out the skips already known at the end, so "N편" counts
+     what can really be watched. It never holds the first card back. */
+  function probeTail(R, nums, live) {
+    var t = nums.length - 1, width = 1, open = 0, over = false;
+    R.tail = R.tail || {};
+    var rest = function () { if (over && !open) live.settled = true; if (live.wake) live.wake(); };
+    (function step() {
+      if (over) return;
+      if (!live.on || t <= 0) { over = true; return rest(); }
+      var batch = [];
+      for (var b = 0; b < width && t - b > 0; b++) batch.push(nums[t - b]);
+      t -= batch.length; width = 3;
+      live.askedAt = Date.now();
+      Promise.all(batch.map(function (n) { return askSkip(R, n); })).then(async function (says) {
+        if (over) return rest();
+        /* from the end: each page called a skip is written now; the first page with something to learn stops the check.
+           That answer ends everything, so it is asked for twice: a heading on an empty answer sheet is now and then
+           taken for a problem, and then the dead pages at the end would stay in the series */
+        var all = true, now = [];
+        for (var i = 0; i < batch.length; i++) {
+          var why = says[i];
+          if (!why) { live.askedAt = Date.now(); why = await askSkip(R, batch[i], true); if (over) return rest(); }
+          if (!why) { all = false; break; }
+          now.push(batch[i]);
+        }
+        open += now.length;                    /* counted before step(), so the check cannot settle under them */
+        if (all) step(); else over = true;     /* the next short questions queue ahead of this batch's writers */
+        now.forEach(function (n) {
+          R.tail[n] = 1; live.askedAt = Date.now();
+          readPage(R, n, true).then(function (r) { if (!r || !r.skip) over = true; }, function () { over = true; }).then(function () { open--; rest(); });
+        });
+        rest();
+      });
+    })();
+  }
+  async function readPlan(pages, range, title, ctx, say) {
+    var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
+    var want = range && range.pages ? range.pages : pages.map(function (p) { return p.n; });
+    var nums = pages.map(function (p) { return p.n; }).filter(function (n) { return want.indexOf(n) >= 0; });
+    if (!nums.length) nums = pages.map(function (p) { return p.n; });
+    var texts = {}; pages.forEach(function (p) { texts[p.n] = p.text; });
+    var R = newRead(pid, title, hash(title || "") % 97, nums, texts, ctx.doc || "", ctx.signal);
+    var meta = { tge: E.version, pid: pid, read: 1, seed: R.seed, plan: { title: clip(flat(title || ""), 30) || "학습 자료", concepts: [], skip: [] }, eps: [], figs: R.chk ? R.chk.out.sent : [], blank: R.chk ? R.chk.out.blank : [], skips: {} };
+    R.meta = meta;
+    MEM.last = meta;
+    say("1쪽부터 바로 썰을 쓰는 중 (쪽마다 Haiku 한 명)");
+    var tailOn = { on: true }, probe = nums.length > READ_LANES;
+    readPage(R, nums[0], true);
+    if (probe) probeTail(R, nums, tailOn);
+    for (var j = 1; j < Math.min(nums.length, READ_LANES - (probe ? 1 : 0)); j++) readPage(R, nums[j], false);
+    var first = -1, LEAD = Math.min(nums.length, 8), leadUsd = 0, leadWhy = [];
+    for (var i = 0; i < LEAD; i++) {
+      var n = nums[i], r = null;
+      try { r = await readPage(R, n, true); }
+      catch (e) {
+        if (i === 0 || isCancel(e) || NO_RETRY.test(String((e && e.code) || "").toLowerCase())) { tailOn.on = false; liveSet({ text: "", failed: true }); if (!isCancel(e)) TG._planFailed = true; throw appErr(e, ctx.Err); }
+        first = i; break; /* this page will be asked again as its own episode */
+      }
+      if (!r.skip) { first = i; break; }
+      leadUsd += r.usd || 0; r.given = true; if (leadWhy.indexOf(r.skip) < 0) leadWhy.push(r.skip);
+      say("p." + n + " 건너뜀 · " + r.skip);
+    }
+    if (first < 0) {
+      if (LEAD >= nums.length) { tailOn.on = false; liveSet({ text: "", failed: true }); throw new (ctx.Err || Error)("이 범위에는 배울 내용이 있는 쪽이 없어요 (표지·목차·빈 쪽뿐이에요). 다른 쪽을 골라 주세요", "BAD_INPUT"); }
+      first = LEAD;
+    }
+    /* the skips already known at the end are left out too. A skip comes back in a second or two and a story takes several,
+       so the tail is normally known by now; when its pages were asked only a moment ago they get a short, bounded wait */
+    var tw0 = Date.now();
+    while (probe && !tailOn.settled && !(ctx.signal && ctx.signal.aborted) && Date.now() - tw0 < TAIL_WAIT && Date.now() - (tailOn.askedAt || 0) < TAIL_FRESH) {
+      await new Promise(function (res) { tailOn.wake = res; setTimeout(res, 250); });
+    }
+    tailOn.wake = null;
+    tailOn.on = false;
+    var last = nums.length - 1, tailCut = 0;
+    while (last > first && R.done[nums[last]] && R.done[nums[last]].skip) { var tr = R.done[nums[last]]; if (!tr.given) { leadUsd += tr.usd || 0; tr.given = true; } last--; tailCut++; }
+    if (R.probeUsd) { leadUsd += R.probeUsd; R.probeUsd = 0; }
+    var epsN = nums.slice(first, last + 1);
+    meta.eps = epsN.map(function (n) { return { ids: [], pages: [n], title: "p." + n }; });
+    liveSet({ plan: meta.plan, eps: meta.eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid, figs: meta.figs, range: [] });
+    nums.forEach(function (n) { if (R.done[n]) noteDone(R, n, R.done[n]); });
+    ahead(R, epsN[0]);
+    TG._planFailed = false;
+    bSet(pid, { usd: Math.round(R.cap * 1e6) / 1e6, spent: Math.round(R.spent * 1e6) / 1e6, eps: 0, epUsd: 0 });
+    say((first ? "앞의 " + first + "쪽(" + clip(leadWhy.join("·"), 20) + ")은 건너뛰고 p." + epsN[0] + "부터 시작해요" : "1편부터 바로 보여 드려요 · 나머지 쪽은 뒤에서 계속 써요") + (tailCut ? " · 끝의 " + tailCut + "쪽도 배울 내용이 없어 뺐어요" : ""));
+    return { sets: [{ from: epsN[0], to: epsN[epsN.length - 1], w: epsN.map(function (n) { return [n]; }) }], titles: meta.eps.map(function (x) { return x.title; }), concepts: epsN.length, usd: Math.round(leadUsd * 1e6) / 1e6, meta: meta, title: clip(flat(meta.plan.title || ""), 30), after: "" };
+  }
+  /* after a reload the run state is gone: rebuild it from the saved plan and page texts */
+  function reviveRead(meta, o) {
+    var saved = ST.getText(o.doc || "") || {}, tx = saved.pages || {}, texts = {};
+    Object.keys(tx).forEach(function (n) { texts[+n] = String(tx[n]); });
+    var nums = (meta.eps || []).map(function (ep) { return ep.pages[0]; });
+    var R = newRead(meta.pid, (meta.plan && meta.plan.title) || "", meta.seed | 0, nums, texts, o.doc || "", o.signal);
+    R.meta = meta;
+    var b = bGet(meta.pid, meta); if (b) { R.cap = Math.max(R.cap, +b.usd || 0); R.spent = +b.spent || 0; }
+    return R;
+  }
+  function sceneWords(sc) { return (sc.lines || []).map(function (l) { return flat(String(l.t || "").replace(/==/g, "")); }).filter(Boolean); }
+  function readDeck(R, n, d, pages) {
+    var cid = "q" + n + "_c1", pal = E.palOf(n, R.seed), N = d.scenes.length, cards = [];
+    d.scenes.forEach(function (sc, i) {
+      var sh = E.validate([{ kind: "c", c: [cid], title: d.title, hook: i === 0 ? d.hook : "", scene: sc, pal: pal, sn: [i + 1, N], cname: d.name, keep: i === N - 1 ? d.keep : "", source: { page: n } }]).deck.shorts[0];
+      if (!sh) return;
+      cards.push({ k: "concept", p: n, title: flat(i === 0 ? [d.hook, d.title].filter(Boolean).join(" ") : d.title), lines: sceneWords(sc).slice(0, 4), tge: packShort(sh) });
+    });
+    var quiz = [];
+    if (d.quiz) {
+      var right = d.quiz.opts[d.quiz.a], wrong = d.quiz.opts.filter(function (x, i) { return i !== d.quiz.a; });
+      var pk = withAnswer(flat(right), wrong.map(flat), hash(d.quiz.q) || 1);
+      if (pk.choices.length >= 2) quiz.push({ q: flat(d.quiz.q), choices: pk.choices, answer: pk.answer, why: flat(d.quiz.why || ""), hint: "", p: n });
+    }
+    var i0 = R.nums.indexOf(n), nx = null;
+    for (var j = i0 + 1; j < R.nums.length && j <= i0 + 3; j++) { var v = R.done[R.nums[j]]; if (v && v.data) { nx = v.data; break; } if (!v || !v.skip) break; }
+    var all = ((R.meta && R.meta.plan && R.meta.plan.concepts) || []).map(function (c) { return { id: c.id, name: c.name, pages: c.pages || [], w: 2 }; });
+    return {
+      v: "tg", title: clip(flat(d.name) + " · " + flat(d.title), 40), hook: clip(flat([d.hook, d.title].filter(Boolean).join(" ")), 60), pages: pages && pages.length ? pages : [n], cards: cards, quiz: quiz, ex: false,
+      next: nx ? "다음 편: " + clip(flat([nx.hook, nx.title].filter(Boolean).join(" ")), 60) : "",
+      tge: { v: E.version, read: 1, ids: [cid], cs: [{ id: cid, name: flat(d.name), full: "", what: clip(flat(d.easy || ""), 90), keep: flat(d.keep || ""), def: "", trap: "", w: 2, pages: [n] }], all: all, world: "", title: R.title, order: "" }
+    };
+  }
+  async function readEpisode(meta, o, k, say) {
+    var R = READ[meta.pid] || reviveRead(meta, o);
+    (o.pdfPages || []).forEach(function (p) { if (p && p.text && !R.text[p.n]) R.text[p.n] = String(p.text); });
+    if (!R.signal || R.signal.aborted) R.signal = o.signal || null;
+    var hit = findEp(meta, k, o.pages || []);
+    var n = hit ? hit.ep.pages[0] : (o.pages || [])[0];
+    var live = function (st) { if (LIVE && LIVE.pid === meta.pid && hit) epState(hit.i, st); };
+    /* asked again for a page that was already handed over = "다시 만들기": write it fresh */
+    if (R.done[n] && R.done[n].given) { delete R.done[n]; delete R.job[n]; FAILED[R.pid + ":p" + n] = 1; }
+    live("run");
+    if (!R.done[n]) say("p." + n + " 썰을 쓰는 중");
+    var pr = readPage(R, n, true);
+    ahead(R, n);
+    var r;
+    try { r = await pr; }
+    catch (e) {
+      if (e && e.code === "budget") { console.info("[StudyTok] 원가 상한에 닿아 이 편은 만들지 않아요"); live("ok"); return budgetDeck(o.pages || [n]); }
+      live(isCancel(e) ? "wait" : "fail");
+      throw appErr(e, o.Err);
+    }
+    var usd = r.given ? 0 : Math.round((r.usd || 0) * 1e6) / 1e6;
+    r.given = true;
+    try { bSet(meta.pid, { usd: Math.round(R.cap * 1e6) / 1e6, spent: Math.round(R.spent * 1e6) / 1e6, eps: Object.keys(R.done).length, epUsd: Math.round(R.spent * 1e6) / 1e6 }); } catch (e) {}
+    var deck;
+    if (r.skip) {
+      deck = skipDeck({ pages: [n], skip: r.skip }, o.pages || [n]);
+      deck.cards[0].skipPage = 1; /* the feed does not lay out a skipped page (ST.cardCount) */
+    } else {
+      say("카드로 옮기는 중");
+      deck = readDeck(R, n, r.data, o.pages || [n]);
+      if (!deck.cards.length) { live("fail"); FAILED[R.pid + ":p" + n] = 1; delete R.done[n]; delete R.job[n]; throw appErr({ code: "invalid_json", message: "장면을 그리지 못했어요" }, o.Err); }
+    }
+    deck.model = usd || r.data ? "claude-haiku-5-5" : "";
+    deck.usd = usd;
+    live("ok");
+    return deck;
+  }
+
   TG.plan = async function (pdfPages, range, title, ctx) {
     ctx = ctx || {};
     var say = dbgSay(ctx.onMsg);
@@ -526,6 +870,7 @@
     }
     try { W.StudyTokGame && W.StudyTokGame.reset(); } catch (e) {}
     liveSet({ title: title, text: "", plan: null, eps: [], t0: Date.now(), figs: [], range: pages.map(function (p) { return p.n; }) });
+    if (E.LIGHT && !imgs.length && E.pagePass) return readPlan(pages, range, title, ctx, say);
     if (E.LIGHT && !imgs.length && pages.length > 1 && E.planPass) return planStream(pages, range, title, ctx, say);
     var fx = { figs: [], blank: [], sent: [] };
     if (ctx.doc && !imgs.length) {
@@ -598,6 +943,7 @@
     var meta = (o.plan && o.plan.plan ? o.plan : null) || (MEM.last && o.doc && MEM.byDoc && MEM.byDoc[o.doc]) || null;
     if (!meta && MEM.last && LIVE && LIVE.pid === MEM.last.pid) meta = MEM.last;
     var k = (o.ctx && +o.ctx.k) || 0, usd0 = 0;
+    if (meta && meta.read && E.pagePass) return readEpisode(meta, o, k, say);
     try {
       if (meta && meta.lazy && LAZY[meta.pid]) { /* 1쪽부터 차례로: wait only for this page's own design */
         var L = LAZY[meta.pid], hitL = findEp(meta, k, o.pages || []);
@@ -746,6 +1092,7 @@
     if (sh.cmts) o.cmts = sh.cmts;
     if (sh.look) o.look = sh.look; /* 12/9: the per-short design was dropped here, so every short looked the same */
     if (sh.beats) o.beats = sh.beats; /* 12/9 story short */
+    if (sh.scene) { o.scene = sh.scene; o.pal = sh.pal; if (sh.sn) o.sn = sh.sn; if (sh.cname) o.cname = sh.cname; } /* 12/9 읽는 썰 */
     if (sh.quiz) o.quiz = sh.quiz;
     if (sh.src) o.src = sh.src;
     if (sh.v) o.v = sh.v.type === "scene" ? { type: "scene", svg: sh.v.svg, alt: sh.v.alt } : sh.v;
@@ -932,7 +1279,7 @@
         try { if (first && !ST.reduce()) E.play(sec, true); else { sec._played = true; E.play(sec, false); } } catch (e) {}
       },
       deactivate: function () { active = false; try { sec.querySelectorAll(".tge-sheet").forEach(function (x) { x.remove(); }); sec.querySelectorAll(".tge-sheet-bg").forEach(function (x) { x.remove(); }); } catch (e) {} },
-      replay: function () { if (isQ && (answered || isAnswered())) return false; try { E.arm(sec, true); E.play(sec, true); } catch (e) {} return true; },
+      replay: function () { if (sec.classList.contains("st-short")) return false; if (isQ && (answered || isAnswered())) return false; try { E.arm(sec, true); E.play(sec, true); } catch (e) {} return true; },
       refit: function () { if (sec._mounted) { try { E.fit(sec); } catch (e) {} } else mount(); },
       destroy: function () { active = false; }
     };

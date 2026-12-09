@@ -1,7 +1,8 @@
 /* StudyTok · tg-shorts.css — 진짜 쇼츠 프레임 (12/9 owner: "진짜 유튜브 쇼츠 보는 느낌으로. 자극적으로. 커뮤니티 썰 느낌으로")
    Concept and quiz shorts sit in a 썰-channel frame: black top band (hook in white, title in yellow, like the intro band),
    the content on a panel in the middle, a channel line with a 구독 button, a red progress bar that fills while the voice
-   reads and then stops, community comments that pop in when the reading ends, and a double-tap heart.
+   reads and then stops, community comments that pop in when the reading ends.
+   Text-type shorts (.rd-short, 12/9) are not framed: tg-shorts.js leaves them undecorated.
    보기 설정 '쇼츠 화면' off → html[data-tgshorts="off"] and none of this applies. */
 :root { --sh-bg: #000000; --sh-ink: #FFFFFF; --sh-yel: #FFE500; --sh-sub: #B0B8C1; --sh-panel: var(--tge-card, #FFFFFF); --sh-red: #FF0033;
   --sh-cm-bg: #F2F4F6; --sh-cm-fg: #191F28; --sh-cm-sub: #8B95A1; }
@@ -53,10 +54,6 @@ html[data-tgshorts="on"] .tgsh .tgcm { display: block; }
 .tgcm-lk.on b { filter: none; transform: scale(1.2); }
 .tge .tgcm .tgcm-chip { all: unset; position: absolute; right: 0; bottom: 0; padding: 6px 10px; border-radius: 999px; background: rgba(25, 31, 40, .78); color: #fff; font: 800 12px/1 inherit; cursor: pointer; pointer-events: auto; opacity: 0; transform: scale(.8); transition: opacity .2s, transform .25s cubic-bezier(.2, 1.4, .4, 1); }
 .tge .tgcm .tgcm-chip.in { opacity: 1; transform: none; }
-/* double-tap heart */
-.tgheart { position: absolute; z-index: 40; width: 96px; height: 96px; margin: -48px 0 0 -48px; pointer-events: none; font-size: 84px; line-height: 96px; text-align: center; animation: tgheart .8s cubic-bezier(.2, 1.4, .4, 1) both; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); }
-@keyframes tgheart { 0% { opacity: 0; transform: scale(.2) rotate(-12deg); } 25% { opacity: 1; transform: scale(1.15) rotate(-8deg); } 55% { transform: scale(.95) rotate(-8deg); } 100% { opacity: 0; transform: translateY(-60px) scale(1.05) rotate(-8deg); } }
-
 /* screen shake on a big reveal (두둥) */
 html[data-tgshorts="on"] .tge .short.tgsh.tgshake .card { animation: tgshake .42s cubic-bezier(.36, .07, .19, .97); }
 @keyframes tgshake { 10%, 90% { transform: translate(-1px, 0); } 20%, 80% { transform: translate(3px, 1px); } 30%, 50%, 70% { transform: translate(-5px, -1px); } 40%, 60% { transform: translate(5px, 1px); } }
@@ -64,7 +61,7 @@ html[data-tgshorts="on"] .tge .short.tgsh.tgshake .card { animation: tgshake .42
 /* captions sit over the panel bottom, bigger in the frame */
 html[data-tgshorts="on"] .tgsh-host .tgcap2 { font-size: 26px; bottom: 132px; }
 
-@media (prefers-reduced-motion: reduce) { .tgheart, html[data-tgshorts="on"] .tge .short.tgsh.tgshake .card { animation: none !important; } .tgcm-i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { html[data-tgshorts="on"] .tge .short.tgsh.tgshake .card { animation: none !important; } .tgcm-i { transition: none; } }
 .tgemo { display: none; }
 html[data-tgshorts="on"] .tgsh .tgemo { display: inline-block; animation: tgemo 1.6s .4s ease-in-out infinite; }
 @keyframes tgemo { 0%, 100% { transform: rotate(0) scale(1); } 20% { transform: rotate(-14deg) scale(1.2); } 40% { transform: rotate(10deg) scale(1.1); } 60% { transform: none; } }

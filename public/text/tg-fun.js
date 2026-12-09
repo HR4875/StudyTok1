@@ -84,6 +84,7 @@
     var deck = info.deck, card = info.card; if (!card) return;
     var t = card.tge || {};
     if (t.calm) return;                                     /* tragedy: facts only */
+    if (t.scene) return;                                    /* 12/9 text-type scene: its own motion is the show */
     var k = keyOf(info), first = !seen[k]; seen[k] = 1;
     var txt = lineText(card);
     var num = /==[^=]*\d[^=]*==/.test(txt) || /==[^=]*\d[^=]*==/.test(card.title || "");
@@ -138,6 +139,11 @@
       if (c.k === "hook") { out.push(c.title); (c.route && c.route.now || []).slice(0, 4).forEach(function (r, i) { if (i === 0) out.push("오늘 배울 것"); out.push(r.n); }); }
       else if (c.k === "quiz") { var q = t.quiz || {}; out.push("문제. " + (q.q || c.title)); (q.opts || []).slice(0, 4).forEach(function (o, i) { out.push((i + 1) + "번, " + o); }); }
       else if (c.k === "recap") { out.push("이것만 기억해요"); ((info.deck && info.deck.tge && info.deck.tge.cs) || []).slice(0, 4).forEach(function (x) { out.push(x.name + ". " + (x.keep || "")); }); }
+      else if (t.scene) {
+        if (t.hook) { out.push(t.hook); out.push(t.title || c.title); }
+        (t.scene.lines || []).forEach(function (l) { out.push(String((l && l.t) || l || "").replace(/^\((.+)\)$/, "$1")); });
+        if (t.keep) out.push("기억할 것. " + t.keep);
+      }
       else {
         if (t.hook) out.push(t.hook);
         out.push(t.title || c.title);
@@ -164,6 +170,7 @@
   function vev(d) { try { W.dispatchEvent(new CustomEvent("st-voice", { detail: d })); } catch (e) {} }
   function caption(txt) {
     var el = cur && host(cur); if (!el) return;
+    if (txt && cur.card && cur.card.tge && cur.card.tge.scene) return;
     var c = el.querySelector(".tgcap2");
     if (!txt) { if (c) c.remove(); return; }
     if (!c) { c = D.createElement("div"); c.className = "tgcap2"; c.setAttribute("aria-hidden", "true"); el.appendChild(c); }

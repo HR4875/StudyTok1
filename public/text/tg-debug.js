@@ -1,6 +1,6 @@
 /* StudyTok 12/9 owner: "아티팩트 오른쪽에 별도의 디버그 창" — a separate column on the right that shows, live:
-   호출  every Claude call (설계 p.N / 작성 p.N / 사진 읽기): waiting or done, seconds, size, estimated cost, and its answer
-   썰    each written short as a script (title, hook, every scene caption with its red / yellow tone) to judge the fun
+   호출  every Claude call (썰 p.N · one per page since the 12/9 text-type short): waiting or done, seconds, size, cost, answer
+   썰    each written page as a script (title, hook, every scene: its picture part and its lines with red / yellow tone)
    진행  the status lines the app shows while it works
    Data comes from window events 'st-ai' (engine1203.js askJSON) and 'st-dbg' (tg-bridge.js). Kept in this tab only. */
 (function () {
@@ -14,12 +14,15 @@
   function kb(b) { return b ? (b / 1024).toFixed(1) + "KB" : ""; }
   function modelShort(m) { return String(m || "").replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2"); }
 
-  var S = { calls: [], byId: {}, shorts: [], msgs: [], t0: 0, open: ls(KEY) !== "0", tab: "calls" };
+  /* open by default only where it has its own column; on a phone it would cover the app */
+  function wide() { try { return W.innerWidth >= 1100; } catch (e) { return false; } }
+  var S = { calls: [], byId: {}, shorts: [], msgs: [], t0: 0, open: ls(KEY) === "1" || (ls(KEY) == null && wide()), tab: "calls" };
   var root, sum, lists = {}, tabs = {}, btn, tick = null, dirty = false;
 
   /* ---------------- data ---------------- */
   function shortsOf(v) {
     if (!v || typeof v !== "object") return [];
+    if (Array.isArray(v.scenes)) return [v];            /* 12/9 text type: one answer = one page of scenes */
     var a = Array.isArray(v) ? v : Array.isArray(v.shorts) ? v.shorts : [];
     return a.filter(function (x) { return x && typeof x === "object" && (Array.isArray(x.beats) || x.title || x.hook); });
   }
@@ -32,7 +35,7 @@
     else if (c) {
       c.st = d.ev === "end" ? "ok" : "err"; c.ms = d.ms; c.usd = d.usd || 0; c.inTok = d.inTok; c.outTok = d.outTok; c.real = d.real;
       if (d.model) c.model = d.model;
-      if (d.ev === "end") { c.out = d.out; shortsOf(d.out).forEach(function (s) { S.shorts.push({ tag: c.tag, at: Date.now(), s: s }); }); }
+      if (d.ev === "end") { c.out = d.out; shortsOf(d.out).forEach(function (s) { S.shorts.push({ tag: c.tag, at: Date.now(), s: s }); }); c.tagged = 1; }
       else { c.code = d.code; c.message = d.message; c.text = d.text; }
     }
     if (S.calls.length > 400) { var gone = S.calls.splice(0, S.calls.length - 400); gone.forEach(function (x) { delete S.byId[x.id]; }); }
@@ -122,8 +125,9 @@
       [["훅", k.hook], ["썰", k.story], ["재미", k.fun], ["비유", k.analogy], ["함정", k.trap]].forEach(function (f) { if (f[1]) d.appendChild(el("p", "", f[0] + " · " + (typeof f[1] === "string" ? f[1] : JSON.stringify(f[1])))); });
       box.appendChild(d);
     });
-    else if (c.out && c.out.skip && c.out.skip.length) box.appendChild(el("p", "sd-empty", "건너뜀 · " + c.out.skip.map(function (x) { return "p." + x.p + " " + (x.why || ""); }).join(", ")));
-    if (sh.length) sh.forEach(function (s) { box.appendChild(script(s)); });
+    else if (c.out && typeof c.out.skip === "string" && c.out.skip) box.appendChild(el("p", "sd-empty", "건너뜀 · " + c.out.skip));
+    else if (c.out && Array.isArray(c.out.skip) && c.out.skip.length) box.appendChild(el("p", "sd-empty", "건너뜀 · " + c.out.skip.map(function (x) { return "p." + x.p + " " + (x.why || ""); }).join(", ")));
+    if (sh.length) sh.forEach(function (s) { box.appendChild(script(s, c.tag)); });
     var raw = el("details", "sd-raw"); raw.appendChild(el("summary", "", "받은 JSON 그대로"));
     raw.open = !!rawOpen[c.id]; raw.addEventListener("toggle", function () { rawOpen[c.id] = raw.open; });
     var t = ""; try { t = JSON.stringify(c.out, function (k, v) { return k === "svg" && typeof v === "string" ? "<svg " + v.length + "자>" : v; }, 1); } catch (e) { t = String(c.out); }
@@ -131,11 +135,35 @@
     box.appendChild(raw);
     return box;
   }
-  function script(s) {
+  var PART = { big: "큰 숫자", chat: "카톡", vs: "대결", bars: "막대", line: "꺾은선", donut: "도넛", eq: "식", flow: "흐름", list: "목록", table: "표", receipt: "영수증", scale: "저울", quote: "교재 문장", term: "용어", emoji: "이모지", cast: "등장인물", gauge: "게이지", timeline: "시간순", stamp: "도장", tree: "가지" };
+  function lineOf(l) { return typeof l === "string" ? { t: l.replace(/^[!~#]\s*/, ""), tone: /^!/.test(l) ? "red" : /^~/.test(l) ? "yellow" : /^#/.test(l) ? "big" : "" } : { t: (l && (l.t || l.text)) || "", tone: (l && l.tone) || "" }; }
+  function partOf(v) { return v && typeof v === "object" ? (PART[String(v.type || "")] || String(v.type || "그림")) : ""; }
+  function script(s, tag) {
     var d = el("div", "sd-sc");
-    var src = s.source && s.source.page ? "p." + s.source.page + " · " : "";
-    d.appendChild(el("p", "sd-st", src + (s.title || "(제목 없음)")));
+    var src = s.source && s.source.page ? "p." + s.source.page + " · " : tag ? String(tag).replace(/^썰\s*/, "") + " · " : "";
+    d.appendChild(el("p", "sd-st", src + (s.name ? s.name + " · " : "") + (s.title || "(제목 없음)")));
     if (s.hook) d.appendChild(el("p", "sd-hk", "훅 · " + s.hook));
+    if (Array.isArray(s.scenes)) {
+      if (s.plot) d.appendChild(el("p", "", "줄거리 · " + s.plot));
+      var os = el("ol", "sd-beats");
+      s.scenes.forEach(function (sc) {
+        if (!sc || typeof sc !== "object") return;
+        var li = el("li", ""), pv = partOf(sc.v || sc.visual);
+        if (pv) li.appendChild(el("em", "", "[" + pv + (sc.after ? " · 글 다음" : "") + "] "));
+        [].concat(sc.lines || sc.text || []).forEach(function (l, i) {
+          var x = lineOf(l); if (!x.t) return;
+          var sp = el("span", x.tone === "red" ? "t-red" : x.tone === "yellow" ? "t-yellow" : "", (i ? " / " : "") + x.t);
+          li.appendChild(sp);
+        });
+        os.appendChild(li);
+      });
+      d.appendChild(os);
+      if (s.quiz && s.quiz.q) d.appendChild(el("p", "", "퀴즈 · " + s.quiz.q + (Array.isArray(s.quiz.opts) ? " (정답: " + s.quiz.opts[0] + ")" : "")));
+      if (s.easy) d.appendChild(el("p", "", "쉬운 말 · " + s.easy));
+      if (s.keep) d.appendChild(el("p", "sd-hk", "기억 · " + s.keep));
+      d.appendChild(el("p", "sd-n", "장면 " + s.scenes.length + "개"));
+      return d;
+    }
     var beats = Array.isArray(s.beats) ? s.beats : [];
     if (beats.length) {
       var ol = el("ol", "sd-beats");
@@ -156,7 +184,7 @@
   function drawShorts() {
     var L = lists.shorts, keep = L.scrollTop; L.textContent = "";
     if (!S.shorts.length) { L.appendChild(el("p", "sd-empty", "숏폼이 한 편 써질 때마다 그 대본이 여기에 쌓여요. 빨강·노랑 줄은 강조 자막이에요.")); return; }
-    S.shorts.slice().reverse().forEach(function (x) { L.appendChild(script(x.s)); });
+    S.shorts.slice().reverse().forEach(function (x) { L.appendChild(script(x.s, x.tag)); });
     L.scrollTop = keep;
   }
   function drawMsgs() {
@@ -177,8 +205,10 @@
     S.calls.forEach(function (c) { out.push([c.id, c.tag, c.st, c.st === "run" ? sec(Date.now() - c.t) : sec(c.ms), kb(c.inBytes), c.outTok ? c.outTok + "tok" : "", usd(c.usd), modelShort(c.model), c.code || ""].filter(Boolean).join(" | ")); });
     out.push("", "## 썰 대본");
     S.shorts.forEach(function (x) {
-      var s = x.s; out.push("", "### " + (s.source && s.source.page ? "p." + s.source.page + " " : "") + (s.title || ""), s.hook ? "훅: " + s.hook : "");
+      var s = x.s; out.push("", "### " + (s.source && s.source.page ? "p." + s.source.page + " " : x.tag ? String(x.tag).replace(/^썰\s*/, "") + " " : "") + (s.title || ""), s.hook ? "훅: " + s.hook : "");
       (s.beats || []).forEach(function (b, i) { if (b) out.push((i + 1) + ". " + (b.cap || "") + (b.tone ? " (" + b.tone + ")" : "") + (b.big ? " [큰 글자 " + b.big + "]" : "") + (b.svg ? " [그림]" : "")); });
+      (s.scenes || []).forEach(function (sc, i) { if (sc) out.push((i + 1) + ". " + (partOf(sc.v) ? "[" + partOf(sc.v) + "] " : "") + [].concat(sc.lines || []).map(function (l) { var x = lineOf(l); return x.t + (x.tone ? "(" + x.tone + ")" : ""); }).join(" / ")); });
+      if (s.quiz && s.quiz.q) out.push("퀴즈: " + s.quiz.q);
     });
     out.push("", "## 진행");
     S.msgs.forEach(function (m) { out.push("+" + Math.round((m.t - S.t0) / 1000) + "s " + m.m); });
