@@ -1750,7 +1750,7 @@
     return `<div class="z-body st-body"><div class="st-stage" aria-live="polite"></div>
       <div class="st-cap"><p></p></div>
       <div class="st-bar"><span class="st-src"></span><span class="st-time">0:00 / ${mmss(total)}</span><i class="st-prog"><b></b></i></div>
-      <div class="st-ctl"><button type="button" class="st-prev" aria-label="이전 장면">‹</button><button type="button" class="st-pp" aria-label="재생">▶</button><button type="button" class="st-next" aria-label="다음 장면">›</button></div>`;
+      <div class="st-ctl" hidden><button type="button" class="st-prev" aria-label="이전 장면">‹</button><button type="button" class="st-pp" aria-label="재생">▶</button><button type="button" class="st-next" aria-label="다음 장면">›</button></div>`;
   }
   /* the screen a beat shows: its own, or the last one before it */
   function beatScreen(beats, i) { for (let k = i; k >= 0; k--) if (beats[k].v) return { v: beats[k].v, at: k }; return { v: null, at: 0 }; }
@@ -1825,7 +1825,27 @@
     pp.addEventListener('click', (e) => { e.stopPropagation(); if (S.playing) stop(); else run(); });
     el.querySelector('.st-prev').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i - (S.t - startOf(S.i) > 900 ? 0 : 1)); });
     el.querySelector('.st-next').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i + 1); });
-    stage.addEventListener('click', () => { if (S.playing) stop(); else run(); });
+    /* 12/9 owner: no buttons. Like YouTube: tap = play/pause, double tap = heart (tg-shorts), hold = pause while held.
+       A drag cancels the hold so swiping (원본 PDF, next short) still works. */
+    let hold = 0, held = false, tapT = 0, lastUp = 0, sx = 0, sy = 0, moved = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, a, input, .tgcmt, .tgch')) return;
+      sx = e.clientX; sy = e.clientY; moved = false; held = false;
+      clearTimeout(hold);
+      hold = setTimeout(() => { if (!moved && S.playing) { held = true; stop(); el.classList.add('st-held'); } }, 380);
+    });
+    el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) { moved = true; clearTimeout(hold); } });
+    const release = (e) => {
+      clearTimeout(hold);
+      if (held) { held = false; el.classList.remove('st-held'); run(); return; }
+      if (moved || !e || e.type !== 'pointerup' || e.target.closest('button, a, input, .tgcmt, .tgch')) return;
+      const now = Date.now();
+      if (now - lastUp < 320) { clearTimeout(tapT); lastUp = 0; return; } /* double tap: heart only */
+      lastUp = now;
+      tapT = setTimeout(() => { if (S.playing) stop(); else run(); }, 320);
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
     show(0); paint(0);
     ctx.story = { run, stop, total, S };
     ctx.play.push(() => { S.t = 0; run(); });

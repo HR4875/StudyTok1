@@ -977,3 +977,11 @@ html[data-tgshorts="on"] .tgsh { --st-safe: 40px; }
 .tge .short.st-short .st-prog b { background: #FF2D55; border-radius: 0; }
 .tge .short.st-short .st-ctl { background: #000; padding: 4px 0 calc(6px + var(--st-safe, 0px)); gap: 28px; }
 .tge .short.st-short .st-ctl button { background: none !important; color: rgba(255,255,255,.7) !important; }
+/* 12/9 owner: white timeline, no buttons, no second (red) bar */
+.tge .short.st-short .st-ctl { display: none !important; }
+.tge .short.st-short .st-prog { background: rgba(255,255,255,.25); }
+.tge .short.st-short .st-prog b { background: #fff !important; }
+.tge .short.st-short .st-bar { padding: 4px 0 calc(6px + var(--st-safe, 0px)); }
+.tge .short.st-short .tgprog { display: none !important; }
+.tge .short.st-short.st-held .st-stage::after { content: "❚❚"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 46px; color: rgba(0,0,0,.35); pointer-events: none; }
+.tge .short.st-short .st-stage { position: relative; }
