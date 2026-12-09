@@ -67,7 +67,13 @@ export async function callGemini(c: GeminiCall): Promise<{ text: string; usage: 
     if (!res.ok || !res.body) {
       const msg = await res.text().catch(() => "");
       const code = res.status === 429 ? "BUSY" : res.status === 400 && /too long|token/i.test(msg) ? "TOO_BIG" : res.status === 401 || res.status === 403 ? "BAD_KEY" : "UPSTREAM";
-      throw new AiError(`Gemini 오류 (${res.status})`, code, res.status === 429 ? 429 : 502);
+      let detail = "";
+      try {
+        detail = String(JSON.parse(msg)?.error?.message || "").slice(0, 200);
+      } catch {
+        detail = msg.slice(0, 200);
+      }
+      throw new AiError(`Gemini 오류 (${res.status})${detail ? ": " + detail : ""}`, code, res.status === 429 ? 429 : 502);
     }
     const reader = res.body.getReader();
     const dec = new TextDecoder();
