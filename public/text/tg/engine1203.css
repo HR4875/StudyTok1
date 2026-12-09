@@ -955,3 +955,25 @@ html[data-theme="dark"] .tge-plan { --pv-card: #202027; --pv-sub: #A2A6AE; --pv-
 
 html[data-tgshorts="on"] .tgsh { --st-safe: 40px; }
 .tge .short .st-ctl button { flex: 0 0 44px !important; width: 44px !important; min-width: 0 !important; max-width: 44px !important; height: 34px !important; padding: 0 !important; margin: 0 !important; position: static !important; display: grid !important; place-items: center; }
+
+/* 12/9 owner: 썰 short = shorts video. Black screen, two-line headline on top (hook yellow, title white), one picture
+   designed for this page, a caption at the bottom that changes scene by scene, thin red play bar. No card, no footer. */
+.tge .short.st-short .card { background: #000 !important; box-shadow: none !important; border-radius: 0 !important; inset: 0 !important; padding: 0 !important; }
+.tge .short.st-short .z-meta, .tge .short.st-short .z-foot { display: none !important; }
+.tge .short.st-short .z-title { padding: 14px 14px 10px; text-align: center; background: #000; }
+.tge .short.st-short .s-hook { margin: 0 0 2px; font-size: 24px !important; line-height: 1.25; font-weight: 900; color: #FFE14D !important; letter-spacing: -.02em; word-break: keep-all; text-shadow: 0 2px 0 rgba(0,0,0,.6); }
+.tge .short.st-short .s-title { margin: 0; font-size: 30px !important; line-height: 1.2; font-weight: 900; color: #fff !important; letter-spacing: -.03em; word-break: keep-all; }
+.tge .short.st-short .s-title * { color: inherit !important; background: none !important; }
+.tge .short.st-short .z-body.st-body { background: #000; position: relative; }
+.tge .short.st-short .st-stage { background: #fff; padding: 0; align-items: stretch; margin: 0 10px; border-radius: 14px; flex: 1 1 auto; overflow: hidden; }
+.tge .short.st-short .st-stage .sv { max-width: none; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.tge .short.st-short .sv-svg svg { max-height: none; height: 100%; width: 100%; }
+.tge .short.st-short .st-cap { position: static; flex: none; background: #000; min-height: 92px; padding: 12px 14px 8px; pointer-events: none; }
+.tge .short.st-short .st-cap p { display: inline; font-size: 23px; font-weight: 900; line-height: 1.45; color: #fff; background: rgba(0,0,0,.72); padding: 3px 10px; border-radius: 6px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.tge .short.st-short .st-cap mark.hl { color: #FFE14D; }
+.tge .short.st-short .st-bar { background: #000; padding: 4px 0 0; }
+.tge .short.st-short .st-bar .st-src, .tge .short.st-short .st-bar .st-time { display: none; }
+.tge .short.st-short .st-prog { height: 4px; border-radius: 0; }
+.tge .short.st-short .st-prog b { background: #FF2D55; border-radius: 0; }
+.tge .short.st-short .st-ctl { background: #000; padding: 4px 0 calc(6px + var(--st-safe, 0px)); gap: 28px; }
+.tge .short.st-short .st-ctl button { background: none !important; color: rgba(255,255,255,.7) !important; }
