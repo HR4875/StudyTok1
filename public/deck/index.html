@@ -239,7 +239,7 @@ body:hover #nav{opacity:1}
 .rv-pill{align-self:flex-start;margin:0;font-size:24px;font-weight:800;color:var(--coral);background:var(--cs);border-radius:999px;padding:8px 22px}
 .rv-right{flex:1;min-width:0;gap:22px;justify-content:space-between}
 .rv-right .cimgs{margin-top:12px}.rv-right .cimgs img{width:230px;border-radius:14px;display:block}
-.rv-cap{margin:10px 0 0;font-size:26px;font-weight:700;color:var(--body)}.rv-cap span{font-size:20px;color:var(--mute)}.rv-cap b{color:var(--coral);font-size:32px}
+.rv-cap{margin:10px 0 0;font-size:26px;font-weight:700;color:var(--body)}.rv-cap span{font-size:22px;color:var(--mute)}.rv-cap b.ink{color:var(--ink);font-size:inherit}.rv-cap b{color:var(--coral);font-size:32px}
 .rv-chart{width:100%;height:auto;display:block;margin-top:6px}
 .cons{margin-top:14px;display:flex;flex-direction:column;gap:8px}
 .cimgs{display:flex;align-items:center;gap:12px}
@@ -466,36 +466,37 @@ td b{font-weight:800}
 </section>
 
 <!-- 수익 -->
-<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = PDF 200쪽(1쪽 1크레딧, 올린 쪽수만큼만 빠짐). 500크레딧 9,900원(42% 남음), 1,000크레딧 17,900원(37% 남음). 200만 1개월 무료 체험|AI 원가 실측 두 번: 12/7 콘솔 80쪽 $0.70 → 100쪽 약 1,270원 / 12/9 103쪽 588원 → 100쪽 약 570원. 계획은 그 사이 100쪽 900원으로 보수적으로 잡음|팩 하나: 부가세 445·카드 172·AI 1,800 빼고 2,483원(51%). 고정비(서버비) 빼기 전 값. 원가 상한(100쪽 1,000원)이어도 47%|한 달(전환 4%): 체험·환불·서버비 등 월 5만 원(가정)까지 빼면 30팩 −27,228, 100팩 +25,907(5%), 300팩 +177,720(12%)|손익분기 월 66팩(전환 4%), 7%면 34팩, 10%면 29팩|배너 광고는 추가 수익원(미반영)">
+<section class="s" id="p8" data-ch="3" data-who="지현우" data-sec="60" data-notes="시험 볼 때만 사는 크레딧: 200크레딧 4,900원 = PDF 200쪽(1쪽 1크레딧, 올린 쪽수만큼만 빠짐). 500크레딧 9,900원, 1,000크레딧 17,900원. 200만 1개월 무료 체험|AI 원가 실측: 12/7 콘솔에서 PDF 100쪽 만들고 $4.83→$4.13, −$0.70 = 약 1,015원(환율 1,450원)|팩 하나: 부가세 445·카드 172·AI 2,030(100쪽 1,015원×2) 빼고 2,253원(46%). 서버비 빼기 전 값|한 달 손익분기(서버비 등 월 5만 원 가정): 환불 2%만 빼면 팩당 2,155원 → 24팩부터 흑자|무료 체험 비용까지 넣으면(결제 전환 4%, 체험 1명 AI 65원 → 팩당 1,625원) 팩당 530원 → 95팩|배너 광고는 추가 수익원(미반영)">
   <p class="eb a"><i>Business model.</i> <b>Pay only at exam time.</b></p>
-  <h2 class="a" style="--d:1">한 팩 4,900원에 51% 남고, <b>월 66팩부터 흑자</b></h2>
+  <h2 class="a" style="--d:1">한 팩 4,900원에 46% 남고, <b>월 24팩부터 흑자</b></h2>
   <div class="rv">
-    <div class="rv-c a" style="--d:2;width:500px"><p class="rv-h">① 요금제 <span class="chip real sm">실제 앱</span></p>
-      <div class="rv-price"><img src="img/price6.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원(1개월 무료 체험), 500 9,900원, 1,000 17,900원"></div></div>
-    <div class="rv-c a" style="--d:3;width:560px"><p class="rv-h">② 한 팩(4,900원) 팔면</p>
-      <div class="rv-st"><div class="rv-col"><i style="height:213px;background:var(--blue)"></i><i style="height:154px;background:#FFB3BA"></i><i style="height:53px;background:#C9D1DB"></i></div>
-        <div class="rv-lbl"><p class="rv-keep"><b>2,483원</b><br>남아요 <em>51%</em></p>
-          <p class="rv-l"><i style="background:#FFB3BA"></i>AI 원가 <b>1,800원</b><small>100쪽 900원으로 넉넉히 잡음</small></p>
+    <div class="rv-c a" style="--d:2;width:560px"><p class="rv-h">① 요금제 <span class="chip real sm">실제 앱</span></p>
+      <div class="rv-price"><img src="img/price7.jpg" alt="StudyTok 요금제 화면: 크레딧 200 4,900원(1개월 무료 체험), 500 9,900원, 1,000 17,900원"></div></div>
+    <div class="rv-c a" style="--d:3;width:520px"><p class="rv-h">② 한 팩(4,900원) 팔면</p>
+      <div class="rv-st"><div class="rv-col"><i style="height:193px;background:var(--blue)"></i><i style="height:174px;background:#FFB3BA"></i><i style="height:53px;background:#C9D1DB"></i></div>
+        <div class="rv-lbl"><p class="rv-keep"><b>2,253원</b><br>남아요 <em>46%</em></p>
+          <p class="rv-l"><i style="background:#FFB3BA"></i>AI 원가 <b>2,030원</b><small>100쪽 약 1,015원 · 실측</small></p>
           <p class="rv-l"><i style="background:#C9D1DB"></i>세금·카드 <b>617원</b></p></div></div>
       <p class="rv-pill">고정비(서버비) 빼기 전</p></div>
     <div class="rv-c rv-right" style="--d:4">
       <div class="a" style="--d:4"><p class="rv-h">③ 증거: 실제 결제 잔액 <span class="chip real sm">실측</span></p>
         <div class="cimgs"><img src="img/console-before-c.png" alt="Claude 콘솔 잔액 $4.83"><svg class="carr" viewBox="0 0 76 40" aria-hidden="true"><path d="M4 20H62" stroke="#F04452" stroke-width="7" stroke-linecap="round"/><path d="M50 6L68 20L50 34" fill="none" stroke="#F04452" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><img src="img/console-after-c.png" alt="Claude 콘솔 잔액 $4.13"></div>
-        <p class="rv-cap">12/7 PDF 80쪽 생성 <b>−$0.70</b><br><span>100쪽 약 1,270원 · 12/9 측정은 100쪽 약 570원</span></p></div>
+        <p class="rv-cap">PDF <b class="ink">100쪽</b> 만들고 <b>−$0.70</b><br><span>= 약 1,015원 (12/7, 환율 1,450원)</span></p></div>
       <div class="a" style="--d:5"><p class="rv-h">④ 한 달 손익분기 <span class="chip ass sm">서버비 월 5만 원 가정</span></p><svg viewBox="0 0 600 340" class="rv-chart" aria-label="한 달 팩 수에 따른 영업이익">
-<line x1="30" y1="230" x2="570" y2="230" stroke="#B0B8C1" stroke-width="2" stroke-dasharray="6 6"/>
-<text x="574" y="236" font-size="18" fill="#8B95A1" font-weight="700">0원</text>
-<polyline points="40,280 150,230" fill="none" stroke="#F04452" stroke-width="7" stroke-linecap="round"/>
-<polyline points="150,230 540,52" fill="none" stroke="#0A5FC4" stroke-width="7" stroke-linecap="round"/>
-<circle cx="90" cy="257" r="8" fill="#F04452"/><text x="106" y="289" font-size="21" font-weight="800" fill="#F04452">30팩 −3만</text>
-<circle cx="207" cy="204" r="8" fill="#0A5FC4"/><text x="225" y="234" font-size="21" font-weight="800" fill="#191F28">100팩 +3만</text>
-<circle cx="540" cy="52" r="8" fill="#0A5FC4"/><text x="520" y="58" font-size="21" font-weight="800" fill="#191F28" text-anchor="end">300팩 +18만</text>
-<circle cx="150" cy="230" r="14" fill="#fff" stroke="#0A5FC4" stroke-width="6"/>
-<text x="150" y="200" font-size="28" font-weight="850" fill="#0A5FC4" text-anchor="middle">66팩</text>
+<line x1="30" y1="252" x2="530" y2="252" stroke="#B0B8C1" stroke-width="2" stroke-dasharray="6 6"/>
+<text x="536" y="258" font-size="18" fill="#8B95A1" font-weight="700">0원</text>
+<polyline points="40,292 440,78" fill="none" stroke="#0A5FC4" stroke-width="7" stroke-linecap="round"/>
+<polyline points="40,292 520,229" fill="none" stroke="#9CC0FA" stroke-width="7" stroke-linecap="round"/>
+<circle cx="114" cy="252" r="14" fill="#fff" stroke="#0A5FC4" stroke-width="6"/>
+<text x="104" y="226" font-size="28" font-weight="850" fill="#0A5FC4" text-anchor="middle">24팩</text>
+<circle cx="342" cy="252" r="12" fill="#fff" stroke="#9CC0FA" stroke-width="6"/>
+<text x="342" y="296" font-size="24" font-weight="850" fill="#5B8FD9" text-anchor="middle">95팩</text>
+<text x="454" y="86" font-size="23" font-weight="800" fill="#0A5FC4">서버비만</text>
+<text x="516" y="211" font-size="23" font-weight="800" fill="#5B8FD9" text-anchor="end">무료 체험 비용 포함</text>
 </svg></div>
     </div>
   </div>
-  <p class="src">세금·카드: 부가세 10% + 카드 3.2% · AI 원가: 실측 두 번(100쪽 1,270원·570원) 사이로 가정 · 손익분기: 서버비 등 월 5만 원(가정), 무료 체험 전환 4%, 환불 2% 반영 · 배너 광고 수익 미반영</p>
+  <p class="src">세금·카드: 부가세 10% + 카드 3.2% · AI 원가: 12/7 콘솔 실측(100쪽 $0.70) · 손익분기: 서버비 등 월 5만 원(가정), 환불 2% · 체험 비용: 결제 전환 4% 가정, 체험 1명 AI 65원 · 배너 광고 수익 미반영</p>
 </section>
 
 <!-- 11 AI 협업 -->
