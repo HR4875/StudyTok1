@@ -2162,6 +2162,7 @@
   }
   /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-haiku-5-5';
+  const PLAN_SPLIT = 3, PLAN_SPLIT_MODEL = 'claude-sonnet-5-5'; /* owner 12/9: 긴 자료는 Sonnet 설계자 3명이 나눠서 동시에 */
   const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
@@ -2512,6 +2513,41 @@
   function normPages(list) {
     return arr(list).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, fig: !!(p.fig && p.imageBlob), chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
   }
+  /* contiguous ranges of about equal text, each at least 3 pages; short materials stay whole */
+  function splitPages(pages, n) {
+    const total = pages.reduce((t, p) => t + Math.max(p.chars, p.imageBlob ? 600 : 0), 0);
+    n = Math.max(1, Math.min(n | 0, Math.floor(pages.length / 3), Math.floor(total / 2500)));
+    if (n <= 1) return [pages];
+    const out = []; let cur = [], acc = 0, goal = total / n;
+    pages.forEach((p, i) => {
+      cur.push(p); acc += Math.max(p.chars, p.imageBlob ? 600 : 0);
+      const left = pages.length - i - 1, need = (n - out.length - 1) * 3;
+      if (out.length < n - 1 && cur.length >= 3 && (acc >= goal * (out.length + 1) || left <= need) && left >= need) { out.push(cur); cur = []; }
+    });
+    if (cur.length) { if (cur.length < 3 && out.length) out[out.length - 1] = out[out.length - 1].concat(cur); else out.push(cur); }
+    return out;
+  }
+  /* join part plans in page order: first part's title·material·design, every part's concepts (ids made unique, a concept
+     two neighbours both wrote at their border kept once with both pages) */
+  function joinPlans(list, title) {
+    const p0 = list[0];
+    const plan = { title: p0.title || clampS(title, 30) || '학습 자료', material: p0.material, design: p0.design,
+      hard: [...new Set(list.flatMap((x) => x.hard))].slice(0, 5), fun: [...new Set(list.flatMap((x) => x.fun))].slice(0, 4), concepts: [] };
+    const byName = {}, seen = new Set();
+    list.forEach((x, k) => x.concepts.forEach((c) => {
+      const key = normK(c.name);
+      const prev = key && byName[key];
+      if (prev && prev.k !== k) { prev.c.pages = [...new Set(prev.c.pages.concat(c.pages))].sort((a, b) => a - b).slice(0, 6); prev.c.weight = Math.max(prev.c.weight, c.weight); prev.c.qs = [...new Set(prev.c.qs.concat(c.qs))]; return; }
+      let id = 'p' + (k + 1) + String(c.id).slice(0, 5);
+      while (seen.has(id)) id += 'x';
+      seen.add(id);
+      const cc = Object.assign({}, c, { id });
+      plan.concepts.push(cc);
+      if (key) byName[key] = { c: cc, k };
+    }));
+    plan.concepts = plan.concepts.slice(0, 40);
+    return plan;
+  }
   async function planPass(o) {
     o = o || {};
     const P = window.PROMPTS1203;
@@ -2541,29 +2577,54 @@
       }
       scans = scans.filter((p) => !p.ocr);
     }
-    const imgPages = maxImg ? scans.slice(0, maxImg) : [];
-    /* a figure page that could not go as a photo still has its text: only text-less pages are 'skipped' */
-    const skipped = scans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
-    if (!pages.some((p) => p.chars >= 1) && !imgPages.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
+    if (!pages.some((p) => p.chars >= 1) && !scans.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
     const rep = repeatedLines(pages);
-    const args = { title: o.title || '', pageFrom: pages[0].n, pageTo: pages[pages.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: pages.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false };
-    const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
-    const mat = material(pages, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
-    args.material = mat.text; args.trimmed = mat.cut.length > 0;
-    if (mat.cut.length) notes.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
-    if (skipped.length) notes.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-    const planOpts = { meter, signal: o.signal, model: PLAN_MODEL, modelTier: o.planTier || 'complex', onText: ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} } };
-    if (o.fresh) planOpts.cache = false;
-    if (imgPages.length) planOpts.images = imgPages.map((p) => p.imageBlob);
-    let raw;
-    try { raw = await askJSON(sample, P.plan(args), planOpts); }
-    catch (e) {
-      const part = e && e.code === 'invalid_json' && e.text ? salvagePlan(e.text) : null;
-      if (!part) throw e;
-      raw = part;
-      notes.push('설계가 길어서 중간에 끊겼어요. 받은 개념까지만 만들어요');
+    /* one designer reads a range of pages and returns a cleaned plan for it */
+    async function designOne(sub, part, model, onText) {
+      const subScans = scans.filter((p) => sub.includes(p));
+      const imgPages = maxImg ? subScans.slice(0, maxImg) : [];
+      const skipped = subScans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
+      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part };
+      const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
+      const mat = material(sub, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
+      args.material = mat.text; args.trimmed = mat.cut.length > 0;
+      const nts = [];
+      if (mat.cut.length) nts.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
+      if (skipped.length) nts.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
+      const po = { meter, signal: o.signal, model, modelTier: o.planTier || 'complex', onText };
+      if (o.fresh) po.cache = false;
+      if (imgPages.length) po.images = imgPages.map((p) => p.imageBlob);
+      let raw;
+      try { raw = await askJSON(sample, P.plan(args), po); }
+      catch (e) {
+        const got = e && e.code === 'invalid_json' && e.text ? salvagePlan(e.text) : null;
+        if (!got) throw e;
+        raw = got;
+        nts.push('설계가 길어서 중간에 끊겼어요. 받은 개념까지만 만들어요');
+      }
+      const pl = cleanPlan(raw, sub.map((p) => p.n), o.title);
+      return { plan: pl, notes: nts };
     }
-    const plan = cleanPlan(raw, pages.map((p) => p.n), o.title);
+    /* 12/9 owner: "자료 읽기, 개념 찾기가 너무 오래 걸린다. 소넷 에이전트 3명이 동시에". A long material is cut into up to
+       PLAN_SPLIT contiguous page ranges of about equal text; each range gets its own designer (PLAN_SPLIT_MODEL) and they run
+       at the same time. Each writes only its own range's concepts; the plans are joined in page order. */
+    const parts = o.split === false ? [pages] : splitPages(pages, o.split || PLAN_SPLIT);
+    let plan;
+    if (parts.length === 1) {
+      const one = await designOne(pages, null, PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
+      plan = one.plan; notes.push(...one.notes);
+    } else {
+      const texts = parts.map(() => '');
+      const emit = () => { if (o.onPlan) try { o.onPlan(null, { partial: true, text: texts.join('\n'), parts: texts.length }); } catch (e) {} };
+      const all = { from: pages[0].n, to: pages[pages.length - 1].n };
+      const got = await Promise.all(parts.map((sub, i) => designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); })
+        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; })));
+      const ok = got.filter((g) => g.plan);
+      if (!ok.length) throw (got[0] && got[0].err) || { code: 'empty_plan' };
+      plan = joinPlans(ok.map((g) => g.plan), o.title);
+      got.forEach((g) => notes.push(...g.notes));
+      plan.parts = parts.length;
+    }
     assignPages(plan, pages);
     plan.notes = notes.slice();
     if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}

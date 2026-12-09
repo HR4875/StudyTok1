@@ -96,6 +96,8 @@
       // 시험용: 주소에 ?plan=haiku|sonnet|gemini (설계), ?make=haiku|sonnet (제작) — 서버는 Opus를 주소로 받지 않는다
       var pick = (body.modelTier === "complex" ? QS.get("plan") : QS.get("make")) || "";
       if (/^(haiku|sonnet)$/.test(pick)) body.model = "claude-" + pick + "-5-5";
+      // 앱이 고른 모델(예: 긴 자료를 나눠 설계하는 Sonnet 3명). 서버는 Sonnet·Haiku만 받고 Opus는 서버 기본값으로 정한다
+      else if (opts.model === "claude-sonnet-5-5" || opts.model === "claude-haiku-5-5") body.model = opts.model;
       // 시험용: ?plan=gemini 이면 설계를 Gemini로 (서버에 GEMINI_API_KEY가 있을 때만, 없으면 Claude로 그대로)
       if (body.modelTier === "complex" && pick === "gemini") body.provider = "gemini";
       if (opts.effort) body.effort = opts.effort;
