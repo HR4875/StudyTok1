@@ -420,6 +420,99 @@
       cards: [{ k: "hook", p: p, calm: true, title: "이 범위는 여기까지예요", lines: ["이 자료에 쓸 수 있는 AI 몫을 다 써서", "이 편은 만들지 않았어요"] }], quiz: [] };
   }
 
+  /* ======================= 12/9 owner 3차: 1쪽부터 차례로 =======================
+     "pdf 첫 페이지부터 순서대로 보면 되는거 아닌가?" / 앞에서 모든 쪽을 훑는 그림 검사는 "없애". So in light mode the range is
+     not designed as a whole before the first short: every page gets its own Haiku designer (16 at a time, page 1 first), each
+     designer first checks only its own page for a figure (figChecker, in its own lane), and TG.plan returns as soon as
+     the first page's design is in. generateEpisode then waits only for its own page's design. */
+  var LAZY = {};
+  function figChecker(doc) {
+    var pdf = doc && ST.pdfDoc ? ST.pdfDoc(doc) : null;
+    if (!pdf || !ST.pdfOps) return null;
+    var opsP = null, limP = null, sent = 0, out = { figs: [], blank: [], sent: [] };
+    var fn = async function (p) {
+      try {
+        opsP = opsP || ST.pdfOps().catch(function () { return null; });
+        var OPS = await opsP; if (!OPS) return;
+        var chars = String(p.text || "").replace(/\s/g, "").length, mz = { area: 0, paths: 0, imgs: 0 };
+        var pg = await pdf.getPage(p.n);
+        try { var v = pg.view || [0, 0, 1, 1]; mz = measureOps(await pg.getOperatorList(), OPS, Math.abs((v[2] - v[0]) * (v[3] - v[1]))); } finally { try { pg.cleanup(); } catch (e) {} }
+        var k = classify(chars, mz);
+        if (k.blank) out.blank.push(p.n);
+        if (!k.fig) return;
+        out.figs.push(p.n);
+        if (sent >= FIG.max) return;
+        limP = limP || imageLimits();
+        var lim = await limP; if (!lim) return;
+        sent++;
+        var blob = await renderFig(doc, p.n, Math.max(200000, Math.min(+lim.maxBytes || 5000000, 5000000)));
+        if (blob) { p.imageBlob = blob; p.fig = true; out.sent.push(p.n); }
+      } catch (e) {}
+    };
+    fn.out = out;
+    return fn;
+  }
+  function waitPage(L, n, signal) {
+    if (L.got[n]) return Promise.resolve(L.got[n]);
+    if (L.over) return Promise.resolve({ plan: null, err: L.err });
+    return new Promise(function (res, rej) {
+      (L.wait[n] = L.wait[n] || []).push(res);
+      if (signal) signal.addEventListener("abort", function () { rej({ code: "cancelled" }); }, { once: true });
+    });
+  }
+  async function planStream(pages, range, title, ctx, say) {
+    var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
+    var want = range && range.pages ? range.pages : pages.map(function (p) { return p.n; });
+    var nums = pages.map(function (p) { return p.n; }).filter(function (n) { return want.indexOf(n) >= 0; });
+    if (!nums.length) nums = pages.map(function (p) { return p.n; });
+    var chk = ctx.doc ? figChecker(ctx.doc) : null;
+    var L = { got: {}, wait: {}, ctx: null, over: false, err: null, live: true };
+    LAZY[pid] = L;
+    var meta = { tge: E.version, pid: pid, lazy: 1, plan: { title: clip(flat(title || ""), 30) || "학습 자료", concepts: [], skip: [] },
+      eps: nums.map(function (n) { return { ids: [], pages: [n], title: "p." + n }; }), figs: chk ? chk.out.sent : [], blank: chk ? chk.out.blank : [] };
+    MEM.last = meta;
+    liveSet({ plan: meta.plan, eps: meta.eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid, figs: meta.figs });
+    function fill(n, pl) {
+      var i = nums.indexOf(n), ep = meta.eps[i];
+      pl.concepts.forEach(function (c) { c.id = "q" + n + "_" + c.id; });
+      var cp = compactPlan(pl);
+      meta.plan.concepts = meta.plan.concepts.concat(cp.concepts);
+      meta.plan.skip = meta.plan.skip.concat(cp.skip);
+      if (!ep) return;
+      ep.ids = pl.concepts.slice(0, 2).map(function (c) { return c.id; });
+      if (ep.ids.length) ep.title = clip(pl.concepts.slice(0, 2).map(function (c) { return c.name; }).join(" · "), 26);
+      else if (pl.skip && pl.skip.length) { ep.skip = pl.skip[0].why || "배울 내용이 없는 쪽"; ep.title = "p." + n + " · " + clip(ep.skip, 14); }
+      if (LIVE && LIVE.pid === pid && LIVE.eps && LIVE.eps[i]) { LIVE.eps[i].title = ep.title; LIVE.eps[i].ids = ep.ids; liveSet({}); }
+      gameWords(pl.concepts);
+    }
+    function put(n, v) { L.got[n] = v; (L.wait[n] || []).forEach(function (f) { f(v); }); delete L.wait[n]; }
+    function flush() { Object.keys(L.wait).forEach(function (n) { put(+n, { plan: null, err: L.err }); }); }
+    var firstDone, firstFail, first = new Promise(function (res, rej) { firstDone = res; firstFail = rej; });
+    say("1쪽부터 차례로 설계하는 중 (쪽마다 Haiku 한 명)");
+    E.planPass({ pages: pages, title: title, signal: ctx.signal, fresh: !!TG._planFailed, prepPage: chk || undefined,
+      onStatus: function (m) { if (L.live) say(m); },
+      onPlan: function (plan, info) { if (!plan && info && info.text) { liveSet({ text: info.text }); gameWords(E.streamConcepts ? E.streamConcepts(info.text || "") : []); } },
+      onPart: function (pt) {
+        L.ctx = L.ctx || pt.ctx;
+        var n = pt.pages[0];
+        try { if (pt.plan) fill(n, pt.plan); } catch (e) { console.warn("[StudyTok] 쪽 설계 합치기", e); }
+        put(n, { plan: pt.plan, err: pt.err });
+        if (n === nums[0]) firstDone();
+      }
+    }).then(function () {
+      L.over = true; flush(); TG._planFailed = false;
+      try { console.info("[StudyTok] 쪽별 설계 끝 · 개념 " + meta.plan.concepts.length + "개 · 그림 쪽 " + meta.figs.length + "개"); } catch (e) {}
+    }, function (e) {
+      L.over = true; L.err = e; flush(); if (!isCancel(e)) TG._planFailed = true; firstFail(e);
+    });
+    try { await first; } catch (e) { liveSet({ text: "", failed: true }); throw appErr(e, ctx.Err); }
+    L.live = false;
+    var allP = nums.slice();
+    var sets = [{ from: allP[0], to: allP[allP.length - 1], w: allP.map(function (n) { return [n]; }) }];
+    say("1편부터 바로 만들어요 · 나머지 쪽은 뒤에서 계속 설계해요");
+    return { sets: sets, titles: meta.eps.map(function (x) { return x.title; }), concepts: nums.length, usd: 0, meta: meta, title: clip(flat(meta.plan.title || ""), 30), after: "" };
+  }
+
   TG.plan = async function (pdfPages, range, title, ctx) {
     ctx = ctx || {};
     var say = ctx.onMsg || function () {};
@@ -431,6 +524,7 @@
     }
     try { W.StudyTokGame && W.StudyTokGame.reset(); } catch (e) {}
     liveSet({ title: title, text: "", plan: null, eps: [], t0: Date.now(), figs: [], range: pages.map(function (p) { return p.n; }) });
+    if (E.LIGHT && !imgs.length && pages.length > 1 && E.planPass) return planStream(pages, range, title, ctx, say);
     var fx = { figs: [], blank: [], sent: [] };
     if (ctx.doc && !imgs.length) {
       say("쪽마다 그림이 많은지 살펴보는 중");
@@ -503,6 +597,30 @@
     if (!meta && MEM.last && LIVE && LIVE.pid === MEM.last.pid) meta = MEM.last;
     var k = (o.ctx && +o.ctx.k) || 0, usd0 = 0;
     try {
+      if (meta && meta.lazy && LAZY[meta.pid]) { /* 1쪽부터 차례로: wait only for this page's own design */
+        var L = LAZY[meta.pid], hitL = findEp(meta, k, o.pages || []);
+        var n0 = hitL ? hitL.ep.pages[0] : (o.pages || [])[0];
+        if (LIVE && LIVE.pid === meta.pid && hitL) epState(hitL.i, "run");
+        if (!L.got[n0]) say("p." + n0 + " 설계를 기다리는 중");
+        var v = await waitPage(L, n0, o.signal);
+        var pl = v.plan;
+        if (pl && !pl.concepts.length && pl.skip && pl.skip.length) {
+          if (LIVE && LIVE.pid === meta.pid && hitL) epState(hitL.i, "ok");
+          return skipDeck({ pages: [n0], skip: pl.skip[0].why || "배울 내용이 없는 쪽" }, o.pages || []);
+        }
+        if (!pl || !pl.concepts.length) { if (v.err && isCancel(v.err)) throw v.err; throw { code: "no_concept", message: "설계를 받지 못한 쪽" }; }
+        var cs = pl.concepts.slice(0, 2), fkL = meta.pid + ":" + k;
+        say("설계대로 그리는 중 · " + clip(cs.map(function (c) { return c.name; }).join(" · "), 30));
+        var resL = await E.batchPass({ ctx: L.ctx, plan: pl, concepts: cs, pages: o.pdfPages || [], signal: o.signal, prevTitles: [], fresh: !!FAILED[fkL] });
+        delete FAILED[fkL];
+        say("카드 순서와 글자 크기를 맞추는 중");
+        var deckL = toDeck(resL.shorts, cs, meta.plan, o.pages || [], { pid: meta.pid, eps: meta.eps, epi: hitL ? hitL.i : -1 });
+        deckL.model = "claude-haiku-5-5";
+        deckL.usd = Math.round(((resL.usage && resL.usage.usd) || 0) * 1e6) / 1e6;
+        if (LIVE && LIVE.pid === meta.pid && hitL) epState(hitL.i, "ok");
+        gameWords(cs);
+        return deckL;
+      }
       if (!meta || !meta.plan || !meta.plan.concepts || !meta.plan.concepts.length) {
         say("이 쪽을 다시 읽고 설계하는 중");
         var rp = await E.planPass({ pages: o.pdfPages, title: "", signal: o.signal });

@@ -2807,11 +2807,12 @@
       }
       scans = scans.filter((p) => !p.ocr);
     }
-    if (!pages.some((p) => p.chars >= 1) && !scans.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
+    if (!o.prepPage && !pages.some((p) => p.chars >= 1) && !scans.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
     const rep = repeatedLines(pages);
+    const ctxOut = { sample, pages, rep, maxImg, maxBytes };
     /* one designer reads a range of pages and returns a cleaned plan for it */
     async function designOne(sub, part, model, onText) {
-      const subScans = scans.filter((p) => sub.includes(p));
+      const subScans = o.prepPage ? sub.filter((p) => p.imageBlob && (p.chars < 40 || p.fig) && !p.ocr) : scans.filter((p) => sub.includes(p)); /* prepPage: each page's photo is made in its own lane */
       const imgPages = maxImg ? subScans.slice(0, maxImg) : [];
       const skipped = subScans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
       const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part, light: LIGHT ? (sub.length === 1 ? { per: 1, n: 1, max: 2 } : lightCount(sub.length)) : null };
@@ -2851,8 +2852,16 @@
       const all = { from: pages[0].n, to: pages[pages.length - 1].n };
       let doneN = 0, t0p = Date.now();
       const tick = () => { doneN++; if (o.onStatus) try { o.onStatus(`쪽별 설계 ${doneN}/${parts.length} 끝 · ${Math.round((Date.now() - t0p) / 1000)}초`); } catch (e) {} };
-      const got = await pool(parts, LIGHT ? LIGHT_POOL : parts.length, (sub, i) => designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, LIGHT ? LIGHT_MODEL : PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); })
-        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; }).then((g) => { tick(); return g; }));
+      /* 12/9 owner 3차: "pdf 첫 페이지부터 순서대로" — o.prepPage(page) runs in the page's own lane (its figure check), and
+         o.onPart hands each page's plan out the moment it is ready, so the first short starts before the last page is designed */
+      const got = await pool(parts, LIGHT ? LIGHT_POOL : parts.length, (sub, i) => (o.prepPage ? Promise.all(sub.map((p) => Promise.resolve().then(() => o.prepPage(p)).catch(() => {}))) : Promise.resolve())
+        .then(() => { if (o.signal && o.signal.aborted) throw { code: 'cancelled' }; return designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, LIGHT ? LIGHT_MODEL : PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); }); })
+        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; })
+        .then((g) => {
+          tick();
+          if (o.onPart) try { if (g.plan) assignPages(g.plan, sub); o.onPart({ i, pages: sub.map((p) => p.n), plan: g.plan, notes: g.notes, err: g.err || null, ctx: ctxOut }); } catch (e) { console.warn('[TGE] onPart', e); }
+          return g;
+        }));
       const ok = got.filter((g) => g.plan);
       if (!ok.length) throw (got[0] && got[0].err) || { code: 'empty_plan' };
       plan = joinPlans(ok.map((g) => g.plan), o.title);
@@ -2866,7 +2875,7 @@
     }
     plan.notes = notes.slice();
     if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}
-    return { plan, usage: meter, ctx: { sample, pages, rep, maxImg, maxBytes } };
+    return { plan, usage: meter, ctx: ctxOut };
   }
   async function batchPass(o) {
     o = o || {};
