@@ -448,7 +448,7 @@
   function skipDeck(ep, pages) {
     var p = (ep.pages || pages || [])[0];
     return { title: "p." + p + " · " + clip(ep.skip, 14), hook: "", pages: ep.pages || pages, skip: true, usd: 0, model: "",
-      cards: [{ k: "hook", p: p, calm: true, title: "p." + p + "은 넘어가요", lines: ["‘" + clip(ep.skip, 16) + "’ 쪽이라 배울 내용이 없어요", "다음 쪽으로 넘어가요 →"] }], quiz: [] };
+      cards: [{ k: "hook", p: p, calm: true, title: "p." + p + " · 넘어가요", lines: ["‘" + clip(ep.skip, 16) + "’ 쪽이라 배울 내용이 없어요", "다음 쪽으로 넘어가요 →"] }], quiz: [] };
   }
 
   TG.generateEpisode = async function (o) {
