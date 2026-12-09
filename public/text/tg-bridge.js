@@ -572,6 +572,7 @@
     if (sh.calm) o.calm = true;
     if (sh.cmts) o.cmts = sh.cmts;
     if (sh.look) o.look = sh.look; /* 12/9: the per-short design was dropped here, so every short looked the same */
+    if (sh.beats) o.beats = sh.beats; /* 12/9 story short */
     if (sh.quiz) o.quiz = sh.quiz;
     if (sh.src) o.src = sh.src;
     if (sh.v) o.v = sh.v.type === "scene" ? { type: "scene", svg: sh.v.svg, alt: sh.v.alt } : sh.v;
@@ -609,7 +610,8 @@
         route.eps.push({ t: clip(nm.join(" · "), 28), now: i === opt.epi });
       });
     } catch (e) {}
-    cards.push({ k: "hook", p: first, title: opt.hookTitle || (hookQ ? clip(hookQ, 44) : "오늘 배울 것"), kick: hookQ ? (HOOK_KICK[c0.hookType] || "오늘 배울 것") : "", lines: [], route: route, band: opt.band || null, board: opt.board || clip(flat((plan && plan.title) || ""), 14) });
+    /* owner 12/9: "갈아엎고 바로 본론으로" — no intro card. The episode opens on the first page's story short. */
+    if (opt.ex && !opt.noIntro) cards.push({ k: "hook", p: first, title: opt.hookTitle || (hookQ ? clip(hookQ, 44) : "오늘 배울 것"), kick: hookQ ? (HOOK_KICK[c0.hookType] || "오늘 배울 것") : "", lines: [], route: route, band: opt.band || null, board: opt.board || clip(flat((plan && plan.title) || ""), 14) });
     var quiz = [];
     /* strategy #24 / planning #17 #33: quizzes stay where the engine put them (every 2-3 explanation cards).
        The last quiz of the episode becomes the feed's quiz page when it can be answered as text; every other

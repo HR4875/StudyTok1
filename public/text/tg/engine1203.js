@@ -1366,9 +1366,39 @@
       if (!sh.v && raw.cover) sh.v = fixCover(raw.cover);
       if (!sh.v) { sh.v = { type: 'big', w: clampS(plain(sh.title).split(/[\s,·:—-]/).filter(Boolean).sort((a, b) => b.length - a.length)[0] || sh.title, 14), sub: '' }; report.fallback++; }
     }
+    if (sh.k !== 'q') { const bt = fixBeats(raw.beats, report); if (bt) sh.beats = bt; }
     report.kept++;
     Object.defineProperty(sh, '_ok', { value: true });
     return sh;
+  }
+  /* 12/9 owner: a short is a 20-second story, not a card. "사장님 썰, 일상 공감", chat, stamp, checklist lighting up line
+     by line, a caption that changes every beat, a play bar. Each beat = one caption + one screen. The engine draws every
+     screen itself (no model layout), so text never overlaps. A beat without a screen keeps the previous one. */
+  const BEAT_T = new Set(['stamp', 'chat', 'list', 'formula', 'big', 'vs', 'svg', 'emoji']);
+  function fixBeats(raw, report) {
+    const out = [];
+    arr(raw).slice(0, 10).forEach((b) => {
+      if (!b || typeof b !== 'object') return;
+      const cap = clampS(b.cap || b.caption || b.t || '', 44);
+      if (!cap) return;
+      const v0 = b.v || b.screen || null;
+      let v = null;
+      if (v0 && typeof v0 === 'object' && BEAT_T.has(String(v0.type))) {
+        const t = v0.type;
+        if (t === 'stamp' && str(v0.t)) v = { type: t, t: clampS(plain(v0.t), 14), sub: clampS(plain(v0.sub), 12) };
+        else if (t === 'chat' && str(v0.t)) v = { type: t, who: clampS(plain(v0.who || '사장님'), 8), role: clampS(plain(v0.role), 10), t: clampS(v0.t, 40), me: !!v0.me };
+        else if (t === 'list') { const it = arr(v0.items).map((x) => clampS(plain(x), 18)).filter(Boolean).slice(0, 6); if (it.length >= 2) v = { type: t, items: it, on: cl(num(v0.on, -1) | 0, -1, it.length - 1), title: clampS(plain(v0.title), 16) }; }
+        else if (t === 'formula' && str(v0.f)) v = { type: t, f: clampS(v0.f, 60), label: clampS(plain(v0.label), 16), title: clampS(plain(v0.title), 16) };
+        else if (t === 'big' && str(v0.n)) v = { type: t, n: clampS(plain(v0.n), 12), t: clampS(plain(v0.t), 20), bad: !!v0.bad };
+        else if (t === 'vs' && str(v0.a) && str(v0.b)) v = { type: t, a: clampS(plain(v0.a), 10), b: clampS(plain(v0.b), 10), an: clampS(plain(v0.an), 18), bn: clampS(plain(v0.bn), 18), win: v0.win === 'a' || v0.win === 'b' ? v0.win : '' };
+        else if (t === 'emoji' && str(v0.e)) v = { type: t, e: clampS(v0.e, 8), t: clampS(plain(v0.t), 18) };
+        else if (t === 'svg' && str(v0.svg)) { const r = sanitizeSVG(v0.svg, { alt: v0.alt }); if (r) v = { type: 'svg', svg: r.svg }; else if (report) report.notes.push('beat svg rejected'); }
+      }
+      out.push(v ? { cap, v } : { cap });
+    });
+    if (out.length < 3) return null;
+    if (!out[0].v) out[0].v = { type: 'emoji', e: '👀', t: '' };
+    return out;
   }
   function fixCover(c) {
     const items = arr(c.items || c).map((x) => (x && typeof x === 'object' ? { l: clampS(x.l || x.name, 24), d: clampS(x.d, 40), n: num(x.n, 0) | 0, ok: x.ok !== false, id: str(x.id) } : null)).filter((x) => x && x.l).slice(0, 40);
@@ -1709,6 +1739,100 @@
 
   /* ---------------- short assembly (layout zones) ---------------- */
   const KIND_L = { c: '개념', q: '확인 문제', r: '정리' };
+
+  /* ---------------- 12/9 story short: beats with a caption and one engine-drawn screen ---------------- */
+  const beatMs = (b) => cl(1100 + plain(b.cap).length * 95, 2300, 4800);
+  const mmss = (ms) => { const t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  function storyHTML(sh) {
+    const total = sh.beats.reduce((a, b) => a + beatMs(b), 0);
+    return `<div class="z-body st-body"><div class="st-stage" aria-live="polite"></div>
+      <div class="st-cap"><p></p></div>
+      <div class="st-bar"><span class="st-src">${sh.src ? '원문 p.' + sh.src.p : ''}</span><span class="st-time">0:00 / ${mmss(total)}</span><i class="st-prog"><b></b></i></div>
+      <div class="st-ctl"><button type="button" class="st-prev" aria-label="이전 장면">‹</button><button type="button" class="st-pp" aria-label="재생">▶</button><button type="button" class="st-next" aria-label="다음 장면">›</button></div>`;
+  }
+  /* the screen a beat shows: its own, or the last one before it */
+  function beatScreen(beats, i) { for (let k = i; k >= 0; k--) if (beats[k].v) return { v: beats[k].v, at: k }; return { v: null, at: 0 }; }
+  function screenHTML(v, beats, at, i) {
+    if (!v) return '';
+    if (v.type === 'stamp') return `<div class="sv sv-stamp"><div class="stp">${v.sub ? `<small>${esc(v.sub)}</small>` : ''}<b>${esc(v.t)}</b></div></div>`;
+    if (v.type === 'emoji') return `<div class="sv sv-emoji"><div class="em">${esc(v.e)}</div>${v.t ? `<p>${esc(v.t)}</p>` : ''}</div>`;
+    if (v.type === 'big') return `<div class="sv sv-big${v.bad ? ' bad' : ''}"><b>${esc(v.n)}</b>${v.t ? `<p>${esc(v.t)}</p>` : ''}</div>`;
+    if (v.type === 'formula') return `<div class="sv sv-formula">${v.title ? `<p class="ft">${esc(v.title)}</p>` : ''}<div class="f">${rich(/\$/.test(v.f) ? v.f : '$' + v.f + '$')}</div>${v.label ? `<span class="fl">${esc(v.label)}</span>` : ''}</div>`;
+    if (v.type === 'vs') return `<div class="sv sv-vs"><div class="vs-a${v.win === 'a' ? ' win' : ''}"><b>${esc(v.a)}</b>${v.an ? `<p>${esc(v.an)}</p>` : ''}</div><i>VS</i><div class="vs-b${v.win === 'b' ? ' win' : ''}"><b>${esc(v.b)}</b>${v.bn ? `<p>${esc(v.bn)}</p>` : ''}</div></div>`;
+    if (v.type === 'svg') return `<div class="sv sv-svg">${v.svg}</div>`;
+    if (v.type === 'list') {
+      /* the list stays; beats after it that carry {type:'list', on} or no screen move the light down the rows */
+      let on = v.on;
+      for (let k = at + 1; k <= i; k++) { const w = beats[k].v; if (w && w.type === 'list') on = w.on; else if (!w && on < v.items.length - 1) on++; }
+      return `<div class="sv sv-list">${v.title ? `<p class="lt">${esc(v.title)}</p>` : ''}${v.items.map((x, k) => `<div class="li${k === on ? ' on' : ''}${k < on ? ' did' : ''}"><i>✓</i>${esc(x)}</div>`).join('')}</div>`;
+    }
+    if (v.type === 'chat') {
+      /* a run of chat beats builds one conversation */
+      let k0 = at; while (k0 > 0 && beats[k0 - 1].v && beats[k0 - 1].v.type === 'chat') k0--;
+      const msgs = []; for (let k = k0; k <= i; k++) if (beats[k].v && beats[k].v.type === 'chat') msgs.push(beats[k].v);
+      return `<div class="sv sv-chat">${msgs.slice(-3).map((m, k, a) => `<div class="msg${m.me ? ' me' : ''}${k === a.length - 1 ? ' new' : ''}">${m.me ? '' : `<span class="av">${esc(m.who.slice(0, 1))}</span>`}<div><small>${esc(m.who)}${m.role ? ' · ' + esc(m.role) : ''}</small><p>${rich(m.t)}</p></div></div>`).join('')}</div>`;
+    }
+    return '';
+  }
+  function storyWire(el, sh, ctx) {
+    const B = sh.beats, dur = B.map(beatMs), total = dur.reduce((a, b) => a + b, 0);
+    const stage = el.querySelector('.st-stage'), cap = el.querySelector('.st-cap p'), prog = el.querySelector('.st-prog b'), time = el.querySelector('.st-time'), pp = el.querySelector('.st-pp');
+    const S = { i: -1, t: 0, playing: false, timer: 0, raf: 0, key: '' };
+    const startOf = (i) => dur.slice(0, i).reduce((a, b) => a + b, 0);
+    function show(i) {
+      S.i = i;
+      const sc = beatScreen(B, i);
+      const key = sc.at + ':' + (sc.v && (sc.v.type === 'list' || sc.v.type === 'chat') ? i : '');
+      const html = screenHTML(sc.v, B, sc.at, i);
+      if (sc.v && (sc.v.type === 'list') && S.key.split(':')[0] === String(sc.at) && stage.firstElementChild) {
+        const tmp = document.createElement('div'); tmp.innerHTML = html;
+        const rows = stage.querySelectorAll('.li'), nrows = tmp.querySelectorAll('.li');
+        rows.forEach((r, k) => { r.className = nrows[k] ? nrows[k].className : r.className; });
+      } else if (key !== S.key) {
+        stage.innerHTML = html;
+        const f = stage.firstElementChild; if (f) { f.classList.add('in'); }
+      }
+      S.key = key;
+      cap.innerHTML = rich(B[i].cap);
+      cap.parentNode.classList.remove('in'); void cap.offsetWidth; cap.parentNode.classList.add('in');
+    }
+    function paint(t) {
+      prog.style.width = (100 * cl(t / total, 0, 1)).toFixed(1) + '%';
+      time.textContent = mmss(t) + ' / ' + mmss(total);
+    }
+    function stop() { S.playing = false; clearTimeout(S.timer); cancelAnimationFrame(S.raf); pp.textContent = S.t >= total - 1 ? '↺' : '▶'; pp.setAttribute('aria-label', '재생'); el.classList.remove('st-on'); }
+    function run() {
+      clearTimeout(S.timer); cancelAnimationFrame(S.raf);
+      if (S.t >= total - 1) { S.t = 0; }
+      S.playing = true; pp.textContent = '❚❚'; pp.setAttribute('aria-label', '멈춤'); el.classList.add('st-on');
+      let i = 0; while (i < B.length - 1 && startOf(i + 1) <= S.t) i++;
+      if (i !== S.i) show(i);
+      const t0 = performance.now() - S.t;
+      const tick = (now) => {
+        if (!S.playing) return;
+        if (!el.isConnected) { stop(); return; }
+        S.t = Math.min(total, now - t0); paint(S.t);
+        let j = 0; while (j < B.length - 1 && startOf(j + 1) <= S.t) j++;
+        if (j !== S.i) show(j);
+        if (S.t >= total) { stop(); paint(total); if (ctx.onStoryEnd) try { ctx.onStoryEnd(el); } catch (e) {} return; }
+        S.raf = requestAnimationFrame(tick);
+      };
+      S.raf = requestAnimationFrame(tick);
+    }
+    function jump(i) { i = cl(i, 0, B.length - 1); S.t = startOf(i); show(i); paint(S.t); if (S.playing) run(); }
+    pp.addEventListener('click', (e) => { e.stopPropagation(); if (S.playing) stop(); else run(); });
+    el.querySelector('.st-prev').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i - (S.t - startOf(S.i) > 900 ? 0 : 1)); });
+    el.querySelector('.st-next').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i + 1); });
+    stage.addEventListener('click', () => { if (S.playing) stop(); else run(); });
+    show(0); paint(0);
+    ctx.story = { run, stop, total, S };
+    ctx.play.push(() => { S.t = 0; run(); });
+    /* only the short on screen plays */
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((es) => es.forEach((en) => { if (!en.isIntersecting && S.playing) stop(); else if (en.isIntersecting && en.intersectionRatio > 0.6 && !S.playing && el.classList.contains('play') && S.t > 0 && S.t < total - 1) run(); }), { threshold: [0, 0.6] });
+      io.observe(el);
+    }
+  }
   function renderShort(sh, i, ctx0) {
     const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
     const el = document.createElement('section');
@@ -1750,11 +1874,12 @@
       (sh.extra ? `<p class="z-extra" data-x="1"><span>자료 밖</span>${rich(sh.extra)}</p>` : '') +
       (sh.keep ? `<div class="z-keep" data-x="1"><span class="kp-k">기억할 것</span><b class="kp-t">${rich(sh.keep)}</b></div>` : '');
     if (SIMPLE && sh.lines.length > 2) sh = Object.assign({}, sh, { lines: sh.lines.slice(0, 2) });
-    const showLines = !isQ && (sh.lines.length || extras);
+    const showLines = !isQ && !sh.beats && (sh.lines.length || extras);
+    if (sh.beats && !isQ) vis = '';
     el.innerHTML = `<div class="tge-pile"><div class="card">
       <div class="z-meta"><span class="s-no">${no}</span><span class="s-kind">${isQ && sh.quiz.n ? `기출 ${sh.quiz.n}번 · ` : ''}${KIND_L[sh.k] || ''}</span>${sh.tag && !SIMPLE ? `<span class="sticker" data-a="rise" style="--d:${t0 + 200}ms"><span class="wob">${esc(sh.tag)}</span></span>` : ''}</div>
       <div class="z-title">${!isQ && sh.hook ? `<p class="s-hook" data-a="rise" style="--d:0ms">${rich(sh.hook)}</p>` : ''}<h2 class="s-title">${titleHTML}</h2></div>
-      <div class="z-body"><div class="z-vis"><div class="vis-in vt-${sh.v ? sh.v.type : isQ ? 'quiz' : 'none'}">${vis}</div></div>
+      ${sh.beats && !isQ ? storyHTML(sh) : `<div class="z-body"><div class="z-vis"><div class="vis-in vt-${sh.v ? sh.v.type : isQ ? 'quiz' : 'none'}">${vis}</div></div>`}
       ${showLines ? `<div class="z-lines">${sh.lines.map((l, k) => `<p class="${k ? '' : 'l0'}" data-a="rise">${rich(l)}</p>`).join('')}${extras}</div>` : ''}</div>
       <div class="z-foot">${sh.think && sh.think.length ? '<button type="button" class="chip-btn think-btn">생각 보기</button>' : ''}${sh.src ? `<button type="button" class="chip-btn src-chip">원문 p.${sh.src.p}</button>` : ''}${ctx.example ? '<span class="ex-mark">예시</span>' : ''}<span class="tge-mark">StudyT<i>o</i>k</span></div>
     </div></div>`;
@@ -1793,6 +1918,7 @@
       const s = sheet(el, `<div class="sh-h"><span>원문 p.${sh.src.p}</span></div>${sh.src.q ? `<blockquote class="sh-quote">${esc(sh.src.q)}<cite>자료 ${sh.src.p}쪽</cite></blockquote>` : ''}<button type="button" class="sh-btn">닫기</button>`);
       s && s.querySelector('.sh-btn').addEventListener('click', () => s._close());
     });
+    if (sh.beats && !isQ) { storyWire(el, sh, ctx); ctx.entranceEnd = ctx.story.total; }
     el._tg = ctx;
     el._short = sh;
     el.addEventListener('tg:refit', () => fit(el));
@@ -1922,6 +2048,7 @@
     el.classList.remove('play', 'done');
     el.classList.add('pre');
     const ctx = el._tg || {};
+    if (ctx.story) ctx.story.stop();
     (ctx.anims || []).forEach((a) => { try { a.cancel(); } catch (e) {} });
     ctx.anims = [];
     (ctx.raf || []).forEach((id) => cancelAnimationFrame(id));

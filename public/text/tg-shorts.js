@@ -146,6 +146,7 @@
     if (!body || calm(info)) return null;
     var old = body.querySelector(".tgcm"); if (old) return old;
     var t = (info.card && info.card.tge) || {};
+    if (t.beats) return null; /* 12/9 story short: its own captions and play bar fill the bottom */
     var list = (Array.isArray(t.cmts) && t.cmts.length ? t.cmts : tmpl(info)).slice(0, 2).map(function (x) { return clip(x, 32); }).filter(Boolean);
     if (!list.length) return null;
     var box = D.createElement("div"); box.className = "tgcm";

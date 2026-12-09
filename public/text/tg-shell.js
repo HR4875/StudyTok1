@@ -441,7 +441,7 @@
     var cards = Array.isArray(d.cards) ? d.cards.filter(function (c) { return c && typeof c === "object"; }) : [];
     cards = cards.slice(0, 14).map(function (c, i) {
       var o = Object.assign({}, c);
-      o.k = c.k === "hook" || c.k === "recap" || (c.k === "quiz" && c.tge) ? c.k : i === 0 ? "hook" : "concept";
+      o.k = c.k === "hook" || c.k === "recap" || (c.k === "quiz" && c.tge) ? c.k : i === 0 && !(c.tge && c.k === "concept") ? "hook" : "concept"; /* 12/9: an engine short may open the episode (no intro card) */
       o.title = String(c.title || "").slice(0, o.k === "hook" ? 80 : 40);
       if (Array.isArray(c.lines)) o.lines = c.lines.map(String).slice(0, 4);
       if (c.p != null && !isFinite(+c.p)) delete o.p;
@@ -518,7 +518,7 @@
       usd = (res.usage && (res.usage.usd || 0)) || 0; model = res.model || "";
     }
     deck = normalizeDeck(deck, pages);
-    if (deck.cards.length < (deck.skip ? 1 : 2)) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
+    if (deck.cards.length < 1) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
     deck.usd = usd; deck.model = model;
     say("카드를 맞춰 보는 중");
     return { script: deck, raw: rawOf(deck), usd: usd, secs: Math.round((Date.now() - t0) / 1000), model: model, v: "tg", pages: pages };
