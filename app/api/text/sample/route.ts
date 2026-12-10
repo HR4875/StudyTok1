@@ -154,9 +154,25 @@ export async function POST(req: Request) {
             sent = seen.length;
           }
         };
+        let geminiNote = "";
+        if (tierName === "complex" && !useGemini) geminiNote = geminiEnabled() ? "DESIGN_PROVIDER=claude" : "GEMINI_API_KEY 없음";
         if (useGemini) {
           try {
-            const g = await callGemini({ model: geminiPlanModel(), user: input, images, maxTokens: tier.maxTokens, deadlineMs: 285_000, signal: req.signal, onText });
+            // 12/9 로그: 설계자 여럿이 동시에 부르면 Gemini가 가끔 503(과부하)을 준다. 글을 받기 전이면 잠깐 쉬고 두 번까지 다시 부른다
+            let g: Awaited<ReturnType<typeof callGemini>> | null = null;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                g = await callGemini({ model: geminiPlanModel(), user: input, images, maxTokens: tier.maxTokens, deadlineMs: 285_000, signal: req.signal, onText });
+                break;
+              } catch (re) {
+                const rerr = re instanceof AiError ? re : null;
+                const busy = rerr && (rerr.code === "BUSY" || /\((503|500|502|504)\)/.test(rerr.message));
+                if (!busy || sent > 0 || attempt >= 2 || req.signal.aborted) throw re;
+                console.warn("[text/sample] Gemini 바쁨, 다시 시도", attempt + 1, rerr?.message);
+                await new Promise((r) => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 800));
+              }
+            }
+            if (!g) throw new AiError("Gemini 응답이 없어요", "UPSTREAM", 502);
             if (g.text.length > sent) write({ t: g.text.slice(sent) });
             write({ done: true, truncated: g.truncated, model: g.model, usage: g.usage });
             return;
@@ -165,6 +181,7 @@ export async function POST(req: Request) {
             const gerr = ge instanceof AiError ? ge : null;
             if (sent > 0 || gerr?.code === "CANCELLED" || gerr?.code === "REFUSED") throw ge;
             console.warn("[text/sample] Gemini 실패, Claude로 설계", gerr?.code, gerr?.message);
+            geminiNote = `Gemini 실패: ${gerr?.code ?? ""} ${String(gerr?.message ?? ge).slice(0, 160)}`;
           }
         }
         const res = await callText({
@@ -187,7 +204,8 @@ export async function POST(req: Request) {
         });
         if (res.text.length > sent) write({ t: res.text.slice(sent) });
         // usage: Anthropic이 돌려준 실제 토큰과 그 값으로 센 달러 (Claude Console 청구와 같은 기준)
-        write({ done: true, truncated: res.truncated, model: res.model, usage: res.usage });
+        // 설계(complex)가 Claude로 갔으면 왜 Gemini가 아니었는지 함께 보낸다 (디버그 기록에서 보임)
+        write({ done: true, truncated: res.truncated, model: res.model, usage: res.usage, ...(geminiNote ? { note: geminiNote } : {}) });
       } catch (e) {
         const err = e instanceof AiError ? e : null;
         if (!err) console.error("[text/sample]", e);

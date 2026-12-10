@@ -1306,6 +1306,21 @@
   function validateShort(raw, report) {
     if (!raw || typeof raw !== 'object') { report.dropped++; return null; }
     const sh = { k: KINDS[String(raw.kind || raw.k || '').toLowerCase()] || 'c' };
+    if (raw.scene) { /* 12/9 읽는 썰: one scene of a page's story (picture part + lines); nothing else on the card */
+      const sc = fixScene(raw.scene);
+      if (sc) {
+        const o = { k: 'c', c: arr(raw.c || raw.concepts).map(str).filter(Boolean).slice(0, 4), title: clampR(plainR(raw.title), 26), hook: clampR(plainR(raw.hook || ''), 26), lines: [], think: [], tag: '', scene: sc, pal: PALS.includes(raw.pal) ? raw.pal : 'midnight' };
+        if (Array.isArray(raw.sn) && raw.sn.length === 2) o.sn = [cl(raw.sn[0] | 0, 1, 20), cl(raw.sn[1] | 0, 1, 20)];
+        if (raw.cname) o.cname = clampR(plainR(raw.cname), 18);
+        if (raw.ceasy) o.ceasy = clampR(plainR(raw.ceasy), 44);   /* 12/10 the strip under the captions: 개념 = 쉬운 설명 */
+        if (raw.keep) o.keep = clampR(plainR(raw.keep), 44);
+        const s0 = raw.source || raw.src;
+        if (s0 && num(s0.page !== undefined ? s0.page : s0.p, 0) > 0) o.src = { p: num(s0.page !== undefined ? s0.page : s0.p, 1) | 0, q: '' };
+        report.kept++;
+        Object.defineProperty(o, '_ok', { value: true });
+        return o;
+      }
+    }
     sh.c = arr(raw.c || raw.concepts || raw.covers).map(str).filter(Boolean).slice(0, 4);
     sh.title = clampS(plain(raw.title), 34);
     sh.lines = addHighlights(list(raw.lines || raw.text, 3, S(84)), raw.highlights || raw.hl);
@@ -1314,6 +1329,24 @@
     sh.tag = clampS(raw.tag, 10);
     sh.hook = clampS(plain(raw.hook || ''), 30);
     sh.keep = clampS(raw.keep, 28);
+    /* 12/9 owner: "매번 설계하게 해야한다니까? 맞춤형으로" — the writer designs each short's own screen: colors of the band,
+       title, panel and accent, and whether the picture or the words come first. Only valid hex colors are kept, and a
+       title/band pair that would be hard to read falls back to white on the band. */
+    const lk = raw.look && typeof raw.look === 'object' ? raw.look : null;
+    if (lk) {
+      const hx = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim() : '');
+      const lum = (h) => { const c = [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+      const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const L = { bg: hx(lk.bg), title: hx(lk.title), hook: hx(lk.hook), panel: hx(lk.panel), accent: hx(lk.accent) };
+      if (L.bg) {
+        const wb = lum(L.bg) > 0.4 ? '#111111' : '#FFFFFF';
+        if (!L.title || cr(L.title, L.bg) < 3) L.title = wb;
+        if (!L.hook || cr(L.hook, L.bg) < 3) L.hook = wb;
+      } else { L.title = ''; L.hook = ''; }
+      if (L.panel && lum(L.panel) < 0.6) L.panel = ''; /* the panel holds dark text and pictures: keep it light */
+      L.order = lk.order === 'words' ? 'words' : 'pic';
+      if (L.bg || L.panel || L.accent || L.order === 'words') sh.look = L;
+    }
     const an = raw.analogy || raw.an;
     if (an && typeof an === 'object' && str(an.t)) sh.an = { t: clampS(an.t, 48), limit: clampS(an.limit, 48) };
     else if (typeof an === 'string' && an.trim()) sh.an = { t: clampS(an, 48), limit: clampS(raw.limit, 48) };
@@ -1348,9 +1381,44 @@
       if (!sh.v && raw.cover) sh.v = fixCover(raw.cover);
       if (!sh.v) { sh.v = { type: 'big', w: clampS(plain(sh.title).split(/[\s,·:—-]/).filter(Boolean).sort((a, b) => b.length - a.length)[0] || sh.title, 14), sub: '' }; report.fallback++; }
     }
+    if (sh.k !== 'q') { const bt = fixBeats(raw.beats, report); if (bt) sh.beats = bt; }
     report.kept++;
     Object.defineProperty(sh, '_ok', { value: true });
     return sh;
+  }
+  /* 12/9 owner: a short is a 20-second story, not a card. "사장님 썰, 일상 공감", chat, stamp, checklist lighting up line
+     by line, a caption that changes every beat, a play bar. Each beat = one caption + one screen. The engine draws every
+     screen itself (no model layout), so text never overlaps. A beat without a screen keeps the previous one. */
+  const BEAT_T = new Set(['stamp', 'chat', 'list', 'formula', 'big', 'vs', 'svg', 'emoji']);
+  function fixBeats(raw, report) {
+    const out = [];
+    arr(raw).slice(0, 20).forEach((b) => {
+      if (!b || typeof b !== 'object') return;
+      const cap = clampS(b.cap || b.caption || b.t || '', 30);
+      if (!cap) return;
+      let v0 = b.v || b.screen || null;
+      if (!v0 && str(b.svg)) v0 = { type: 'svg', svg: b.svg };
+      if (typeof v0 === 'string' && /<svg/i.test(v0)) v0 = { type: 'svg', svg: v0 };
+      let v = null;
+      if (v0 && typeof v0 === 'object' && BEAT_T.has(String(v0.type))) {
+        const t = v0.type;
+        if (t === 'stamp' && str(v0.t)) v = { type: t, t: clampS(plain(v0.t), 14), sub: clampS(plain(v0.sub), 12) };
+        else if (t === 'chat' && str(v0.t)) v = { type: t, who: clampS(plain(v0.who || '사장님'), 8), role: clampS(plain(v0.role), 10), t: clampS(v0.t, 40), me: !!v0.me };
+        else if (t === 'list') { const it = arr(v0.items).map((x) => clampS(plain(x), 18)).filter(Boolean).slice(0, 6); if (it.length >= 2) v = { type: t, items: it, on: cl(num(v0.on, -1) | 0, -1, it.length - 1), title: clampS(plain(v0.title), 16) }; }
+        else if (t === 'formula' && str(v0.f)) v = { type: t, f: clampS(v0.f, 60), label: clampS(plain(v0.label), 16), title: clampS(plain(v0.title), 16) };
+        else if (t === 'big' && str(v0.n)) v = { type: t, n: clampS(plain(v0.n), 12), t: clampS(plain(v0.t), 20), bad: !!v0.bad };
+        else if (t === 'vs' && str(v0.a) && str(v0.b)) v = { type: t, a: clampS(plain(v0.a), 10), b: clampS(plain(v0.b), 10), an: clampS(plain(v0.an), 18), bn: clampS(plain(v0.bn), 18), win: v0.win === 'a' || v0.win === 'b' ? v0.win : '' };
+        else if (t === 'emoji' && str(v0.e)) v = { type: t, e: clampS(v0.e, 8), t: clampS(plain(v0.t), 18) };
+        else if (t === 'svg' && str(v0.svg)) { const r = sanitizeSVG(v0.svg, { alt: v0.alt }); if (r) v = { type: 'svg', svg: r.svg }; else if (report) report.notes.push('beat svg rejected'); }
+      }
+      const big = clampS(plain(b.big || ''), 12);
+      const o = v ? { cap, v } : { cap }; if (big) o.big = big;
+      if (b.tone === 'red' || b.tone === 'yellow') o.tone = b.tone; /* 12/9: 결정타 빨강, 전환 노랑 기울임 (부산 쇼츠 자막) */
+      out.push(o);
+    });
+    if (out.length < 2) return null;
+    if (!out[0].v) out[0].v = { type: 'big', n: clampS(plain(raw && raw[0] && (raw[0].cap || '')).split(/\s+/)[0] || '👀', 10), t: '' };
+    return out;
   }
   function fixCover(c) {
     const items = arr(c.items || c).map((x) => (x && typeof x === 'object' ? { l: clampS(x.l || x.name, 24), d: clampS(x.d, 40), n: num(x.n, 0) | 0, ok: x.ok !== false, id: str(x.id) } : null)).filter((x) => x && x.l).slice(0, 40);
@@ -1689,12 +1757,1523 @@
     return `<div class="v-cover${compact ? ' compact' : ''}" id="${id}"><div class="cv-sum" data-a="rise" ${D(0)}><b>${ok}/${v.items.length}</b><span>개념을 모두 다뤘는지 확인했어요</span></div><div class="cv-bar" data-a="rise" ${D(60)}><i style="width:${Math.round((100 * ok) / Math.max(1, v.items.length))}%"></i></div>${v.items.map((x, i) => `<div class="cv-row${x.ok ? '' : ' miss'}" data-a="rise" ${D(140 + Math.min(i, 8) * 70)}><span class="cv-ck">${x.ok ? '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>' : ''}</span><span class="cv-tx">${esc(x.l)}${x.d ? `<span>${esc(x.d)}</span>` : ''}</span>${x.n ? `<span class="cv-n">숏폼 ${x.n}</span>` : !x.ok ? '<span class="cv-n">빠짐</span>' : ''}</div>`).join('')}${ok < v.items.length && ctx.onFill ? '<button type="button" class="cv-fill">빠진 개념 만들기</button>' : ''}</div>`;
   };
 
+  /* ======================= 12/9 owner: 읽는 썰 쇼츠 (read scene) =======================
+     "영상형 말고, 텍스트가 쭉 뜨는 걸로. 초반 모션그래픽으로 글·그림이 팝업하고 그대로 정지. 씬을 여러 개로 나눠 스크롤로 넘긴다."
+     "그래픽이 너무 쓰레기다" → the model no longer draws SVG coordinates. Each scene picks ONE picture part and fills in
+     its data (about 40~80 output tokens instead of 500+); the engine draws it. "획일화된 디자인만 피해줘" → 20 parts,
+     one type used once per page, and every page gets its own palette (12, rotated by page number).
+     A page = one call (pagePass): the page's own agent decides skip / story / pictures / quiz in a single answer.
+     Money is written with $ in many textbooks, so nothing here reads $...$ as math (clampR / plainR / inline). */
+  const PALS = ['midnight', 'ember', 'paper', 'forest', 'grape', 'ocean', 'gold', 'rose', 'mint', 'slate', 'sunset', 'lime'];
+  const palOf = (n, seed) => PALS[Math.abs(((n | 0) * 5 + (seed | 0))) % PALS.length];
+  const plainR = (s) => str(s).replace(/==|\*\*/g, '');
+  function clampR(s, n) {
+    s = str(s).replace(/\s+/g, ' ').trim();
+    if (s.length > n) s = s.slice(0, n - 1).trimEnd() + '…';
+    if ((s.match(/==/g) || []).length % 2) s = s.replace(/==(?!.*==)/, '');
+    return s;
+  }
+  const T_ = (v, n) => clampR(plainR(typeof v === 'number' ? String(v) : v), n);
+  const emo = (e) => {
+    e = str(e).trim();
+    if (!e || /^[\x00-\x7F]+$/.test(e)) return '';
+    try { if (typeof Intl !== 'undefined' && Intl.Segmenter) { const it = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(e)[Symbol.iterator]().next(); if (it && it.value) return it.value.segment; } } catch (x) {}
+    return Array.from(e).slice(0, 2).join('');
+  };
+  const nval = (x) => { if (typeof x === 'number') return isFinite(x) ? x : NaN; const m = str(x).replace(/[,\s]/g, '').replace(/[−–]/g, '-').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+  const SV_ALIAS = { bar: 'bars', chart: 'bars', graph: 'line', pie: 'donut', compare: 'vs', formula: 'eq', equation: 'eq', steps: 'flow', number: 'big', dict: 'term', word: 'term', check: 'list', checklist: 'list', people: 'cast', actors: 'cast', balance: 'scale', seesaw: 'scale', meter: 'gauge', bill: 'receipt', calc: 'receipt', message: 'chat', talk: 'chat', kakao: 'chat', class: 'tree', kinds: 'tree', program: 'code', python: 'code', ranges: 'range', bracket: 'range', brackets: 'range', sentence: 'parse', annotate: 'parse', stacks: 'stack', layers: 'stack' };
+  const SVF = {
+    big: (v) => { const n = T_(v.n !== undefined ? v.n : v.w, 12); return n ? { n, t: T_(v.t, 26), bad: !!v.bad } : null; },
+    chat: (v) => { const msgs = list(v.msgs || v.items, 4, (m) => { if (typeof m === 'string') m = { t: m }; const t = clampR(m && (m.t || m.text), 42); return t ? { who: T_(m.who, 8) || (m.me ? '나' : '?'), e: emo(m.e), t, me: !!m.me } : null; }); return msgs.length ? { msgs } : null; },
+    vs: (v) => { const side = (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 10); return t ? { e: emo(s.e), t, d: T_(s.d, 26) } : null; }; const a = side(v.a), b = side(v.b); return a && b ? { a, b, win: v.win === 'a' || v.win === 'b' ? v.win : '' } : null; },
+    bars: (v) => { const items = list(v.items, 5, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); return l && isFinite(n) ? { l, n, t: T_(it.t, 10) || String(it.n) } : null; }); if (items.length < 2) return null; const o = { title: T_(v.title, 20), items, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < items.length ? v.hi : -1 }; const gap = T_(v.gap, 10); if (gap && gapOK(gap, items)) o.gap = gap; /* 12/10: the difference the scene is about, written on the graph ("100만 차이", "4배"); a number that is not the bars' difference or ratio is not shown */ return o; },
+    line: (v) => { const pts = arr(v.pts).map(nval).filter((x) => isFinite(x)).slice(0, 12); if (pts.length < 3) return null; const p2 = arr(v.pts2).map(nval).filter((x) => isFinite(x)).slice(0, 12); const o = { title: T_(v.title, 18), pts, labels: list(v.labels, pts.length, (x) => T_(x, 6)), end: T_(v.end, 10), bad: !!v.bad }; if (p2.length === pts.length) { o.pts2 = p2; o.names = list(v.names, 2, (x) => T_(x, 8)); /* a zone comes as the writer's "!적자" or, the second time a scene is cleaned (cleanPage, then validate when the card is built), as the {t, bad} made here */ const zs = arr(v.zones).slice(0, 2).map((z) => { const zo = !!z && typeof z === 'object', t0 = String(zo ? (z.t == null ? '' : z.t) : z == null ? '' : z).trim(), t = T_(t0.replace(/^!\s*/, ''), 6); return t ? { t, bad: /^!/.test(t0) || (zo && !!z.bad) } : null; }); if (zs.length === 2 && zs[0] && zs[1]) o.zones = zs; const cn = T_(v.cross, 14); if (cn) o.cross = cn; } const ax = T_(v.x, 8), ay = T_(v.y, 8); if (ax) o.x = ax; if (ay) o.y = ay; const un = T_(v.u || v.unit, 4); if (un) o.u = un; const mk = v.mark && typeof v.mark === 'object' ? v.mark : Number.isInteger(v.mark) ? { i: v.mark } : null; if (mk && Number.isInteger(mk.i) && mk.i >= 0 && mk.i < pts.length) o.mark = { i: mk.i, t: T_(mk.t, 10) }; return o; },
+    donut: (v) => { const items = list(v.items, 4, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); if (!(l && n > 0)) return null; const o = { l, n }, t = T_(it.t, 9); if (t) o.t = t; /* the slice's own value with its unit, next to the share */ return o; }); return items.length >= 2 ? { items, center: T_(v.center, 8) } : null; },
+    eq: (v) => { const parts = list(v.parts, 9, (p) => { if (typeof p === 'string' || typeof p === 'number') { const s = String(p).trim(); if (/^(?:->|=>|[→⇒➜])$/.test(s)) return { op: '→' }; if (/^[+\-−–×x*÷/=<>≥≤≠≈]$/.test(s)) return { op: s.replace(/[-–]/, '−').replace(/[x*]/, '×').replace('/', '÷') }; const t = T_(s, 12); return t ? { t, s: '' } : null; } if (p && p.op) return { op: /^(?:->|=>|[→⇒➜])$/.test(String(p.op).trim()) ? '→' : T_(p.op, 2) }; const t = T_(p && p.t, 12); return t ? { t, s: T_(p.s, 14) } : null; }); if (!(parts.filter((p) => p.t).length >= 2 && parts.some((p) => p.op))) return null; const o = { parts }; if (v.bad === true || v.wrong === true) o.bad = true; return o; },
+    flow: (v) => { const steps = list(v.steps || v.items, 5, (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 14); return t ? { e: emo(s.e), t, d: T_(s.d, 22) } : null; }); return steps.length >= 2 ? (v.loop ? { steps, loop: true } : { steps }) : null; },
+    list: (v) => { const items = list(v.items, 6, (x) => clampR(typeof x === 'string' ? x : x && x.t, 28)); if (items.length < 2) return null; const o = { title: T_(v.title, 20), items, mark: /^(check|x|num|dot)$/.test(v.mark) ? v.mark : 'check' }; const from = v.from | 0; if (from > 1 && from < 100) o.from = from; /* a numbered list that goes on from an earlier card */ return o; },
+    table: (v) => { const cols = list(v.cols, 4, (c) => T_(c, 10)); const n = cl(Math.max(cols.length, ...arr(v.rows).map((r) => arr(r).length), 2), 2, 4); const rows = list(v.rows, 6, (r) => { const rr = arr(r).slice(0, n).map((c) => T_(c, n >= 4 ? 9 : n === 3 ? 12 : 16)); while (rr.length < n) rr.push(''); return rr.some(Boolean) ? rr : null; }); return rows.length ? { cols: cols.length === n ? cols : [], rows, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < rows.length ? v.hi : -1 } : null; },
+    receipt: (v) => { const row = (r) => { const a = Array.isArray(r) ? r : r && typeof r === 'object' ? [r.l, r.n !== undefined ? r.n : r.t] : null; if (!a) return null; const l = T_(a[0], 18), n = T_(a[1], 12); return l && n ? [l, n] : null; }; let rows = list(v.rows, 7, row); const total = row(v.total); /* 12/10: a line of nothing ("받은 쌀 −0말", "이미 낸 돈 −0원") is noise */ const some = rows.filter((r) => !/^[\s+\-−–]*0+(?:\.0+)?(?![\d.,])/.test(r[1])); if (some.length >= 2) rows = some; if (rows.length < 2) return null; const o = { title: T_(v.title, 24), rows, total }; const fl = fallOf(rows, total); if (fl) o.fall = fl; return o; },
+    scale: (v) => { const side = (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 8); return t ? { t, n: T_(s.n, 9) } : null; }; const a = side(v.a), b = side(v.b); return a && b ? { a, b, heavy: v.heavy === 'a' || v.heavy === 'b' ? v.heavy : 'even' } : null; },
+    quote: (v) => { const t = clampR(v.t || v.q, 130); if (!t) return null; const o = { t, p: num(v.p, 0) | 0 }; if (typeof v.exact === 'boolean') o.exact = v.exact; return o; },
+    term: (v) => { const w = T_(v.w || v.term, 16), easy = clampR(v.easy || v.mean, 46); if (!w || !easy) return null; const o = { w, en: T_(v.en, 32), easy, ex: clampR(v.ex, 46) }; const like = clampR(v.like || v.as, 46); if (like) o.like = like; return o; },   /* 12/10 round 8: "like" = the analogy line of an easy-explainer scene (owner: "개념이 어렵다 싶으면 매우 쉽고 재밌게 설명하는 슬라이드") */
+    emoji: (v) => { const e = emo(v.e); return e ? { e, t: T_(v.t, 24) } : null; },
+    cast: (v) => { const items = list(v.items, 3, (s) => { const e = emo(s && s.e), t = T_(s && s.t, 8); return e && t ? { e, t, d: T_(s.d, 10) } : null; }); if (items.length < 2) return null; const links = Array.isArray(v.links) ? v.links.slice(0, items.length - 1).map((x) => T_(x, 10)) : [T_(v.link, 10)]; return { items, links }; },
+    gauge: (v) => { const n = nval(v.v !== undefined ? v.v : v.n); return isFinite(n) ? { v: cl(n, 0, 100), l: T_(v.l, 14), t: T_(v.t, 10) || Math.round(n) + '%', bad: !!v.bad } : null; },
+    timeline: (v) => { const ev = list(v.ev || v.events || v.items, 5, (e) => { if (typeof e === 'string') e = { l: e }; const l = T_(e && e.l, 20); return l ? { t: T_(e.t, 8), l } : null; }); return ev.length >= 2 ? { ev } : null; },
+    stamp: (v) => { const t = T_(v.t, 8); return t ? { t, sub: T_(v.sub, 16) } : null; },
+    tree: (v) => { const root = T_(v.root || v.t, 14); const kids = list(v.kids || v.items, 5, (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 12); return t ? { e: emo(s.e), t, d: T_(s.d, 18) } : null; }); return root && kids.length >= 2 ? { root, kids } : null; },
+    /* 12/10 parts for every subject (owner: "모든 개념 및 과목들에 맞아야 해"): code for programming pages, range for brackets and
+       thresholds, parse for a sentence taken apart (language, law, definitions), stack for what a whole is made of */
+    code: (v) => { const lines = arr(v.lines || v.code).slice(0, 7).map((x) => String(x == null ? '' : x).replace(/\t/g, '    ').replace(/\s+$/, '').slice(0, 36)).filter((x) => x.trim()); return lines.length ? { lines, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < lines.length ? v.hi : -1, out: clampR(str(v.out), 30) } : null; },
+    range: (v) => { const segs = list(v.segs || v.items, 5, (g) => { if (typeof g === 'string') g = { l: g }; const l = T_(g && g.l, 10); return l ? { l, to: T_(g.to, 10) } : null; }); return segs.length >= 2 ? { title: T_(v.title, 20), segs, at: Number.isInteger(v.at) && v.at >= 0 && v.at < segs.length ? v.at : -1 } : null; },
+    parse: (v) => { const t = clampR(plainR(v.t || v.s), 96); if (!t) return null; const marks = list(v.marks || v.items, 3, (m) => { const w = clampR(plainR(m && m.w), 32), g = T_(m && m.s, 18); return w && g && t.indexOf(w) >= 0 ? { w, s: g } : null; }); return marks.length ? { t, marks } : null; },
+    stack: (v) => { const cols = list(v.cols, 2, (c) => { const items = list(c && c.items, 4, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); return l && n > 0 ? { l, n, t: T_(it.t, 10) } : null; }); return items.length ? { t: T_(c.t, 12), items } : null; }); return cols.length && cols.some((c) => c.items.length >= 2) ? { title: T_(v.title, 20), cols } : null; }
+  };
+  /* the gap written on a bar graph must be true: its one number is the difference, the ratio ("…배") or the % difference of
+     two of the bars. The bars give their values twice (n and the text t with its unit), and either reading may match:
+     n 200·300 with "100만 부족", t "6천 원"·"2만 원" with "1만 4천 원". Words without a number ("딱 절반") pass. */
+  function gapOK(gap, items) {
+    const g = String(gap).replace(/,/g, ''), toks = g.match(/\d+(?:\.\d+)?\s?[십백천만억조]*(?:\s?\d+\s?[십백천만억조]+)*/g);
+    if (!toks) return true;
+    if (toks.length !== 1) return false;
+    const tok = toks[0].replace(/\s/g, ''), gk = kNum(tok), gm = parseFloat(tok);
+    if (!gk || !isFinite(gm)) return false;
+    const near = (a, b) => isFinite(a) && isFinite(b) && Math.abs(a - b) <= Math.max(Math.abs(b) * 0.012, 1e-9);
+    const vals = items.map((x) => { const m = String(x.t).replace(/,/g, '').match(/\d+(?:\.\d+)?\s?[십백천만억조]*(?:\s?\d+\s?[십백천만억조]+)*/); const k = m ? kNum(m[0].replace(/\s/g, '')) : null; return { n: Math.abs(x.n), full: k ? k.v : NaN, mant: m ? parseFloat(m[0]) : NaN }; });
+    for (let i = 0; i < vals.length; i++) for (let j = i + 1; j < vals.length; j++) {
+      const a = vals[i], b = vals[j];
+      for (const [x, y] of [[a.n, b.n], [a.full, b.full], [a.mant, b.mant]]) {
+        if (!isFinite(x) || !isFinite(y)) continue;
+        const hi = Math.max(x, y), lo = Math.min(x, y), d = hi - lo;
+        if (/배/.test(g)) { if (lo > 0 && (near(hi / lo, gm) || near(Math.round((hi / lo) * 10) / 10, gm) || near(Math.round(hi / lo), gm) && Math.abs(hi / lo - gm) < 0.5)) return true; continue; }
+        if (/%/.test(g)) { if ((lo > 0 && Math.abs((d / lo) * 100 - gm) <= 1) || (hi > 0 && Math.abs((d / hi) * 100 - gm) <= 1) || near(d, gm)) return true; continue; }
+        if (near(d, gk.v) || near(d, gm)) return true;
+      }
+    }
+    return false;
+  }
+  const SV_BARE = new Set(['big', 'emoji', 'stamp', 'chat', 'vs', 'cast', 'receipt', 'quote', 'term']); /* these bring their own surface (no panel behind) */
+  function fixSV(v) {
+    if (!v || typeof v !== 'object') return null;
+    if (v.type && SVF[v.type] && v._ok) return v;
+    let t = String(v.type || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!SVF[t] && SV_ALIAS[t]) t = SV_ALIAS[t];
+    if (!SVF[t]) return null;
+    try { const o = SVF[t](v); if (o) { o.type = t; return o; } } catch (e) {}
+    return null;
+  }
+  /* a line of the story. Marks at the start: "!" 결정타(빨강·크게) "~" 전환(노랑) "#" 크게, a whole line in (괄호) = 작게 */
+  const LINE_MARK = { '!': 'red', '~': 'yellow', '#': 'big' };
+  function fixLine(x) {
+    let t = '', tone = '';
+    if (typeof x === 'string') t = x;
+    else if (x && typeof x === 'object') { t = str(x.t || x.text); tone = str(x.tone || x.s); }
+    t = t.trim();
+    const m = t.match(/^([!~#])\s*(?=\S)/);
+    if (m) { tone = tone || LINE_MARK[m[1]]; t = t.slice(m[0].length); }
+    if (!tone && /^\(.+\)$/.test(t)) tone = 'small';
+    /* 12/10: a formula line keeps its numbers whole (cut at 40 it ended "= 1,72…" and failed the sum check); the story lint asks for a shorter one */
+    t = clampR(t, /=/.test(t) && /\d/.test(t) ? 64 : 40);
+    if (!t) return null;
+    return /^(red|yellow|big|small)$/.test(tone) ? { t, tone } : { t };
+  }
+  function fixScene(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const lines = arr(raw.lines || raw.text).slice(0, 9).map(fixLine).filter(Boolean);
+    const v = fixSV(raw.v || raw.visual);
+    if (!lines.length && !v) return null;
+    const o = v ? { v, lines } : { lines };
+    if (v && raw.after && lines.length) o.after = true;
+    /* notes survive: cleanPage attaches them (noteScenes), and the scene passes through here again when the feed validates its card */
+    const notes = arr(raw.notes).slice(0, 3).map((g) => (g && typeof g === 'object' ? { w: clampR(plainR(g.w), 18), t: clampR(plainR(g.t), 28) } : null)).filter((g) => g && g.w && g.t);
+    if (notes.length) o.notes = notes;
+    return o;
+  }
+  const fmtPct = (f) => { const p = f * 100; return (p >= 10 || p === 0 ? Math.round(p) : Math.round(p * 10) / 10) + '%'; };
+  /* 12/10 owner: "xy좌표 그래프 이게 잘 그려지는지 봐봐" — two lines on real axes (break-even, supply and demand, one
+     catching up with the other). Numbers stand on the y axis, the two lines are equals (accent and ink), the point where
+     they meet is found here (not trusted from the writer) and read off on both axes, and the two sides of that point are
+     tinted and named when the writer names them ("zones":["!손실","이익"], ! marks the bad side). */
+  function xyGraph(v, D) {
+    const n = v.pts.length, a = v.pts, b = v.pts2, W = 320;
+    /* x: the labels' own numbers when every label is "number + the same tail" in rising order (a bare 0 may open the axis) */
+    const lp = v.labels.length === n ? v.labels.map((l) => { const m = /^\s*([+\-−]?\d[\d,]*(?:\.\d+)?)\s*(.*)$/.exec(String(l || '')); return m ? { x: parseFloat(m[1].replace(/,/g, '').replace('−', '-')), tail: m[2].trim() } : null; }) : [];
+    const tails = lp.filter((p) => p && !(p.x === 0 && !p.tail)).map((p) => p.tail);
+    const numX = lp.length === n && lp.every((p, i) => p && isFinite(p.x) && (!i || p.x > lp[i - 1].x)) && tails.every((t) => t === tails[0]);
+    const xs = numX ? lp.map((p) => p.x) : a.map((_, i) => i), xTail = numX && tails.length ? tails[0] : '';
+    const xComma = v.labels.some((l) => /\d,\d/.test(String(l)));
+    const fx = (x) => { if (Math.abs(x * 100 - Math.round(x * 100)) > 1e-6) return ''; const r = Math.round(x * 100) / 100; return (xComma && Math.abs(r) >= 1000 ? r.toLocaleString('en-US') : String(r)) + (/^[A-Za-z]/.test(xTail) ? ' ' : '') + xTail; };
+    /* y: from zero when the values sit near it (an origin is what makes it a coordinate plane), round numbers on the axis */
+    const all = a.concat(b);
+    let lo = Math.min(...all), hi = Math.max(...all);
+    if (hi === lo) { hi += 1; lo -= 1; }
+    if (lo >= 0 && lo <= hi * 0.45) lo = 0; else lo -= (hi - lo) * 0.12;
+    hi += (hi - lo) * 0.08;
+    const cnt = (st) => Math.floor(hi / st + 1e-9) - Math.ceil(lo / st - 1e-9) + 1;
+    let step = 0;
+    for (let k = Math.ceil(Math.log10(hi - lo)); k >= -6 && !step; k--) for (const m of [5, 2, 1]) { const st = m * Math.pow(10, k), c = cnt(st); if (c >= 4) { step = c > 7 ? 2.5 * Math.pow(10, k) : st;   /* too many numbers at 2, too few at 5: 2.5 sits between */ if (c > 7 && cnt(step) < 4) step = st; break; } }
+    if (!step) step = (hi - lo) / 4;
+    const ticks = [];
+    for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9; k++) ticks.push(+(k * step).toPrecision(12));
+    const man = ticks.every((t) => t % 1000 === 0) && Math.max(...ticks.map(Math.abs)) >= 10000;
+    const fy = (y) => { const r = Math.round(y * 100) / 100; if (man && Math.abs(r) >= 10000 && r % 100 === 0) return Math.abs(r) >= 1e8 ? (+(r / 1e8).toFixed(2)).toLocaleString('en-US') + '억' : (+(r / 1e4).toFixed(2)).toLocaleString('en-US') + '만'; return Math.abs(r) >= 1000 ? r.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(r); };
+    /* where the lines meet (starting together is not meeting) */
+    const cr = [];
+    for (let i = 1; i < n; i++) {
+      const d0 = a[i - 1] - b[i - 1], d1 = a[i] - b[i];
+      if (d1 === 0) { if (d0 !== 0) cr.push({ x: xs[i], y: a[i], i }); } else if (d0 * d1 < 0) { const t = d0 / (d0 - d1); cr.push({ x: xs[i - 1] + t * (xs[i] - xs[i - 1]), y: a[i - 1] + t * (a[i] - a[i - 1]), i: -1, seg: i - 1 }); }
+    }
+    const one = cr.length === 1 ? cr[0] : null;
+    const cyT = one ? (Math.abs(one.y * 100 - Math.round(one.y * 100)) > 1e-6 ? '약 ' + fy(+one.y.toPrecision(3)) : fy(one.y)) : '';
+    /* where each line starts is read on the y axis too (a break-even chart's fixed cost, a line's intercept) */
+    const st0 = [];
+    const L = Math.max(24, Math.max(...ticks.map((t) => tw(fy(t), 10.5)), one ? tw(cyT, 11.5) : 0, tw(fy(a[0]), 11.5), tw(fy(b[0]), 11.5)) + 11), R = 14;
+    const T = (v.title ? 30 : 8) + 28, PH = 160, base = T + PH, H = base + 23 + (v.x ? 17 : 0);
+    const x0 = xs[0], x1 = xs[n - 1], PW = W - L - R;
+    const X = (x) => L + (PW * (x - x0)) / (x1 - x0), Y = (y) => T + PH * (1 - (y - lo) / (hi - lo));
+    const path = (q) => q.map((y, i) => (i ? 'L' : 'M') + X(xs[i]).toFixed(1) + ' ' + Y(y).toFixed(1)).join('');
+    const lerp = (q, x) => { for (let i = 0; i < n - 1; i++) if (x <= xs[i + 1] || i === n - 2) return q[i] + ((x - xs[i]) / (xs[i + 1] - xs[i])) * (q[i + 1] - q[i]); return q[n - 1]; };
+    const cx = one ? X(one.x) : 0, cy = one ? Y(one.y) : 0;
+    const xZero = numX && xs[0] === 0;
+    const grid = ticks.map((t) => (Math.abs(Y(t) - base) < 0.5 ? '' : `<line class="gr" x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}"/>`)).join('');
+    [[a, 'sa'], [b, 'sb']].forEach(([q, c]) => { const py = Y(q[0]); if (q[0] === 0 || (one && Math.abs(py - cy) < 13) || st0.some((o) => Math.abs(o.py - py) < 13) || Math.abs(X(xs[0]) - L) > 1) return; st0.push({ py, c, t: fy(q[0]) }); });
+    const near = (py) => (one && Math.abs(py - cy) < 13) || st0.some((o) => Math.abs(o.py - py) < 12);
+    const yt = ticks.map((t) => near(Y(t)) || (t === 0 && xZero && Math.abs(Y(0) - base) < 0.5) ? '' : `<text class="yt" x="${L - 6}" y="${(Y(t) + 3.7).toFixed(1)}" text-anchor="end">${esc(fy(t))}</text>`).join('')
+      + st0.map((o) => `<text class="cv ${o.c}" x="${L - 6}" y="${(o.py + 4).toFixed(1)}" text-anchor="end" data-a="fade" ${D(700)}>${esc(o.t)}</text>`).join('');
+    /* x labels; the meeting point's own label stands out (added when the lines meet between two labels) */
+    const cxT = one ? (one.i >= 0 ? (v.labels[one.i] || '') : numX ? fx(one.x) : '') : '';
+    const xl = v.labels.length ? v.labels.map((l, i) => {
+      if (i >= n || (n > 6 && i % 2 && i !== n - 1)) return '';
+      const px = X(xs[i]), w = tw(l, 11), on = !!(one && one.i === i);
+      if (one && one.i < 0 && cxT && Math.abs(px - cx) < (w + tw(cxT, 11.5)) / 2 + 4) return '';
+      const anc = px + w / 2 > W - 2 ? 'end' : px - w / 2 < 2 ? 'start' : 'middle';
+      return `<text class="xl${on ? ' on' : ''}" x="${px.toFixed(1)}" y="${base + 15}" text-anchor="${anc}">${esc(l)}</text>`;
+    }).join('') + (one && one.i < 0 && cxT ? `<text class="xl on" x="${cx.toFixed(1)}" y="${base + 15}" text-anchor="middle" data-a="fade" ${D(1250)}>${esc(cxT)}</text>` : '') : '';
+    const row = v.title ? 46 : 22;
+    const axes = `<path class="axl" d="M${L} ${T - 8}V${base}H${W - R + 6}"/>`
+      + (v.y || v.u ? `<text class="ax" x="${Math.max(2, L - 14)}" y="${row}">↑ ${esc(v.y || '')}${v.u ? `${v.y ? ' ' : ''}(${esc(v.u)})` : ''}</text>` : '')
+      + (v.x ? `<text class="ax" x="${W - R + 6}" y="${H - 5}" text-anchor="end">${esc(v.x)} →</text>` : '');
+    const lg = v.names && (v.names[0] || v.names[1]) ? `<text class="lg" x="${W - 6}" y="${row}" text-anchor="end" data-a="fade" ${D(500)}>${v.names[0] ? `<tspan class="k1">● ${esc(v.names[0])}</tspan>` : ''}${v.names[0] && v.names[1] ? '  ' : ''}${v.names[1] ? `<tspan class="k2">● ${esc(v.names[1])}</tspan>` : ''}</text>` : '';
+    /* the two sides of the meeting point */
+    let zones = '';
+    if (one && v.zones) {
+      const reg = (xa, xb) => { const mid = xs.filter((x) => x > xa + 1e-9 && x < xb - 1e-9); const fw = [xa].concat(mid, [xb]).map((x) => [x, lerp(a, x)]), bw = [xb].concat(mid.slice().reverse(), [xa]).map((x) => [x, lerp(b, x)]); return fw.concat(bw).map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('') + 'Z'; };
+      const nBad = v.zones.filter((z) => z.bad).length;
+      zones = [[x0, one.x, 0.3], [one.x, x1, 0.7]].map((s, k) => {
+        if (!(s[1] - s[0] > (x1 - x0) * 0.04)) return '';
+        const z = v.zones[k], cls = z.bad ? ' bad' : nBad === 1 ? ' good' : '';
+        const xz = s[0] + (s[1] - s[0]) * s[2], ya = Y(lerp(a, xz)), yb = Y(lerp(b, xz)), gap = Math.abs(ya - yb), w = tw(z.t, 12.5);
+        let ty = (ya + yb) / 2 + 4.5;
+        if (gap < 19) { ty = Math.max(ya, yb) + 17; if (ty > base - 5) ty = Math.min(ya, yb) - 9; }
+        const tx = Math.min(Math.max(X(xz), L + w / 2 + 5), W - R - w / 2 - 1);
+        return `<path class="zn${cls}" d="${reg(s[0], s[1])}" data-a="fade" ${D(900 + k * 160)}/><text class="zt${cls}" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" data-a="pop" ${D(1320 + k * 160)}>${esc(z.t)}</text>`;
+      }).join('');
+    }
+    /* the meeting point: guides to both axes, its two values, its name */
+    let meet = '', mark = '';
+    const mk = v.mark || null, mkMeet = !!(one && mk && (one.i >= 0 ? mk.i === one.i : mk.i === one.seg || mk.i === one.seg + 1));
+    const name = one ? v.cross || (mkMeet ? mk.t : '') : '';
+    if (one) {
+      const sl = (q) => { const i = one.i >= 0 ? Math.min(Math.max(one.i, 1), n - 1) : one.seg + 1; return q[i] - q[i - 1]; };
+      const ra = sl(a), rb = sl(b), side = ra > 0 && rb > 0 ? -1 : ra < 0 && rb < 0 ? 1 : 0;   /* -1: the free corner is up-left, 1: up-right, 0: straight up */
+      let bub = '';
+      if (name) {
+        const w = Math.max(34, tw(name, 12.5) + 16), up = cy - T > 40;
+        let bx = side < 0 ? cx - w + 12 : side > 0 ? cx - 12 : cx - w / 2;
+        if (!up) bx = side < 0 ? cx - 12 : side > 0 ? cx - w + 12 : cx - w / 2;
+        bx = Math.min(Math.max(bx, L + 3), W - R - w + 8);
+        const by = up ? cy - 36 : cy + 14;
+        bub = `<rect class="mb" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${w.toFixed(0)}" height="22" rx="7"/><text class="mt" x="${(bx + w / 2).toFixed(1)}" y="${(by + 15.4).toFixed(1)}" text-anchor="middle">${esc(name)}</text>`;
+      }
+      meet = `<path class="gd" d="M${cx.toFixed(1)} ${base}V${cy.toFixed(1)}H${L}" data-a="fade" ${D(1100)}/><text class="cv" x="${L - 6}" y="${(cy + 4).toFixed(1)}" text-anchor="end" data-a="fade" ${D(1250)}>${esc(cyT)}</text><g data-a="pop" ${D(1180)}><circle class="cp" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6.5"/>${bub}</g>`;
+    } else if (cr.length > 1) meet = cr.map((c, k) => `<circle class="cp" cx="${X(c.x).toFixed(1)}" cy="${Y(c.y).toFixed(1)}" r="5" data-a="pop" ${D(1100 + k * 120)}/>`).join('');
+    if (mk && !(one && mkMeet) && !(one && !name && false)) {
+      const mx = X(xs[mk.i]), my = Y(a[mk.i]), mw = mk.t ? Math.max(34, tw(mk.t, 12.5) + 16) : 0, bx = Math.min(Math.max(mx - mw / 2, L + 3), W - R - mw + 8), up = my - T > 40, by = up ? my - 36 : my + 14;
+      mark = `<g data-a="pop" ${D(1320)}><circle class="pk" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="8"/>${mk.t ? `<rect class="mb" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${mw.toFixed(0)}" height="22" rx="7"/><text class="mt" x="${(bx + mw / 2).toFixed(1)}" y="${(by + 15.4).toFixed(1)}" text-anchor="middle">${esc(mk.t)}</text>` : ''}</g>`;
+    }
+    const dots = (q, c) => q.map((y, i) => `<circle class="${c}" cx="${X(xs[i]).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="3" data-a="pop" ${D(260 + (i * 520) / n)}/>`).join('');
+    return `<div class="sv2 sv2-line xy"><svg viewBox="0 0 ${W} ${H}" role="img">${v.title ? `<text class="tt" x="2" y="22" data-a="fade" ${D(0)}>${esc(v.title)}</text>` : ''}${lg}${grid}${zones}${axes}${yt}${xl}
+        <path class="lb" d="${path(b)}" pathLength="1" data-a="draw" ${D(380)}/><path class="la" d="${path(a)}" pathLength="1" data-a="draw" ${D(120)}/>
+        ${dots(b, 'db')}${dots(a, 'da')}${meet}${mark}</svg></div>`;
+  }
+
+  const SVR = {
+    big: (v, D) => `<div class="sv2 sv2-big${v.bad ? ' bad' : ''}"><b class="n n${v.n.length <= 4 ? 1 : v.n.length <= 6 ? 2 : v.n.length <= 9 ? 3 : 4}" data-a="pop" ${D(0)}>${esc(v.n)}</b>${v.t ? `<p data-a="rise" ${D(260)}>${esc(v.t)}</p>` : ''}</div>`,
+    chat: (v, D) => `<div class="sv2 sv2-chat">${v.msgs.map((m, i) => `<div class="m${m.me ? ' me' : ''}" data-a="rise" ${D(i * 300)}>${m.me ? '' : `<span class="av">${esc(m.e || Array.from(m.who)[0] || '?')}</span>`}<div class="b"><small>${esc(m.who)}</small><p>${inline(m.t)}</p></div></div>`).join('')}</div>`,
+    vs: (v, D) => { const side = (s, k, i) => `<div class="s ${k}${v.win === k ? ' win' : v.win ? ' lose' : ''}" data-a="rise" ${D(i * 200)}>${s.e ? `<span class="e">${esc(s.e)}</span>` : ''}<b>${esc(s.t)}</b>${s.d ? `<p>${esc(s.d)}</p>` : ''}</div>`; return `<div class="sv2 sv2-vs">${side(v.a, 'a', 0)}<i data-a="pop" ${D(380)}>VS</i>${side(v.b, 'b', 1)}</div>`; },
+    bars: (v, D) => {
+      const mx = Math.max(...v.items.map((x) => Math.abs(x.n))) || 1, n = v.items.length;
+      const cls = (x, i) => (i === v.hi ? ' hi' : '') + (x.n < 0 ? ' neg' : '');
+      /* 12/10 owner: "그래프는 그리는 거지? 시각적인 자료가 핵심이야" — up to four short-named bars stand up as columns with the
+         value on top (read as a graph at a glance); the difference the scene is about (gap) is written between two columns */
+      const cols = n <= 4 && v.items.every((x) => x.l.length <= 7 && x.t.length <= 8);
+      if (cols) {
+        const H = 132, hs = v.items.map((x) => Math.max(6, Math.round((H * Math.abs(x.n)) / mx)));
+        let gp = '';
+        if (v.gap && n === 2 && Math.abs(hs[0] - hs[1]) >= 4) { const lo = Math.min(hs[0], hs[1]), hi = Math.max(hs[0], hs[1]); gp = `<span class="gl" style="bottom:${lo}px" data-a="fade" ${D(520)}></span><span class="gp" style="bottom:${lo}px;height:${hi - lo}px" data-a="fade" ${D(560)}></span><em class="gt" style="bottom:${Math.round(Math.max(lo + (hi - lo) / 2 - 12, 4))}px" data-a="pop" ${D(680)}>${esc(v.gap)}</em>`; }
+        const cap = v.gap && !gp ? `<em class="gt" data-a="pop" ${D(680)}>${esc(v.gap)}</em>` : '';
+        return `<div class="sv2 sv2-bars cv n${n}">${v.title || cap ? `<p class="tt${cap ? ' wg' : ''}"><span data-a="rise" ${D(0)}>${esc(v.title)}</span>${cap}</p>` : ''}<div class="cw">${v.items.map((x, i) => `<div class="cc${cls(x, i)}"><b data-a="rise" ${D(300 + i * 140)}>${esc(x.t)}</b><i style="height:${hs[i]}px;--d:${Math.round(D.at(140 + i * 140))}ms" data-a="grow"></i></div>`).join('')}${gp}</div><div class="cl">${v.items.map((x, i) => `<span class="${cls(x, i).trim()}" data-a="fade" ${D(80 + i * 140)}>${esc(x.l)}</span>`).join('')}</div></div>`;
+      }
+      return `<div class="sv2 sv2-bars">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}${v.items.map((x, i) => { const c = cls(x, i); return `<span class="l${c}" data-a="rise" ${D(80 + i * 120)}>${esc(x.l)}</span><span class="tr${c}" data-a="fade" ${D(80 + i * 120)}><i style="width:${Math.max(4, Math.round((100 * Math.abs(x.n)) / mx))}%;--d:${Math.round(D.at(220 + i * 120))}ms" data-a="growX"></i></span><b class="${c.trim()}" data-a="rise" ${D(260 + i * 120)}>${esc(x.t)}</b>`; }).join('')}${v.gap ? `<em class="gt row" data-a="pop" ${D(300 + n * 120)}>${esc(v.gap)}</em>` : ''}</div>`;
+    },
+    line: (v, D) => {
+      if (v.pts2) return xyGraph(v, D);
+      /* 12/10: a graph is read by its numbers — with six points or fewer (one line) every point carries its value (and unit) */
+      const fmtV = (y) => { const r = Math.round(y * 100) / 100; return (Math.abs(r) >= 1000 ? r.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(r)) + (v.u ? (/^[A-Za-z]/.test(v.u) ? ' ' : '') + v.u : ''); };
+      const vals = !v.pts2 && v.pts.length <= 6, ends = !v.pts2 && v.pts.length > 6;
+      const W = 320, H = vals ? 216 : 196, L = vals ? 18 : 14, R = v.end ? Math.max(40, tw(v.end, 13) + 26) : vals ? 26 : 20, T = (v.title || v.pts2 ? 42 : 18) + (v.y ? 16 : 0) + (vals || ends ? 12 : 0), XB = v.x ? 16 : 0, B = (v.labels.length ? 30 : 14) + XB;
+      const all = v.pts.concat(v.pts2 || []);
+      let lo = Math.min(...all), hi = Math.max(...all);
+      if (hi === lo) { hi += 1; lo -= 1; }
+      const pad = (hi - lo) * 0.16; lo -= pad; hi += pad;
+      const n = v.pts.length;
+      const X = (i) => L + ((W - L - R) * i) / (n - 1), Y = (y) => T + (H - T - B) * (1 - (y - lo) / (hi - lo));
+      const path = (pts) => pts.map((y, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1)).join('');
+      const id = uid(), p1 = path(v.pts);
+      const grid = [0, 0.33, 0.66, 1].map((f) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${(T + (H - T - B) * f).toFixed(1)}" y2="${(T + (H - T - B) * f).toFixed(1)}"/>`).join('');
+      const labs = v.labels.length ? v.labels.map((l, i) => (i >= n || (v.labels.length > 6 && i % 2 && i !== n - 1) ? '' : `<text class="xl" x="${X(i).toFixed(1)}" y="${H - 8 - XB}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(l)}</text>`)).join('') : '';
+      /* 12/10: what the two axes are, and one point picked out with a word (where two things meet, the top, the turn) */
+      const axes = (v.y ? `<text class="ax" x="${L}" y="${T - (vals || ends ? 22 : 8)}">↑ ${esc(v.y)}</text>` : '') + (v.x ? `<text class="ax" x="${W - R}" y="${H - 5}" text-anchor="end">${esc(v.x)} →</text>` : '');
+      let mark = '';
+      if (v.mark) { const mx = X(v.mark.i), my = Y(v.pts[v.mark.i]), mw = v.mark.t ? Math.max(34, tw(v.mark.t, 12.5) + 16) : 0, bx = Math.min(Math.max(mx - mw / 2, 2), W - mw - 2), up = my - T > 34, by = up ? my - 36 : my + 14; mark = `<g data-a="pop" ${D(980)}><circle class="pk" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="8.5"/>${v.mark.t ? `<rect class="mb" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${mw.toFixed(0)}" height="22" rx="7"/><text class="mt" x="${(bx + mw / 2).toFixed(1)}" y="${(by + 15.4).toFixed(1)}" text-anchor="middle">${esc(v.mark.t)}</text>` : ''}</g>`; }
+      const ex = X(n - 1), ey = Y(v.pts[n - 1]), ew = Math.max(30, tw(v.end, 13) + 14);
+      let pv = '';
+      if (vals || ends) {
+        const txt = v.pts.map(fmtV), gapX = (W - L - R) / (n - 1), tooWide = Math.max(...txt.map((t) => tw(t, 12))) > gapX - 4;
+        const iMax = v.pts.indexOf(Math.max(...v.pts)), iMin = v.pts.indexOf(Math.min(...v.pts));
+        pv = v.pts.map((y, i) => {
+          if (ends ? i !== iMax && i !== iMin : tooWide && i && i !== n - 1) return '';
+          if (v.mark && v.mark.i === i && v.mark.t) return '';
+          const x = X(i), py = Y(y), w = tw(txt[i], 12);
+          /* above the point; under it when the line climbs steeply into the label from the left or the label would leave the top */
+          const prev = i ? Y(v.pts[i - 1]) : py, next = i < n - 1 ? Y(v.pts[i + 1]) : py;
+          const under = py - 20 < T - 14 || (prev < py - 14 && next < py - 14);
+          const lean = under ? 0 : prev < py - 12 ? w / 2 - 3 : next < py - 12 ? 3 - w / 2 : 0;
+          const tx = Math.min(Math.max(x + lean, 2 + w / 2), W - 2 - w / 2);
+          return `<text class="pv" x="${tx.toFixed(1)}" y="${(under ? py + 19 : py - 10).toFixed(1)}" text-anchor="middle" data-a="fade" ${D(520 + (i * 500) / n)}>${esc(txt[i])}</text>`;
+        }).join('');
+      }
+      return `<div class="sv2 sv2-line${v.bad ? ' bad' : ''}"><svg viewBox="0 0 ${W} ${H}" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0"/><stop offset="1" class="g1"/></linearGradient></defs>${grid}
+        ${v.title ? `<text class="tt" x="${L}" y="24" data-a="fade" ${D(0)}>${esc(v.title)}</text>` : ''}
+        ${v.pts2 ? `<text class="lg" x="${W - 8}" y="24" text-anchor="end" data-a="fade" ${D(500)}>${v.names && v.names[0] ? `<tspan class="k1">● ${esc(v.names[0])}</tspan>  ` : ''}<tspan class="k2">● ${esc((v.names && v.names[1]) || '')}</tspan></text><path class="ln2" d="${path(v.pts2)}" data-a="fade" ${D(420)}/>` : ''}
+        <path class="ar" d="${p1}L${ex.toFixed(1)} ${H - B}L${L} ${H - B}Z" fill="url(#${id})" data-a="fade" ${D(640)}/>
+        <path class="ln1" d="${p1}" pathLength="1" data-a="draw" ${D(120)}/>
+        ${v.pts.map((y, i) => `<circle class="dt" cx="${X(i).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="${i === n - 1 ? 6 : 3.5}" data-a="pop" ${D(160 + (i * 600) / n)}/>`).join('')}
+        ${v.end ? `<g data-a="pop" ${D(880)}><rect class="eb" x="${(ex + 9).toFixed(1)}" y="${(ey - 13).toFixed(1)}" width="${ew.toFixed(0)}" height="26" rx="8"/><text class="et" x="${(ex + 9 + ew / 2).toFixed(1)}" y="${(ey + 4.6).toFixed(1)}" text-anchor="middle">${esc(v.end)}</text></g>` : ''}
+        ${pv}${labs}${axes}${mark}</svg></div>`;
+    },
+    donut: (v, D) => {
+      const tot = v.items.reduce((a, x) => a + x.n, 0) || 1, C = 2 * Math.PI * 42;
+      let acc = 0;
+      const segs = v.items.map((x, i) => { const f = x.n / tot; const s = `<g data-a="fade" ${D(i * 200)}><circle class="sg sg${i}" cx="60" cy="60" r="42" fill="none" stroke-width="17" stroke-dasharray="${Math.max(0, f * C - 2).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-acc * C).toFixed(2)}"/></g>`; acc += f; return s; }).join('');
+      const top = v.items.reduce((a, x) => (x.n > a.n ? x : a), v.items[0]);
+      const ct = v.center || fmtPct(top.n / tot);
+      const cz = tw(ct, 22) <= 50 ? '' : tw(ct, 16) <= 54 ? ' sm' : ' xs';
+      return `<div class="sv2 sv2-donut"><svg viewBox="0 0 120 120" role="img"><g transform="rotate(-90 60 60)">${segs}</g><text class="ct${cz}" x="60" y="${cz ? 65 : 67}" text-anchor="middle" data-a="pop" ${D(520)}>${esc(ct)}</text></svg><div class="lg">${v.items.map((x, i) => `<div class="lr" data-a="rise" ${D(200 + i * 160)}><i class="sw sw${i}"></i><span>${esc(x.l)}${x.t ? `<small>${esc(x.t)}</small>` : ''}</span><b>${fmtPct(x.n / tot)}</b></div>`).join('')}</div></div>`;
+    },
+    eq: (v, D) => {
+      let seenEq = false;
+      const wide = v.parts.reduce((a, p) => a + (p.op ? 26 : Math.max(tw(p.t, 17), tw(p.s || '', 12)) + 30), 0) > 300;
+      return `<div class="sv2 sv2-eq${wide ? ' wide' : ''}${v.bad ? ' bad' : ''}">${v.bad ? `<em class="xb" data-a="pop" ${D(v.parts.length * 140 + 160)}>✕ ${mathBad(v.parts.map((p) => (p.op ? p.op : p.t)).join(' ')) ? '틀린 셈' : '틀린 생각'}</em>` : ''}${v.parts.map((p, i) => { if (p.op) { const br = p.op === '=' && wide && !seenEq ? '<span class="br"></span>' : ''; if (p.op === '=' || p.op === '→') seenEq = true; return `${br}<i class="op" data-a="pop" ${D(i * 140)}>${esc(p.op)}</i>`; } return `<div class="p${seenEq ? ' res' : ''}" data-a="rise" ${D(i * 140)}><b>${esc(p.t)}</b>${p.s ? `<small>${esc(p.s)}</small>` : ''}</div>`; }).join('')}</div>`;
+    },
+    flow: (v, D) => { const hz = v.steps.length <= 3 && v.steps.every((s) => s.t.length <= 6 && (!s.d || s.d.length <= 8)); return `<div class="sv2 sv2-flow ${hz ? 'h' : 'v'}">${v.steps.map((s, i) => `${i && hz ? `<i class="ar" data-a="fade" ${D(i * 260 - 60)}>➜</i>` : ''}<div class="st" data-a="rise" ${D(i * 260)}>${hz ? '' : `<span class="no">${i + 1}</span>`}${s.e ? `<span class="e">${esc(s.e)}</span>` : ''}<span class="tx"><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}</span></div>`).join('')}${v.loop ? `<div class="lp" data-a="fade" ${D(v.steps.length * 260 + 80)}><svg viewBox="0 0 300 26" preserveAspectRatio="none" aria-hidden="true"><path d="M262 1V11Q262 19 254 19H46Q38 19 38 11V7"/><path class="hd" d="M31 10L38 1L45 10Z"/></svg><span>다시 처음으로</span></div>` : ''}</div>`; },
+    list: (v, D) => `<div class="sv2 sv2-list mk-${v.mark}">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}${v.items.map((x, i) => `<div class="li" data-a="rise" ${D(100 + i * 160)}><i>${v.mark === 'num' ? (v.from || 1) + i : v.mark === 'x' ? '✕' : v.mark === 'dot' ? '' : '✓'}</i><span>${inline(x)}</span></div>`).join('')}</div>`,
+    table: (v, D) => `<div class="sv2 sv2-table c${v.rows[0].length}"><table>${v.cols.length ? `<thead><tr data-a="fade" ${D(0)}>${v.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${v.rows.map((r, i) => `<tr class="${i === v.hi ? 'hi' : ''}" data-a="rise" ${D(100 + i * 140)}>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+    receipt: (v, D) => {
+      /* 12/10 owner: "시각적인 자료가 핵심이야" — a ledger that runs from a first amount to its total is a staircase graph:
+         every line's bar starts where the line above ended, what is taken away runs back, and the total stands on its own */
+      if (v.fall) {
+        const d = v.fall.d, tot = v.fall.tot, lv = [];
+        let run = 0; d.forEach((x) => { run += x; lv.push(run); });
+        const lo = Math.min(0, tot, ...lv), hi = Math.max(0, tot, ...lv), span = hi - lo || 1;
+        const at = (x) => ((x - lo) / span) * 100;
+        const sg = (t, x, i) => (/^\s*[+\-−–]/.test(t) || !i ? t : (x < 0 ? '−' : '+') + t);
+        const zero = lo < 0 ? `<s style="left:${at(0).toFixed(2)}%"></s>` : '';
+        const rows = v.rows.map((r, i) => {
+          const from = i ? lv[i - 1] : 0, to = lv[i], k = !i ? 'st' : d[i] < 0 ? 'neg' : 'pos';
+          const left = at(Math.min(from, to)), w = Math.max(1.6, (Math.abs(to - from) / span) * 100);
+          return `<span class="l" data-a="rise" ${D(80 + i * 170)}>${esc(r[0])}</span><span class="tr ${k}" data-a="fade" ${D(80 + i * 170)}>${zero}<i style="left:${left.toFixed(2)}%;width:${w.toFixed(2)}%;--d:${Math.round(D.at(200 + i * 170))}ms" data-a="growX"></i><u style="left:${at(to).toFixed(2)}%"></u></span><b class="${k}" data-a="rise" ${D(240 + i * 170)}>${esc(sg(r[1], d[i], i))}</b>`;
+        }).join('');
+        const n = v.rows.length, tl = at(Math.min(0, tot)), tw2 = Math.max(1.6, (Math.abs(tot) / span) * 100);
+        return `<div class="sv2 sv2-fall">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}${rows}<span class="l tot" data-a="rise" ${D(160 + n * 170)}>${esc(v.total[0])}</span><span class="tr tot${tot < 0 ? ' neg' : ''}" data-a="fade" ${D(160 + n * 170)}>${zero}<i style="left:${tl.toFixed(2)}%;width:${tw2.toFixed(2)}%;--d:${Math.round(D.at(280 + n * 170))}ms" data-a="growX"></i></span><b class="tot${tot < 0 ? ' neg' : ''}" data-a="pop" ${D(380 + n * 170)}>${esc(v.total[1])}</b></div>`;
+      }
+      const cls = (n) => (/^\s*[-−–]/.test(n) ? 'neg' : /^\s*\+/.test(n) ? 'pos' : ''); return `<div class="sv2 sv2-receipt"><div class="rot"><div class="paper" data-a="rise" ${D(0)}><p class="tt">${esc(v.title || '영수증')}</p>${v.rows.map((r, i) => `<div class="rw" data-a="fade" ${D(240 + i * 150)}><span>${esc(r[0])}</span><b class="${cls(r[1])}">${esc(r[1])}</b></div>`).join('')}${v.total ? `<div class="tot" data-a="pop" ${D(320 + v.rows.length * 150)}><span>${esc(v.total[0])}</span><b class="${cls(v.total[1])}">${esc(v.total[1])}</b></div>` : ''}</div></div></div>`; },
+    scale: (v, D) => {
+      const s = v.heavy === 'a' ? 1 : v.heavy === 'b' ? -1 : 0, th = (s * 9 * Math.PI) / 180, cx = 160, cy = 126, hl = 100;
+      const lx = cx - hl * Math.cos(th), ly = cy + hl * Math.sin(th), rx = cx + hl * Math.cos(th), ry = cy - hl * Math.sin(th);
+      const box = (x, y, sd, k, i) => `<g class="bx ${k}${v.heavy === k ? ' hv' : ''}" data-a="pop" ${D(220 + i * 220)}><rect x="${(x - 56).toFixed(1)}" y="${(y - 72).toFixed(1)}" width="112" height="66" rx="13"/><text class="bl" x="${x.toFixed(1)}" y="${(y - (sd.n ? 46 : 33)).toFixed(1)}" text-anchor="middle">${esc(sd.t)}</text>${sd.n ? `<text class="bn" x="${x.toFixed(1)}" y="${(y - 20).toFixed(1)}" text-anchor="middle">${esc(sd.n)}</text>` : ''}</g>`;
+      return `<div class="sv2 sv2-scale"><svg viewBox="0 0 320 178" role="img"><polygon class="fu" points="${cx - 24},170 ${cx + 24},170 ${cx},${cy + 2}" data-a="fade" ${D(0)}/><line class="gd" x1="64" x2="256" y1="171" y2="171"/><line class="bm" x1="${lx.toFixed(1)}" y1="${ly.toFixed(1)}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" data-a="fade" ${D(80)}/>${box(lx, ly, v.a, 'a', 0)}${box(rx, ry, v.b, 'b', 1)}</svg></div>`;
+    },
+    quote: (v, D) => `<div class="sv2 sv2-quote"><div class="q" data-a="rise" ${D(0)}><span class="tg">교재${v.p ? ' p.' + v.p : ''}${v.exact === false ? ' 내용' : ' 원문'}</span><p>${inline(v.t)}</p></div></div>`,
+    term: (v, D) => `<div class="sv2 sv2-term${v.like ? ' lk' : ''}"><div class="c" data-a="rise" ${D(0)}><span class="k">${v.like ? '쉽게 말하면' : '용어 풀이'}</span><b>${esc(v.w)}</b>${v.en ? `<small>${esc(v.en)}</small>` : ''}<p class="ez" data-a="rise" ${D(260)}>${v.like ? '<em>=</em>' : ''}${inline(v.easy)}</p>${v.like ? `<p class="lk" data-a="pop" ${D(520)}><i>비유</i><span>${inline(v.like)}</span></p>` : ''}${v.ex ? `<p class="ex" data-a="rise" ${D(v.like ? 700 : 420)}><i>예</i><span>${inline(v.ex)}</span></p>` : ''}</div></div>`,
+    emoji: (v, D) => `<div class="sv2 sv2-emoji"><span class="e" data-a="pop" ${D(0)}>${esc(v.e)}</span>${v.t ? `<p data-a="rise" ${D(260)}>${esc(v.t)}</p>` : ''}</div>`,
+    cast: (v, D) => `<div class="sv2 sv2-cast n${v.items.length}">${v.items.map((s, i) => `${i ? `<div class="lk" data-a="fade" ${D(i * 280 - 80)}><em>${esc(v.links[i - 1] || '') || '&nbsp;'}</em><i></i></div>` : ''}<div class="a" data-a="pop" ${D(i * 280)}><span class="e">${esc(s.e)}</span><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}</div>`).join('')}</div>`,
+    gauge: (v, D) => `<div class="sv2 sv2-gauge${v.bad ? ' bad' : ''}"><svg viewBox="0 0 220 134" role="img"><path class="bg" d="M20 112A90 90 0 0 1 200 112" pathLength="100"/><path class="fg" d="M20 112A90 90 0 0 1 200 112" pathLength="100" stroke-dasharray="${v.v.toFixed(1)} 100" data-a="fade" ${D(140)}/><text class="gt" x="110" y="102" text-anchor="middle" data-a="pop" ${D(440)}>${esc(v.t)}</text>${v.l ? `<text class="gl" x="110" y="127" text-anchor="middle">${esc(v.l)}</text>` : ''}</svg></div>`,
+    timeline: (v, D) => `<div class="sv2 sv2-tl">${v.ev.map((e, i) => `<div class="ev${i === v.ev.length - 1 ? ' last' : ''}" data-a="rise" ${D(i * 220)}><span class="t">${esc(e.t)}</span><i></i><b>${esc(e.l)}</b></div>`).join('')}</div>`,
+    stamp: (v, D) => `<div class="sv2 sv2-stamp"><div class="rot"><div class="s" data-a="slam" ${D(160)}>${v.sub ? `<small>${esc(v.sub)}</small>` : ''}<b class="${v.t.length > 5 ? 'sm' : ''}">${esc(v.t)}</b></div></div></div>`,
+    tree: (v, D) => `<div class="sv2 sv2-tree"><div class="rt" data-a="pop" ${D(0)}>${esc(v.root)}</div><div class="ks">${v.kids.map((k, i) => `<div class="kd" data-a="rise" ${D(200 + i * 170)}>${k.e ? `<span class="e">${esc(k.e)}</span>` : ''}<span class="tx"><b>${esc(k.t)}</b>${k.d ? `<small>${esc(k.d)}</small>` : ''}</span></div>`).join('')}</div></div>`,
+    /* 12/10 parts for every subject. code: an editor window, the line that matters lit, what it prints underneath.
+       range: bands in a row (or a ladder when the names are long) with each boundary written on the line between two bands.
+       parse: the sentence itself with its pieces coloured, and each piece named underneath in the same colour.
+       stack: one or two columns built from their parts; two columns stand on the same floor so their heights compare. */
+    code: (v, D) => `<div class="sv2 sv2-code"><div class="cw" data-a="rise" ${D(0)}><div class="cb"><i></i><i></i><i></i></div>${v.lines.map((l, i) => `<div class="cl${i === v.hi ? ' hi' : ''}" data-a="fade" ${D(180 + i * 110)}><span class="no">${i + 1}</span><code>${esc(l)}</code></div>`).join('')}</div>${v.out ? `<div class="co" data-a="pop" ${D(300 + v.lines.length * 110)}><span>실행 결과</span><b>${esc(v.out)}</b></div>` : ''}</div>`,
+    range: (v, D) => {
+      const tall = v.segs.length > 3 || v.segs.some((g) => g.l.length > 5 || (g.to || '').length > 6);
+      return `<div class="sv2 sv2-range ${tall ? 'v' : 'h'}">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}<div class="rg">${v.segs.map((g, i) => `<div class="sg${i === v.at ? ' at' : ''}" data-a="rise" ${D(120 + i * 170)}><b>${esc(g.l)}</b>${i === v.at ? '<i class="pin">여기</i>' : ''}</div>${i < v.segs.length - 1 ? `<span class="bd" data-a="fade" ${D(220 + i * 170)}>${g.to ? `<small>${esc(g.to)}</small>` : ''}</span>` : ''}`).join('')}</div></div>`;
+    },
+    parse: (v, D) => {
+      const hits = [];
+      v.marks.forEach((m, k) => { let at = v.t.indexOf(m.w); while (at >= 0 && hits.some((h) => at < h.b && at + m.w.length > h.a)) at = v.t.indexOf(m.w, at + 1); if (at >= 0) hits.push({ a: at, b: at + m.w.length, k }); });
+      hits.sort((x, y) => x.a - y.a);
+      let html = '', pos = 0;
+      hits.forEach((h) => { html += esc(v.t.slice(pos, h.a)) + `<mark class="k${h.k}">${esc(v.t.slice(h.a, h.b))}</mark>`; pos = h.b; });
+      html += esc(v.t.slice(pos));
+      return `<div class="sv2 sv2-parse"><p class="s${v.t.length > 34 ? ' sm' : ''}" data-a="rise" ${D(0)}>${html}</p><div class="ms">${v.marks.map((m, k) => `<div class="pm k${k}" data-a="rise" ${D(320 + k * 200)}><b>${esc(m.w)}</b><span>${esc(m.s)}</span></div>`).join('')}</div></div>`;
+    },
+    stack: (v, D) => {
+      const tot = v.cols.map((c) => c.items.reduce((a, x) => a + x.n, 0)), mx = Math.max(...tot) || 1, H = v.cols.length > 1 ? 176 : 150;
+      return `<div class="sv2 sv2-stack n${v.cols.length}">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}<div class="cs">${v.cols.map((c, ci) => `<div class="c" data-a="rise" ${D(100 + ci * 240)}><div class="col" style="min-height:${Math.max(60, Math.round((H * tot[ci]) / mx))}px">${c.items.map((x, i) => `<div class="sg k${i % 4}" style="flex:${Math.max(0.05, x.n / (tot[ci] || 1)).toFixed(3)} 1 0" data-a="fade" ${D(260 + ci * 240 + i * 140)}><span>${esc(x.l)}</span>${x.t ? `<b>${esc(x.t)}</b>` : ''}</div>`).join('')}</div>${c.t ? `<small class="ct">${esc(c.t)}</small>` : ''}</div>`).join('')}</div></div>`;
+    }
+  };
+  /* 12/10 owner: "제목 / 이미지·그림·그래프 / 하단 썰 자막, 이렇게 3구조로" · "그 사각형이 좌우 끝까지 꽉 채우게" ·
+     "실제로 들어가서 보면 이런 형식이야. 두번째 사진은 인트로" · "줌인, 단순한 편집들이 정말 맛있어".
+     Measured on the owner's reference short, frame by frame (30 fps, 42.7 s): the headline never moves; the first 2.5 s is a
+     white post card carrying the headline; pictures change on hard cuts (median shot 1.6 s); inside one picture the image
+     jumps to x1.10 within 3 frames when the next caption beat starts (a punch-in) and holds; a key number slams in over
+     4 frames; a caption beat fades in within 3 frames. A reading card keeps its captions on screen, so the same grammar is
+     used once per scene: the picture cuts in, the lines land one beat apart, the picture punches in on the decisive line. */
+  const RD_INTRO = 1150; /* ms the headline card holds before the first picture cuts in */
+  const RD_STEP = 230;   /* ms between two caption lines */
+  function readHTML(sh, ctx) {
+    const sc = sh.scene, first = !sh.sn || sh.sn[0] === 1;
+    const hasV = !!(sc.v && SVR[sc.v.type]);
+    const intro = first && hasV ? Math.max(ctx.v0 || 0, RD_INTRO) : 0;
+    const base = intro || (ctx.v0 || 0) + 120;
+    const mk = (b) => { const D = (ms) => `style="--d:${Math.round(b + ms)}ms"`; D.at = (ms) => b + ms; return D; };
+    const nL = sc.lines.length, after = !!(sc.after && sc.v);
+    const tL = after ? base : base + (sc.v ? 420 : 0), tV = after ? base + nL * RD_STEP + 160 : base;
+    let vis = '';
+    if (hasV) { try { vis = SVR[sc.v.type](sc.v, mk(tV)); } catch (e) { console.warn('[tge] read visual failed', sc.v.type, e); vis = ''; } }
+    const lines = sc.lines.map((l, k) => `<p class="ln${l.tone ? ' t-' + l.tone : ''}" data-a="${l.tone === 'red' || l.tone === 'big' ? 'slam' : 'cap'}" style="--d:${Math.round(tL + k * RD_STEP)}ms">${inline(l.t)}</p>`).join('');
+    const tN = Math.max(tL + nL * RD_STEP, vis ? tV + 700 : 0) + 160;
+    const notes = (sc.notes || []).slice(0, 3).map((g, k) => `<p class="nt" data-a="fade" style="--d:${Math.round(tN + k * 160)}ms"><b>${esc(g.w)}</b><span>${esc(g.t)}</span></p>`).join('');
+    const foot = notes ? `<div class="rd-notes" aria-label="낱말 풀이" data-a="fade" style="--d:${Math.round(tN - 60)}ms;--t:360ms">${notes}</div>` : '';
+    ctx.entranceEnd = Math.max(tL + nL * RD_STEP, vis ? tV + 1100 : 0, notes ? tN + 320 : 0) + 420;
+    const pips = sh.sn && sh.sn[1] > 1 ? `<div class="rd-pg" aria-label="장면 ${sh.sn[0]} / ${sh.sn[1]}">${Array.from({ length: sh.sn[1] }, (_, k) => `<i class="${k + 1 === sh.sn[0] ? 'on' : k + 1 < sh.sn[0] ? 'did' : ''}"></i>`).join('')}</div>` : '';
+    const pg = sh.src && sh.src.p ? 'p.' + sh.src.p : '';
+    const pk = vis && !after ? sc.lines.findIndex((l) => l.tone === 'red') : -1;   /* the line the picture punches in on */
+    const introHTML = vis && intro ? `<div class="rd-intro" aria-hidden="true" style="--ti:${Math.round(intro)}ms"><div class="bx"><p class="bd"><span>📚</span><i>|</i>공부 썰 게시판${pg ? ' · ' + pg : ''}<i>›</i></p><p class="tt">${sh.hook ? esc(sh.hook) + '<br>' : ''}${esc(plainR(sh.title))}</p></div></div>` : '';
+    const bare = vis && SV_BARE.has(sc.v.type) && !(sc.v.type === 'receipt' && sc.v.fall);
+    const stage = vis ? `<div class="rd-stage vt-${sc.v.type}${bare ? ' bare' : ''}">${introHTML}<div class="rd-in${pk >= 0 ? ' punch' : ''}"${pk >= 0 ? ` style="--pd:${Math.round(tL + pk * RD_STEP + 30)}ms"` : ''}>${vis}</div></div>` : '';
+    const text = nL ? `<div class="rd-text n${Math.min(nL, 9)}">${lines}</div>` : '';
+    /* the concept and its one-line meaning stay under the captions for the whole story */
+    const cx = sh.cname ? `<div class="rd-cx"><b>${esc(sh.cname)}</b><span>${sh.ceasy ? '= ' + esc(sh.ceasy) : ''}</span>${pg ? `<i>${pg}</i>` : ''}</div>` : '';
+    return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}">${stage}<div class="rd-mid rd-cap">${text}${foot}</div>${cx}${pips}</div>`;
+  }
+  /* one scene = one full card in three bands: the story's two-line headline (the same on every scene, like a Shorts title),
+     one picture part edge to edge, the story lines */
+  function renderRead(sh, i, ctx0) {
+    const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
+    const el = document.createElement('section');
+    const first = !sh.sn || sh.sn[0] === 1;
+    el.className = 'short k-c pre rd-short pal-' + (PALS.includes(sh.pal) ? sh.pal : 'midnight') + (first ? ' rd-first' : ' rd-next');
+    el.dataset.i = i;
+    let head = '';
+    if (first) {
+      const words = plainR(sh.title).split(/\s+/).filter(Boolean);
+      const gap = Math.min(60, 380 / Math.max(1, words.length)), t0 = sh.hook ? 200 : 60;
+      head = `<div class="z-title rd-head">${sh.hook ? `<p class="s-hook" data-a="rise" style="--d:0ms">${inline(sh.hook)}</p>` : ''}<h2 class="s-title">${words.map((w, k) => `<span class="w" data-a="word" style="--d:${Math.round(t0 + k * gap)}ms">${esc(w)}</span>`).join(' ')}</h2></div>`;
+      ctx.v0 = t0 + Math.min(420, Math.round((words.length - 1) * gap) + 220);
+    } else {
+      head = `<div class="z-title rd-head">${sh.hook ? `<p class="s-hook">${inline(sh.hook)}</p>` : ''}<h2 class="s-title">${esc(plainR(sh.title))}</h2></div>`;
+      ctx.v0 = 0;
+    }
+    el.innerHTML = `<div class="tge-pile"><div class="card">${head}${readHTML(sh, ctx)}</div></div>`;
+    el._tg = ctx;
+    el._short = sh;
+    el.addEventListener('tg:refit', () => fit(el));
+    return el;
+  }
+  /* nothing may clip: the headline shrinks to one line, then the words shrink (down to 15px), then the picture.
+     The picture band takes all the height the captions leave; a picture with room to spare in its band grows (an HTML
+     picture up to 1.4x), then the words (up to 1.15x). Growing never adds a line break to a story line. */
+  const RD_SVG = new Set(['line', 'scale', 'gauge', 'donut']); /* drawn in a viewBox: they follow the width (--rz), not zoom */
+  function fitRead(el) {
+    const card = el.querySelector('.card');
+    if (!card || !card.offsetHeight) return;
+    const setF = (n, px) => { if (px) n.style.setProperty('font-size', px + 'px', 'important'); else n.style.removeProperty('font-size'); };
+    el.classList.add('fit');   /* measured without the punch-in */
+    try {
+      el.querySelectorAll('.rd-head .s-hook, .rd-head .s-title').forEach((h) => {
+        setF(h, 0); h.classList.remove('wrap');
+        let fs = parseFloat(getComputedStyle(h).fontSize) || 24, g = 0;
+        const lo = Math.max(16, Math.round(fs * 0.62));
+        while (h.scrollWidth > h.clientWidth + 1 && fs > lo && g++ < 24) { fs -= 1; setF(h, fs); }
+        if (h.scrollWidth > h.clientWidth + 1) h.classList.add('wrap');
+      });
+      const body = el.querySelector('.rd-body'), tx = el.querySelector('.rd-text'), st = el.querySelector('.rd-stage'), inn = st ? st.querySelector('.rd-in') : null;
+      if (!body || !body.clientHeight) return;
+      const giants = () => {
+        el.querySelectorAll('.sv2-big .n').forEach((n) => { setF(n, 0); let fs = parseFloat(getComputedStyle(n).fontSize) || 60, g = 0; while (n.scrollWidth > n.clientWidth + 1 && fs > 26 && g++ < 30) { fs -= 3; setF(n, fs); } });
+        el.querySelectorAll('.sv2-stamp b').forEach((n) => { setF(n, 0); const s = n.closest('.s'), box = n.closest('.rd-in'); if (!s || !box) return; let fs = parseFloat(getComputedStyle(n).fontSize) || 60, g = 0; while (s.offsetWidth > box.clientWidth - 30 && fs > 24 && g++ < 30) { fs -= 3; setF(n, fs); } });
+      };
+      if (tx) tx.style.fontSize = '';
+      let z = 1;
+      const setZ = (v) => { z = Math.round(v * 100) / 100; inn.style.zoom = z === 1 ? '' : String(z); if (z < 1) inn.style.setProperty('--rz', String(z)); else inn.style.removeProperty('--rz'); };
+      if (inn) setZ(1);
+      giants();
+      const cs = st ? getComputedStyle(st) : null, padV = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0;
+      /* screen px per layout px (the player scales the whole card), so heights read off the screen compare with layout numbers */
+      const K = () => (st && st.offsetHeight ? st.getBoundingClientRect().height / st.offsetHeight : 1);
+      const hI = () => inn.getBoundingClientRect().height;
+      /* room left in the picture band, in layout px (negative: the picture is taller than its band) */
+      const room = () => (inn ? st.clientHeight - padV - hI() / K() : 0);
+      const over = () => body.scrollHeight - body.clientHeight > 1 || (!!inn && room() < -1);
+      const wide = () => !!inn && inn.scrollWidth > inn.clientWidth + 1;
+      let fs = tx ? parseFloat(getComputedStyle(tx).fontSize) || 20 : 0, g = 0;
+      while (wide() && z > 0.7) setZ(z - 0.04);
+      if (over()) {
+        while (tx && over() && fs > 17 && g++ < 10) { fs -= 1; tx.style.fontSize = fs + 'px'; }
+        while (inn && over() && z > 0.8) setZ(z - 0.04);
+        while (tx && over() && fs > 15 && g++ < 16) { fs -= 1; tx.style.fontSize = fs + 'px'; }
+        while (inn && over() && z > 0.58) setZ(z - 0.04);
+        return;
+      }
+      if (z < 1) return;
+      const type = st ? (st.className.match(/vt-([a-z]+)/) || [])[1] : '';
+      if (inn && !RD_SVG.has(type)) {
+        /* a taller-than-scaled picture means something inside wrapped to a new row: stop one step earlier */
+        const h0 = hI();
+        const wrapped = () => hI() > h0 * z * 1.035 + 1;
+        g = 0;
+        while (z < 1.42 && room() > 18 && g++ < 15) { setZ(z + 0.03); if (over() || wide() || wrapped() || room() < 8) { setZ(z - 0.03); break; } }
+        if (z !== 1) { giants(); if (over()) { setZ(1); giants(); } }
+      }
+      if (tx) {
+        const lns = Array.from(tx.children);
+        const rows = () => lns.map((p) => Math.round(p.offsetHeight / (parseFloat(getComputedStyle(p).lineHeight) || 1))).join();
+        const r0 = rows(), top = Math.round(fs * (inn ? 1.15 : 1.2));
+        g = 0;
+        while (fs < top && (inn ? room() > 44 : body.clientHeight - body.scrollHeight >= 0) && g++ < 12) { fs += 1; tx.style.fontSize = fs + 'px'; if (over() || rows() !== r0 || (!inn && tx.parentNode.scrollHeight > tx.parentNode.clientHeight + 1)) { fs -= 1; tx.style.fontSize = fs + 'px'; break; } }
+      }
+    } finally { el.classList.remove('fit'); }
+  }
+  function cleanQuiz(q) {
+    if (!q || typeof q !== 'object') return null;
+    const qq = clampR(q.q, 100), opts = list(q.opts || q.choices, 4, (x) => clampR(plainR(x), 44));
+    /* the prompt asks for the right answer first (the app shuffles); an explicit index still wins */
+    const a = Number.isInteger(q.a) ? q.a : Number.isInteger(q.answer) ? q.answer : 0;
+    if (!qq || opts.length < 2 || a < 0 || a >= opts.length) return null;
+    return { q: qq, opts, a, why: clampR(q.why, 130) };
+  }
+  const normQ = (t) => String(t || '').replace(/[\s ·•‧∙'"“”‘’`ü=]/g, '').replace(/[‐-―−]/g, '-').toLowerCase();
+
+  /* ---- arithmetic check: "628 − 391 − 130 = 107" in a line or a picture must really add up (a study card with a wrong
+     sum is worse than no card). Only pure number expressions are read; anything with words in it is left alone.
+     Korean units stack ("2천만", "1억 2천만", "1,509백만"), and a table often writes its unit once and drops it on the
+     other rows ("$1,509백만 − 750 − 65"): when at most one unit is in play, the bare numbers are checked as well, so a
+     way of writing is never reported as a wrong sum (12/9: "1억 × 20% = 2천만" was read as 2천 and sent back). ---- */
+  const K_SMALL = { '십': 10, '백': 100, '천': 1e3 }, K_BIG = { '만': 1e4, '억': 1e8, '조': 1e12 };
+  /* "2천만" → {v: 2e7, tol: 5e6, mant: 2, dec: 0, unit: '천만'} · "1억2천만" → {v: 1.2e8, …, mant: null, unit: '*'} */
+  function kNum(str) {
+    const src = String(str);
+    let s = src, total = 0, groups = 0, lastUnit = 1, dec = 0, m;
+    while (s) {
+      let small = 0, got = false, u = 1;
+      while ((m = s.match(/^(\d+(?:\.\d+)?)?(십|백|천)/))) { small += (m[1] ? parseFloat(m[1]) : 1) * K_SMALL[m[2]]; u = K_SMALL[m[2]]; dec = m[1] ? (m[1].split('.')[1] || '').length : 0; s = s.slice(m[0].length); got = true; }
+      if ((m = s.match(/^\d+(?:\.\d+)?/))) { small += parseFloat(m[0]); u = 1; dec = (m[0].split('.')[1] || '').length; s = s.slice(m[0].length); got = true; }
+      m = s.match(/^(만|억|조)/);
+      if (m) { total += (got ? small : 1) * K_BIG[m[1]]; lastUnit = u * K_BIG[m[1]]; s = s.slice(1); }
+      else if (got) { total += small; lastUnit = u; if (s) return null; }
+      else return null;
+      groups++;
+    }
+    if (!groups || !isFinite(total)) return null;
+    const one = src.match(/^(\d+(?:\.\d+)?)([십백천만억조]*)$/);
+    return { v: total, tol: 0.5 * Math.pow(10, -dec) * lastUnit, mant: one ? parseFloat(one[1]) : null, dec: one ? (one[1].split('.')[1] || '').length : 0, unit: one ? one[2] : '*' };
+  }
+  /** one number with its sign, unit and % → {v, tol, unit}; bare = read only the written digits ("1,509백만" → 1509) */
+  function numTok(str0, bare) {
+    const m = String(str0).replace(/[,\s$₩]/g, '').replace(/[−–]/g, '-').match(/^([+-]?)([\d.십백천만억조]+?)(?:원|달러)?(%)?$/);
+    if (!m) return null;
+    const k = kNum(m[2]);
+    if (!k) return null;
+    const pc = m[3] ? 0.01 : 1, sg = m[1] === '-' ? -1 : 1;
+    if (bare) return k.mant === null ? null : { v: sg * k.mant * pc, tol: 0.5 * Math.pow(10, -k.dec) * pc, unit: k.unit };
+    return { v: sg * k.v * pc, tol: k.tol * pc, unit: k.unit };
+  }
+  const numToks = (src) => String(src).replace(/[,\s$₩]/g, '').replace(/[−–]/g, '-').replace(/원|달러/g, '').match(/[\d.십백천만억조]+%?/g) || [];
+  function calcExpr(src, bare) {
+    const toks = String(src).replace(/[,\s$₩]/g, '').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/원|달러/g, '').match(/[\d.십백천만억조]+%?|[-+*/()]/g);
+    if (!toks) return null;
+    let i = 0, ops = 0;
+    const atom = () => {
+      const t = toks[i++];
+      if (t === '(') { const v = sum(); if (toks[i++] !== ')') throw 0; return v; }
+      if (t === '-') return -atom();
+      if (t === '+') return atom();
+      const n = numTok(t, bare); if (!n) throw 0; return n.v;
+    };
+    const prod = () => { let v = atom(); while (toks[i] === '*' || toks[i] === '/') { const o = toks[i++]; const r = atom(); ops++; v = o === '*' ? v * r : v / r; } return v; };
+    const sum = () => { let v = prod(); while (toks[i] === '+' || toks[i] === '-') { const o = toks[i++]; const r = prod(); ops++; v = o === '+' ? v + r : v - r; } return v; };
+    try { const v = sum(); return i === toks.length && ops > 0 && isFinite(v) ? v : null; } catch (e) { return null; }
+  }
+  /* true when the numbers carry at most one kind of unit: then a dropped unit is a way of writing, not a mistake */
+  function oneUnit(strs) {
+    const us = new Set();
+    for (const t of strs) { const k = numTok(t); if (!k) return false; if (k.unit) us.add(k.unit); }
+    return us.size <= 1 && !us.has('*');
+  }
+  /* 12/10 owner: "시각적인 자료가 핵심이야". A ledger whose lines really run from a first amount to the total (a start, then
+     what is added and what is taken away) is drawn as a staircase graph → {d: the signed steps, tot}. Null keeps the paper
+     receipt: a plain list of prices, amounts the checker cannot read, more than five lines, a total that does not follow. */
+  function fallOf(rows, total) {
+    if (!total || rows.length < 2 || rows.length > 5) return null;
+    const read = (bare) => {
+      const ns = rows.map((r) => numTok(r[1], bare)), tot = numTok(total[1], bare);
+      if (!tot || !ns.every(Boolean)) return null;
+      const tol = Math.max(tot.tol, ...ns.map((x) => x.tol)) + 1e-9;
+      const signs = rows.slice(1).some((r) => /^\s*[+\-−–]/.test(r[1]));
+      /* the steps as written (signs given), or a first amount with the rest taken away ("받은 돈 5만 / 쓴 돈 3만 → 남은 돈 2만").
+         A plain list that only adds up (prices on a bill) stays a paper receipt. */
+      const d = signs ? ns.map((x) => x.v) : ns.map((x, i) => (i ? -Math.abs(x.v) : Math.abs(x.v)));
+      if (!(d[0] > 0) || d.some((x) => x === 0)) return null;
+      const sum = d.reduce((a, x) => a + x, 0);
+      /* "가진 돈 10만 / 빚 −30만 → 모자란 돈 20만": a total written without its minus still ends below zero on the graph */
+      return Math.abs(sum - tot.v) <= tol || Math.abs(sum + tot.v) <= tol ? { d, tot: sum } : null;
+    };
+    return read(false) || (oneUnit(rows.map((r) => r[1]).concat([total[1]])) ? read(true) : null);
+  }
+  /* what the left side of a wrong equation really comes to ("4,507 − 2,633 − 952 = 921" → "922"): the rewrite is told the value */
+  function mathRight(eq) {
+    const t = String(eq || ''), k = t.lastIndexOf('=');
+    if (k < 0) return '';
+    let v = null;
+    try { v = calcExpr(t.slice(0, k), false); } catch (e) { v = null; }
+    if (v === null || !isFinite(v)) return '';
+    const unit = /억/.test(t) && Math.abs(v) >= 1e8 ? ['억', 1e8] : /만/.test(t) && Math.abs(v) >= 1e4 ? ['만', 1e4] : ['', 1];
+    const r = Math.round((v / unit[1]) * 100) / 100;
+    return (Math.abs(r) >= 1000 ? r.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(r)) + unit[0];
+  }
+  const EQ_RE = /[\d$₩(][\d\s.,$₩()+\-−–×*÷\/%십백천만억조원]*?=\s*[+\-−]?[$₩]?\d[\d,]*(?:\.\d+)?[십백천만억조]*(?:\s?\d[\d,]*(?:\.\d+)?[십백천만억조]+)*(?:\s?(?:원|달러))?%?/g;
+  /** '' when every pure-number equation in the text holds, else the first one that does not */
+  function mathBad(text) {
+    /* "20만 ÷ 30만 = 3분의 2": a fraction said in words is the number it names (12/10: it was read as "= 3" and sent back) */
+    const t = String(text || '').replace(/==|\*\*/g, '').replace(/(\d[\d,]*(?:\.\d+)?)\s*분의\s*(\d[\d,]*(?:\.\d+)?)/g, (m, a, b) => {
+      const x = parseFloat(a.replace(/,/g, '')), y = parseFloat(b.replace(/,/g, ''));
+      return x > 0 && isFinite(y) ? String(Math.round((y / x) * 1e6) / 1e6) : m;
+    });
+    const holds = (L, R, bare) => {
+      const lhs = calcExpr(L, bare), rhs = numTok(R, bare);
+      if (lhs === null || !rhs) return null;
+      return Math.abs(lhs - rhs.v) <= rhs.tol + Math.abs(rhs.v) * 1e-9 + 1e-9;
+    };
+    const fine = (m) => {
+      const k = m.lastIndexOf('='), L = m.slice(0, k), R = m.slice(k + 1);
+      const ok = holds(L, R, false);
+      if (ok === null || ok || (oneUnit(numToks(L).concat([R])) && !!holds(L, R, true))) return true;
+      /* "20 ÷ 250 × 100 = 8%": the textbook way of writing a percentage (× 100 has already made it one) */
+      if (/%\s*$/.test(R) && !/%/.test(L) && /[×*]\s*100\s*$/.test(L.trim())) return !!holds(L, R.replace(/%\s*$/, ''), false);
+      return false;
+    };
+    const re = new RegExp(EQ_RE.source, 'g');
+    let hit;
+    while ((hit = re.exec(t))) {
+      /* a sign in front of the first number may belong to it ("−30만 + 0원 = −30만") or be a dash that joins two things
+         ("A-30 + 5 = 35"): the equation is fine when either reading holds (12/9: the first one was sent back as "30만 + 0원 = −30만") */
+      const b1 = t[hit.index - 1], b2 = t[hit.index - 2];
+      const signed = !!b1 && /[-−–]/.test(b1);
+      /* a chain "(3 + 4 + 5) ÷ 3 = 12 ÷ 3 = 4": the number after the first "=" opens the next step. The step holds when
+         the left side equals that number or the whole next step, and the next step is then checked from that number on */
+      const cont = t.slice(hit.index + hit[0].length).match(/^\s*[×÷+*\/\-−–]\s*[\d(][\d\s.,()+\-−–×*÷\/%십백천만억조원]*?(?==)/);
+      if (cont) {
+        const k = hit[0].lastIndexOf('=');
+        re.lastIndex = hit.index + k + 1;
+        let a = null, b = null;
+        try { a = calcExpr(hit[0].slice(0, k), false); b = calcExpr(hit[0].slice(k + 1) + cont[0], false); } catch (e) { a = b = null; }
+        if (a !== null && b !== null && Math.abs(a - b) <= Math.abs(b) * 1e-6 + 1e-9) continue;
+      }
+      if (fine(hit[0]) || (signed && fine('-' + hit[0]))) continue;
+      const unary = signed && (b2 === undefined || !/[\d)%십백천만억조원A-Za-z가-힣]/.test(b2));
+      return ((unary ? '−' : '') + hit[0]).trim();
+    }
+    return '';
+  }
+  function sceneMath(sc) {
+    for (const l of sc.lines) { if (/…$/.test(l.t)) continue; const b = mathBad(l.t); if (b) return b; }
+    const v = sc.v;
+    if (v && v.type === 'eq' && !v.bad) { const b = mathBad(v.parts.map((p) => (p.op ? p.op : p.t)).join(' ')); if (b) return b; }
+    if (v && v.type === 'big' && v.t) { const b = mathBad(v.t + ' = ' + v.n); if (b) return b; }
+    if (v && v.type === 'receipt' && v.total) {
+      const adds = (bare) => {
+        const ns = v.rows.map((r) => numTok(r[1], bare)), tot = numTok(v.total[1], bare);
+        if (!tot || !ns.every(Boolean) || ns.length < 2) return null;
+        const signed = ns.reduce((a, x) => a + x.v, 0), abs = ns.reduce((a, x) => a + Math.abs(x.v), 0), firstMinus = Math.abs(ns[0].v) * 2 - abs;
+        const tol = Math.max(tot.tol, ...ns.map((x) => x.tol)) + 1e-9;
+        return [signed, abs, firstMinus].some((x) => Math.abs(x - tot.v) <= tol || Math.abs(x + tot.v) <= tol);
+      };
+      if (adds(false) === false && !(oneUnit(v.rows.map((r) => r[1]).concat([v.total[1]])) && adds(true))) return (v.title || '장부') + ': ' + v.rows.map((r) => r[1]).join(', ') + ' → ' + v.total[1];
+    }
+    return '';
+  }
+  /* ---- 낱말 풀이: "용어 = 쉬운 말" pairs from the writer. Each is shown once, as a small footnote, in the scene where the
+     term first appears (12/9 owner: "유동자산이 뭔데? 유동부채가 뭔데?" · judges: 8 of 18 pages used a term it never explained).
+     A scene that already explains the term in its own words, or shows a term card for it, gets no footnote. ---- */
+  function cleanWords(raw, max) {
+    const out = [];
+    arr(raw).slice(0, max || 10).forEach((x) => {
+      let w = '', t = '';
+      if (typeof x === 'string') { const k = x.indexOf('='); if (k > 0) { w = x.slice(0, k); t = x.slice(k + 1); } }
+      else if (x && typeof x === 'object') { w = x.w || x.term || ''; t = x.t || x.easy || ''; }
+      w = clampR(plainR(w).trim(), 18); t = clampR(plainR(t).trim(), 28);
+      if (w.length >= 2 && t.length >= 2 && normQ(w) !== normQ(t) && !out.some((o) => normQ(o.w) === normQ(w))) out.push({ w, t });
+    });
+    return out;
+  }
+  const strsOf = (v, out) => { if (typeof v === 'string') out.push(v); else if (Array.isArray(v)) v.forEach((x) => strsOf(x, out)); else if (v && typeof v === 'object') Object.keys(v).forEach((k) => { if (k !== 'type') strsOf(v[k], out); }); return out; };
+  /* length of the longest run of characters two strings share */
+  function sharedRun(a, b) {
+    let best = 0, prev = new Array(b.length + 1).fill(0);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = new Array(b.length + 1).fill(0);
+      for (let j = 1; j <= b.length; j++) if (a[i - 1] === b[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+      prev = cur;
+    }
+    return best;
+  }
+  function noteScenes(scenes, words) {
+    if (!words.length) { scenes.forEach((sc) => { delete sc.notes; }); return; }   /* notes come only from the page's own word list */
+    const pend = words.map((g) => ({ w: g.w, t: g.t, k: normQ(g.w), e: normQ(g.t), done: false })).filter((g) => g.k).sort((a, b) => b.k.length - a.k.length);
+    scenes.forEach((sc) => {
+      const full = normQ(sc.lines.map((l) => l.t).concat(sc.v ? strsOf(sc.v, []) : []).join(' '));
+      let hay = full;
+      const here = [];
+      /* longer terms first, and a found term is masked: "자산" inside "유동자산" is not an appearance of its own */
+      pend.forEach((g) => { if (g.done) return; const at = hay.indexOf(g.k); if (at < 0) return; here.push({ g, at: full.indexOf(g.k) }); hay = hay.split(g.k).join('\u0001'); });
+      const notes = [];
+      here.sort((a, b) => a.at - b.at).forEach(({ g }) => {
+        const card = sc.v && sc.v.type === 'term' && normQ(sc.v.w) === g.k;
+        const said = g.e && sharedRun(full, g.e) >= (g.e.length <= 4 ? 2 : Math.min(5, Math.ceil(g.e.length * 0.6)));
+        if (card || said) { g.done = true; return; }
+        if (notes.length < 3) { notes.push({ w: g.w, t: g.t }); g.done = true; }   /* a fourth one waits for its next appearance */
+      });
+      if (notes.length) sc.notes = notes; else delete sc.notes;
+    });
+  }
+  /* the page agent's answer → {skip} or {name, easy, keep, hook, title, scenes[], quiz, words?, lint?} */
+  /* formulas this page taught ("순운전자본 = 유동자산 − 유동부채"): a later exercise page is told them, so it solves with the textbook's own formula.
+     A formula has "=" and an operator, and is not a worked number example (at most 3 digits). */
+  function cleanFormulas(raw, keep) { /* formula v2 */
+    const out = [], seen = {}, op = /[+−×÷]|\s[-–\/*]\s/;
+    arr(raw).concat([keep]).forEach((x) => {
+      plainR(typeof x === 'string' ? x : '').split(/,\s+|;\s*/).forEach((piece) => {
+        let t = piece.replace(/^[^=:]{1,20}:\s*/, '').replace(/\s*\([^()=+−×÷]*\)\s*$/, '').trim();
+        /* 12/10: "CFFA = 채권자에로의 CF + 주주에로의 현금흐름 = $24 + $83 = $107" teaches the formula in its first two links:
+           the chain is cut where the numbers start, so a solved example still hands its formula to the later pages */
+        const links = t.split(/\s+=\s+/);
+        if (links.length > 2) { const k = links.findIndex((x, i) => i > 0 && !/[가-힣A-Za-z]{2}/.test(x.replace(/[원개명잔두말%$]|만|억|천/g, ''))); if (k >= 2) t = links.slice(0, k).join(' = '); }
+        t = clampR(t, 60);
+        if (t.length < 5 || t.indexOf('=') < 0 || !op.test(t) || /=\s*[(−-]?\d/.test(t) || (t.match(/\d/g) || []).length > 3) return;
+        const k = t.replace(/\s+/g, '');
+        if (seen[k] || out.length >= 8) return;
+        seen[k] = 1; out.push(t);
+      });
+    });
+    return out;
+  }
+  /* scene-level finish shared by a fresh answer and an edited one: one picture type once, quote check, footnotes, sums.
+     12/10: a formula page needs the formula and then its numbers, a code page the broken code and the fixed one, a story
+     its opening and closing exchange — these three parts may come twice (the judges asked for the fixed line as code). */
+  const SV_TWICE = { eq: 1, code: 1, chat: 1, bars: 1, line: 1, receipt: 1 };
+  /* how wide a line reads: Hangul 1, a space 0.3, digits·Latin·signs 0.55 ("3 + 4 + 5 + 6 + 82 = 100" is a short line) */
+  const lineWide = (t) => { let w = 0; for (const ch of String(t || '')) { const c = ch.codePointAt(0); w += ch === ' ' ? 0.3 : c < 0x2000 ? 0.55 : 1; } return w; };
+  /* extra: how many times more than usual a part may come. The editor's pass gives 1: a scene it added for a missing item with
+     a part the story already used keeps its picture (a scene with no picture reads worse than a part seen twice). */
+  /* 12/10 round 4: bars drawn as "3" and "2" under lines that say "3만 원" and "2만 원" (a judge: "단위 표기가 어긋난다").
+     When every bar's value is a bare number and the scene's lines give each of those numbers the same unit, the bars get it. */
+  const UNIT_RE = '(만\\s?원|억\\s?원|천\\s?원|원|달러|%|명|개월|개|잔|번|배|대|장|권|마리|살|년|주|일|시간|분|초|kg|g|km|cm|mm|m\\/s²|m\\/s|m|L|mL|N|J|W|V|℃|도|점|표|칸|쪽|말|두|결|상자|건)';
+  function unitFill(sc) {
+    const v = sc.v;
+    if (!v || v.type !== 'bars' || !v.items.every((x) => /^[-−]?\d[\d,.]*$/.test(x.t))) return;
+    const text = sc.lines.map((l) => l.t).join(' \n ');
+    let unit = null;
+    for (const x of v.items) {
+      const m = text.match(new RegExp('(?:^|[^\\d.,])' + x.t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s?' + UNIT_RE + '(?![a-zA-Z])'));
+      if (!m) return;
+      const u = m[1].replace(/\s/g, '');
+      if (unit !== null && unit !== u) return;
+      unit = u;
+    }
+    if (unit) v.items.forEach((x) => { x.t = clampR(x.t + (/^[%℃]/.test(unit) ? '' : ' ') + unit.replace(/^(만|억|천)원$/, '$1 원'), 10); });
+  }
+  function finishPage(out, n, text, words, extra) {
+    const seen = {}, src = normQ(text), dropped = [], more = extra | 0;
+    let lint = '';
+    out.scenes.forEach((s, i) => {
+      unitFill(s);
+      if (!lint) lint = sceneMath(s);
+      if (!s.v) return;
+      /* 12/10 round 8: one use more than the writer is told it has. A scene that lost its picture for a second quote or flow
+         read worse to every judge than a part seen twice ("그림이 없이 글만 있어 밋밋하다"). */
+      if ((seen[s.v.type] | 0) >= (SV_TWICE[s.v.type] ? 3 : 2) + more && s.lines.length >= 2) { delete s.v; delete s.after; dropped.push(i); return; }
+      seen[s.v.type] = (seen[s.v.type] | 0) + 1;
+      if (s.v.type === 'quote') { s.v.p = n; const q = normQ(s.v.t.replace(/…$/, '')); s.v.exact = !!src && q.length >= 6 && src.indexOf(q) >= 0; }
+    });
+    noteScenes(out.scenes, words);
+    if (!lint && out.quiz) lint = mathBad(out.quiz.why) || mathBad(out.quiz.q);
+    if (lint) out.lint = lint; else delete out.lint;
+    if (dropped.length) out.dropped = dropped; else delete out.dropped;
+    return out;
+  }
+  /* 12/10 v3: the writer hands over the first scene on its own ("open") before it lists the facts and plans the rest, so
+     the reader has something to read at once. Here it becomes scene 1 again (a writer that repeats it in scenes: once). */
+  const sameScene = (x, y) => !!x && !!y && typeof x === 'object' && typeof y === 'object' && arr(x.lines).length > 0 && JSON.stringify(arr(x.lines)) === JSON.stringify(arr(y.lines));
+  function withOpen(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.open || typeof raw.open !== 'object' || Array.isArray(raw.open)) return raw;
+    const rest = arr(raw.scenes), out = Object.assign({}, raw);
+    out.scenes = [raw.open].concat(sameScene(raw.open, rest[0]) ? rest.slice(1) : rest);
+    delete out.open;
+    return out;
+  }
+  /* 12/10 owner: "표지는 생략, 목차는 간단하게 정리" (12/9: "목차에 퀴즈를 왜 내ㅋㅋㅋ"). A contents page or a lecture schedule
+     is no story and has no quiz. Its writer answers {"toc":[the big topics in order],"title","lines"} and the page
+     becomes one calm card: the topics as a numbered list and two lines on what the material is about (two cards when
+     the list is long). data.brief marks it: no concept, no quiz, no game word. */
+  const TOC_TITLE = '이 자료에서 배울 것', TOC_LINES = ['이 자료는 이 순서로 감', '(한 쪽씩 썰로 풀어 줌)'];
+  function tocOf(raw) {
+    const t = raw && raw.toc;
+    const src = Array.isArray(t) ? t : t && typeof t === 'object' && Array.isArray(t.items) ? t.items : null;
+    if (!src) return null;
+    const items = [];
+    src.forEach((x) => {
+      let s = plainR(typeof x === 'string' || typeof x === 'number' ? String(x) : x && typeof x === 'object' ? x.t || x.name || x.title || '' : '');
+      /* the list is numbered by the card: the book's own numbering and its dot leaders go */
+      s = s.replace(/^\s*(?:제\s*\d+\s*[부장절편주강]\s*|\d{1,2}\s*[.)]\s*|\d{1,2}\s*(?:주차|주|장|절|강)\s+|[-•·▪■□]+\s*)/, '').replace(/\s*[.·…]{3,}\s*\d{1,4}\s*$/, '');
+      s = clampR(s, 24);
+      if (s.length >= 2 && items.indexOf(s) < 0 && items.length < 12) items.push(s);
+    });
+    return items.length >= 2 ? items : null;
+  }
+  function briefPage(raw, items) {
+    const title = clampR(plainR(typeof raw.title === 'string' ? raw.title : ''), 16) || TOC_TITLE;
+    let lines = arr(raw.lines || raw.say).slice(0, 3).map(fixLine).filter(Boolean);
+    if (!lines.length) lines = TOC_LINES.map(fixLine);
+    const half = items.length > 6 ? Math.ceil(items.length / 2) : items.length;
+    const groups = half < items.length ? [items.slice(0, half), items.slice(half)] : [items];
+    const scenes = groups.map((g, i) => fixScene({ v: { type: 'list', items: g, mark: 'num', from: i ? half + 1 : 1 },
+      lines: groups.length === 1 ? lines : i === 0 ? lines.slice(0, Math.max(1, lines.length - 1)) : lines.length > 1 ? lines.slice(-1) : ['(목차 이어서)'] })).filter(Boolean);
+    if (!scenes.length) return null;
+    return { brief: 'toc', name: '목차', easy: '', keep: '', hook: '', title, scenes, quiz: null };
+  }
+  /* card: the page's lesson card (12/10 chain). With one, the words, the name and the formulas come from the card, not from the writer. */
+  function cleanPage(raw, n, text, card, design, opt) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw { code: 'invalid_json' };
+    const partial = !!(opt && opt.partial);   /* 12/10: an answer still being written (its first scenes are shown at once) */
+    raw = withOpen(raw);
+    const scenes = arr(raw.scenes).slice(0, card ? 9 : 8).map(fixScene).filter(Boolean);
+    if (!card && scenes.length < 2) { const toc = tocOf(raw), b = toc ? briefPage(raw, toc) : null; if (b) return b; }
+    if (raw.skip && scenes.length < 2) return { skip: clampR(plainR(typeof raw.skip === 'string' ? raw.skip : '배울 내용이 없는 쪽'), 16) || '배울 내용이 없는 쪽' };
+    if (scenes.length < (partial ? 1 : 3)) throw { code: 'invalid_json', message: '장면이 부족해요' };
+    /* 12/10: the writer notes a scene's new terms on the scene itself ("w"), so a footnote is there the moment the scene is */
+    const sceneW = []; arr(raw.scenes).slice(0, 9).forEach((sc) => { if (sc && typeof sc === 'object') arr(sc.w || sc.words).forEach((x) => sceneW.push(x)); });
+    const words = card ? cleanWords(card.words) : cleanWords(arr(raw.words || raw.gloss || raw.map).concat(sceneW), 14);
+    const hook = clampR(plainR(raw.hook), 22) || (design && design.hook) || '', title = clampR(plainR(raw.title), 22) || (design && design.title) || '';
+    const name = clampR(plainR((card && card.name) || raw.name), 24) || title || 'p.' + n;
+    const quiz = cleanQuiz(raw.quiz);
+    const out = { name, easy: clampR(plainR(raw.easy || (card && card.core)), 70), keep: clampR(plainR(raw.keep), 44), hook, title: title || name, scenes, quiz };
+    if (words.length) out.words = words;
+    const formulas = card ? arr(card.formulas) : cleanFormulas(raw.facts, raw.keep);
+    if (formulas.length) out.formulas = formulas;
+    if (card) {
+      const form = (design && design.form) || clampR(plainR(raw.form), 30), plan = (design && design.plan) || clampR(plainR(raw.plan), 320);
+      if (form) out.form = form;
+      if (plan) out.plan = plan;
+      /* the design this story was written from (the debug window shows it, the editor reads its scene plan) */
+      if (design) out.design = { ideas: design.ideas, pick: design.pick, why: design.why, lesson: design.lesson || '', map: design.map, cuts: design.cuts };
+    }
+    if (partial) out.partial = true;
+    const done = finishPage(out, n, text, words);
+    /* 12/10 round 6: a problem page solved "4,507 − 2,633 − 952 = 921" in its facts and every later number followed it.
+       The solution lines are checked too, and the rewrite is told what the left side really comes to. */
+    if (!card && !partial && !done.lint) { for (const f of arr(raw.facts)) { const b = mathBad(plainR(typeof f === 'string' ? f : '')); if (b) { done.lint = b; break; } } }
+    if (done.lint && !/다시 계산하면/.test(done.lint)) { const r = mathRight(done.lint); if (r) done.lint += ' (다시 계산하면 ' + r + ')'; }
+    return done;
+  }
+  /* ---------------- 12/10 쪽마다 3단계: ① 해부 카드 · 기계 검사 · ③ 고친 장면 갈아 끼우기 ---------------- */
+  const CARD_KINDS = ['개념', '공식', '예제', '문제', '자료', '사례', '규칙'];
+  /** ① the answer of pageRead → {skip} or the lesson card {kind, name, core, must[{k,t,easy,why}], words[], calc[], trap, shape, formulas?, lint?} */
+  function cleanCard(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw { code: 'invalid_json' };
+    const must = arr(raw.must).slice(0, 10).map((m) => {
+      if (typeof m === 'string') m = { t: m };
+      if (!m || typeof m !== 'object') return null;
+      const t = clampR(plainR(m.t || m.text), 96);
+      return t ? { k: clampR(plainR(m.k || m.key), 20), t, easy: clampR(plainR(m.easy), 46), why: clampR(plainR(m.why), 60) } : null;
+    }).filter(Boolean);
+    if (raw.skip && must.length < 2) return { skip: clampR(plainR(typeof raw.skip === 'string' ? raw.skip : '배울 내용이 없는 쪽'), 16) || '배울 내용이 없는 쪽' };
+    if (!must.length) throw { code: 'invalid_json', message: '해부 카드가 비었어요' };
+    const kd = str(raw.kind);
+    const card = { kind: CARD_KINDS.find((k) => kd.indexOf(k) >= 0) || '개념', name: clampR(plainR(raw.name), 24), core: clampR(plainR(raw.core), 96), must,
+      words: cleanWords(raw.words, 12).map((g) => g.w + ' = ' + g.t), /* a step has an "="; a line that only copies the page's data is not a step (it used to push the last steps out) */
+      calc: arr(raw.calc).map((x) => clampR(plainR(typeof x === 'string' ? x : ''), 110)).filter((x) => x && x.indexOf('=') > 0).slice(0, 18),
+      trap: clampR(plainR(raw.trap), 76), shape: clampR(plainR(raw.shape), 64) };
+    const formulas = cleanFormulas(must.map((m) => m.t).concat(card.calc), '');
+    if (formulas.length) card.formulas = formulas;
+    let lint = '';
+    for (const c of card.calc.concat(must.map((m) => m.t))) { lint = mathBad(c); if (lint) break; }
+    if (lint) card.lint = lint;
+    return card;
+  }
+  /** ② the answer of pageDesign → {ideas[], pick, why, form, plan, map[], cuts[], hook, title}.
+      A cut is "역할 · 부품 · m1,m2 · 그 장면에서 벌어지는 일". */
+  /* the number slot of a cut ("m1,m2,c1"): which musts and which solution steps the scene teaches */
+  const cutSlot = (c) => str(c).split(/\s*·\s*/).filter((x) => /^(?:[mc]\d+\s*[,，]?\s*)+$/i.test(x.trim())).join(',');
+  const cutPart = (c) => str(c).split(/\s*·\s*/).map((x) => x.trim().toLowerCase()).find((x) => SVF[x] && x !== 'emoji' && x !== 'stamp') || '';
+  function cleanDesign(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw { code: 'invalid_json' };
+    const line = (x, n) => clampR(plainR(typeof x === 'string' ? x : ''), n);
+    const ideas = arr(raw.ideas).slice(0, 3).map((x) => line(x, 70)).filter(Boolean);
+    /* a model that numbers its own lines ("3) 꼬임 · bars · …") would have the number twice once the prompts number them */
+    const cuts = arr(raw.cuts).slice(0, 9).map((x) => line(typeof x === 'string' ? x.replace(/^\s*(?:\d{1,2}\s*[).:]|장면\s*\d{1,2}\s*[).:]?)\s*/, '') : x, 320)).filter(Boolean);
+    const plan = clampR(plainR(raw.plan), 320);
+    if (cuts.length < 3 || !plan) throw { code: 'invalid_json', message: '설계도가 비었어요' };
+    return { ideas, pick: cl((raw.pick | 0) || 1, 1, Math.max(1, ideas.length)), why: clampR(plainR(raw.why), 170), form: clampR(plainR(raw.form), 30), plan, lesson: clampR(plainR(raw.lesson), 60),
+      map: arr(raw.map).slice(0, 10).map((x) => line(x, 100)).filter(Boolean), cuts, hook: clampR(plainR(raw.hook), 22), title: clampR(plainR(raw.title), 22) };
+  }
+  /** what a machine can tell about a design → lines the designer is asked to fix (once). o: {text, opens?: [the first part of the page just before this one, when its design is known]}
+      - a must that no scene teaches, a scene without a part, a part used too often (the engine would drop the picture)
+      - the frame that fits any concept: something at stake that comes from outside the event (a score, a prize, a bet) */
+  const OUTSIDE_STAKE = /점수|만점|성적|등수|석차|학점|상품|상금|벌칙|내기|시험|수행평가|숙제|퀴즈|골든벨/;
+  function lintDesign(d, card, o) {
+    o = o || {};
+    const out = [], must = (card && card.must) || [], all = d.cuts.join(' / '), seen = {};
+    if (d.cuts.length < 5 && must.length >= 3) out.push('장면이 ' + d.cuts.length + '개뿐이다. 5~8개로 짠다');
+    d.cuts.forEach((c, i) => {
+      const p = cutPart(c);
+      if (!p) { out.push((i + 1) + '번째 장면에 부품 이름이 없다(부품 목록의 이름을 그대로 쓴다): ' + clampR(c, 40)); return; }
+      seen[p] = (seen[p] | 0) + 1;
+    });
+    Object.keys(seen).forEach((p) => { const max = SV_TWICE[p] ? 2 : 1; if (seen[p] > max) out.push('부품 ' + p + '를 ' + seen[p] + '번 썼다(' + max + '번까지). 다른 부품으로 바꾼다'); });
+    const miss = must.map((m, i) => (new RegExp('m' + (i + 1) + '(?!\\d)').test(all) ? '' : 'm' + (i + 1) + (m.k ? '(' + m.k + ')' : ''))).filter(Boolean);
+    if (miss.length) out.push('어느 장면에도 없는 must: ' + miss.join(', ') + '. 모든 must 번호를 장면에 넣는다');
+    const seg = (name) => { const m = d.plan.match(new RegExp(name + '\\s*:\\s*([^/]*)')); return m ? m[1] : ''; };
+    const page = str(o.text) + ' ' + ((card && card.name) || '');
+    if (!OUTSIDE_STAKE.test(page) && card && card.kind !== '문제' && card.kind !== '예제' && (OUTSIDE_STAKE.test(seg('건 것')) || OUTSIDE_STAKE.test(seg('누가·어디서'))))
+      out.push('시험·점수·상·내기는 어떤 개념을 넣어도 굴러가는 틀이다. 이 쪽의 개념이 생활에서 실제로 벌어지는 사건으로 바꾸고, 건 것은 그 사건 안에서 잃게 되는 것으로 잡는다');
+    /* 12/10 round 4 (judges on 5 of 12 pages): only face at stake; a worked page whose values come with no working; a closing line that teaches something else */
+    const FACE = /체면|자존심|망신|평판|이미지|쪽팔|창피/g, stake = seg('건 것');
+    if (/체면|자존심|망신|평판|이미지|쪽팔|창피/.test(stake) && !/\d|돈|원|값|물건|자리|시간|약속|티켓|용돈|보너스|선물|점심|간식/.test(stake.replace(FACE, ''))) out.push('건 것이 체면뿐이다. 착각대로 한 행동이 곧바로 망가뜨리는 돈·물건·시간·자리·약속을 건다(체면은 덤으로만)');
+    const calc = (card && card.calc) || [];
+    if (calc.length >= 2 && (card.kind === '예제' || card.kind === '문제')) {
+      const slots = d.cuts.map(cutSlot).join(',');
+      const missC = calc.map((x, i) => (new RegExp('c' + (i + 1) + '(?!\\d)', 'i').test(slots) ? '' : 'c' + (i + 1))).filter(Boolean);
+      if (missC.length) out.push('어느 장면에도 실리지 않은 풀이 단계: ' + missC.join(', ') + '. calc의 모든 단계를 장면에 싣고 그 장면의 번호 칸에 c 번호를 적는다');
+    }
+    if (!d.lesson) out.push('lesson이 없다. 이 썰을 본 독자가 얻는 한 줄(core와 같은 뜻)을 적는다');
+    const first = cutPart(d.cuts[0]);
+    if (first && arr(o.opens)[0] === first) out.push('첫 장면 부품 ' + first + '는 바로 앞 쪽이 첫 장면에 썼다. 다른 부품으로 시작한다');
+    return out.slice(0, 7);
+  }
+  /** what a machine can tell about a story before the editor reads it → lines for the editor (must on screen, a picture
+      that fell out, long lines, the wrong voice, too many new numbers in one scene, a sum that does not hold) */
+  const sceneFlat = (sc) => normQ(sc.lines.map((l) => l.t).concat(sc.v ? strsOf(sc.v, []) : []).join(' '));
+  /* a key is on screen when it is there letter for letter, or (a key of several words) when each of its words is:
+     "오른쪽 절반" is taught by "오른쪽 500칸만 남김 … 매번 절반씩". A one-letter word ("log₂ n"의 n) and a trailing particle do not count. */
+  const keyOn = (all, key) => { const k = normQ(key); if (k.length < 2 || all.indexOf(k) >= 0) return true; const toks = str(key).split(/\s+/), ws = toks.map((w) => normQ(w.replace(/(으로|에서|까지|부터|이면|면|은|는|이|가|을|를|과|와|의|에|도|만|로)$/, ''))).filter((w) => w.length >= 2); return toks.length >= 2 && ws.length >= 1 && ws.every((w) => all.indexOf(w) >= 0); };
+  function lintStory(data, card) {
+    const out = [], scenes = (data && data.scenes) || [];
+    const flat = sceneFlat;
+    const all = scenes.map(flat).join(' ');
+    if (data.lint) out.push('계산이 맞지 않는다: ' + data.lint);
+    const onScreen = (key) => keyOn(all, key);
+    ((card && card.must) || []).forEach((m, i) => { if (!onScreen(m.k)) out.push('빠짐: must ' + (i + 1) + '번의 "' + m.k + '"가 화면 어디에도 안 나온다 (' + m.t + ')'); });
+    const seen = new Set();
+    scenes.forEach((sc, i) => {
+      if (!sc.v) out.push((i + 1) + '장면: 그림이 없다' + ((data.dropped || []).includes(i) ? '(같은 부품을 두 번 써서 빠졌다. 이 편에서 아직 안 쓴 부품으로 넣는다)' : ''));
+      if (sc.lines.length < 2) out.push((i + 1) + '장면: 글이 너무 적다');
+      const fresh = new Set();
+      sc.lines.forEach((l, k) => {
+        const t = plainR(l.t), L = Math.round(lineWide(t));
+        if (L > 20) out.push((i + 1) + '장면 ' + (k + 1) + '째 줄이 길다(' + t.length + '자): ' + (/=/.test(t) && /\d/.test(t) ? '긴 식은 그림(eq·receipt·table)에 싣고 글에는 짧게 적는다' : '두 줄로 나눈다'));
+        if (/(어요|아요|해요|예요|이에요|니다|세요|까요|군요|네요|죠)[.!?~]*$/.test(t) && !/['"’”)]\s*$/.test(t) && !/^['"‘“(]/.test(t)) out.push((i + 1) + '장면 ' + (k + 1) + '째 줄: 썰 말투(…했음)가 아니다 "' + t + '"');
+        (t.match(/\d[\d,]*(?:\.\d+)?/g) || []).forEach((x) => { if (!seen.has(x)) fresh.add(x); });
+      });
+      if (fresh.size >= 5) out.push((i + 1) + '장면: 글에 새 숫자가 ' + fresh.size + '개 쏟아진다. 그림(표·영수증)에 맡기고 글에서는 3개까지만 짚는다');
+      fresh.forEach((x) => seen.add(x));
+      if (sc.v) strsOf(sc.v, []).forEach((t) => { (String(t).match(/\d[\d,]*(?:\.\d+)?/g) || []).forEach((x) => seen.add(x)); });
+    });
+    /* 12/10 round 4: pictures that show nothing new (the judges faulted one on 9 of 12 pages) */
+    const FEEL = /체면|자존심|기분|멘탈|눈치|분위기|민망|창피|쪽팔/;
+    const numsOf = (strs) => { const set = new Set(); strs.forEach((t) => (String(t).match(/\d[\d,]*(?:\.\d+)?/g) || []).forEach((x) => set.add(x.replace(/,/g, '')))); return set; };
+    const NUMERIC = { eq: 1, bars: 1, table: 1, receipt: 1, stack: 1, donut: 1, scale: 1 };
+    let prevPic = null;
+    scenes.forEach((sc, i) => {
+      const v = sc.v;
+      if (!v) { prevPic = null; return; }
+      const vs = strsOf(v, []), pic = numsOf(vs), txt = numsOf(sc.lines.map((l) => l.t));
+      if (NUMERIC[v.type] && !pic.size && txt.size >= 2) out.push((i + 1) + '장면: 글에는 숫자(' + Array.from(txt).slice(0, 3).join(', ') + ')가 있는데 그림(' + v.type + ')에는 숫자가 없다. 그림에 그 장면의 숫자를 넣는다');
+      if (v.type === 'scale' && v.a.n && normQ(v.a.n) === normQ(v.b.n)) out.push((i + 1) + '장면: 저울 양쪽 값이 같다(' + v.a.n + '). 크기가 다른 두 값을 올리거나 이 장면에서 새로 알게 되는 것을 보여 주는 다른 부품으로 바꾼다');
+      if ((v.type === 'gauge' || v.type === 'bars') && FEEL.test(vs.join(' '))) out.push((i + 1) + '장면: 그림이 기분·체면을 잰다. 이 장면의 숫자·관계를 보여 주는 그림으로 바꾼다');
+      if (v.type === 'cast' && i >= 1 && !v.links.some(Boolean)) out.push((i + 1) + '장면: 인물만 세워 둔 그림이다. 둘 사이에 오가는 것을 links에 적거나 이 장면의 내용을 보여 주는 다른 부품으로 바꾼다');
+      if (prevPic && pic.size >= 2 && pic.size === prevPic.size && Array.from(pic).every((x) => prevPic.has(x))) out.push((i + 1) + '장면: 그림이 바로 앞 장면의 그림과 같은 숫자(' + Array.from(pic).slice(0, 3).join(', ') + ')만 다시 보여 준다. 새로 알게 되는 것을 넣는다');
+      prevPic = pic;
+    });
+    /* a worked page teaches the working: the value of every step is on screen */
+    const allNum = all.replace(/,/g, '');
+    ((card && card.calc) || []).slice(0, 14).forEach((c) => {
+      const m = String(c).split('=').pop().match(/\d[\d,]*(?:\.\d+)?/);
+      if (!m) return;
+      const val = m[0].replace(/,/g, '');
+      if (val.replace(/\D/g, '').length >= 2 && allNum.indexOf(val) < 0) out.push('풀이 빠짐: "' + clampR(c, 60) + '"의 값 ' + m[0] + '이 화면에 없다. 그 단계의 식과 값을 알맞은 장면에 넣는다');
+    });
+    if (scenes.length < 5 && ((card && card.must) || []).length >= 4) out.push('장면이 ' + scenes.length + '개뿐이다(must가 ' + card.must.length + '개인데)');
+    const cuts = (data.design && data.design.cuts) || [];
+    if (cuts.length && scenes.length < cuts.length) out.push('설계는 ' + cuts.length + '장면인데 ' + scenes.length + '장면만 썼다. 빠진 장면: ' + cuts.slice(scenes.length).join(' / '));
+    if (!data.quiz) out.push('퀴즈가 없다');
+    return out.slice(0, 12);
+  }
+  /** ④ the checker's answer laid over the story → {data, changed, issues[], refused?}.
+      12/10 round 4: for three rounds the editor's rewrites broke as much as they mended (it fixed a wrong label on one page and
+      wrote a wrong conclusion on two others; net effect on the judges' score: zero). So a fix is now ONE line or ONE picture,
+      and it is taken only with a ground the machine can see: a sentence the page or the card really holds, a sum that holds,
+      or a fault the machine check had already found in that scene. Whole-scene rewrites are no longer read. */
+  /* a story is written in 5~8 scenes; the checker may add up to this many in all */
+  const SCENE_MAX = 10;
+  function applyEdit(data, raw, n, text, card) {
+    const issues = arr(raw && raw.issues).slice(0, 12).map((x) => clampR(str(x), 170)).filter(Boolean);
+    if (!raw || typeof raw !== 'object' || raw.ok === true) return { data, changed: 0, issues };
+    const scenes = data.scenes.map((sc) => JSON.parse(JSON.stringify(sc)));
+    let changed = 0;
+    /* terms found on screen with no footnote: "words", and any line written as "낱말 풀이: 용어 = 뜻". They join the page's
+       word list; noteScenes puts each under the scene where the term first shows. */
+    const plus = arr(raw.words).slice(0, 8);
+    const NOTE_LINE = /^\s*[!~#(]?\s*낱말\s*풀이\s*[:：]\s*/;
+    const takeNotes = (p) => {
+      if (!p || !Array.isArray(p.lines)) return p;
+      const keep = [];
+      p.lines.forEach((l) => { const t = typeof l === 'string' ? l : l && (l.t || l.text); if (typeof t === 'string' && NOTE_LINE.test(t)) t.replace(NOTE_LINE, '').replace(/\)\s*$/, '').split(/\s+\/\s+/).forEach((x) => plus.push(x.replace(NOTE_LINE, ''))); else keep.push(l); });
+      return Object.assign({}, p, { lines: keep });
+    };
+    /* what the machine had already faulted: a fix there needs no quote */
+    const lintNow = lintStory(data, card);
+    const flagged = (i) => lintNow.some((x) => x.indexOf((i + 1) + '장면') === 0);
+    const missKeys = lintNow.filter((x) => /^빠짐/.test(x)).map((x) => (x.match(/"([^"]+)"/) || [])[1]).filter(Boolean);
+    const missVals = lintNow.filter((x) => /^풀이 빠짐/.test(x)).map((x) => ((x.match(/값 ([\d,.]+)/) || [])[1] || '').replace(/,/g, '').replace(/\.$/, '')).filter(Boolean);
+    const fills = (t) => { const q = normQ(t); return missKeys.some((k) => keyOn(q, k)) || missVals.some((v) => q.replace(/,/g, '').indexOf(v) >= 0); };
+    const srcText = normQ(str(text) + ' ' + (card ? [card.core, card.trap].concat(card.must.map((m) => [m.k, m.t, m.easy, m.why].join(' ')), card.calc, card.words).join(' ') : ''));
+    const grounded = (g) => {
+      g = plainR(str(g));
+      if (!g) return false;
+      if (/=/.test(g) && /\d/.test(g) && /[+\-−×÷*\/]/.test(g)) return !mathBad(g);
+      const q = normQ(g).slice(0, 90);
+      return q.length >= 6 && sharedRun(q, srcText) >= Math.min(12, Math.ceil(q.length * 0.6));
+    };
+    const patched = [];
+    let loose = 0;
+    arr(raw.fixes).slice(0, 8).forEach((f) => {
+      const i = ((f && f.i) | 0) - 1;
+      if (!f || typeof f !== 'object' || i < 0 || i >= scenes.length) return;
+      const sc = scenes[i];
+      if (typeof f.to === 'string' && f.to.trim()) {
+        const k = (f.n | 0) - 1, old = sc.lines[k], nl = fixLine(f.to);
+        if (!old || !nl || NOTE_LINE.test(f.to)) return;
+        if (!(grounded(f.src) || flagged(i) || fills(nl.t))) { loose++; return; }
+        if (!nl.tone && old.tone && old.tone !== 'small') nl.tone = old.tone;
+        if (nl.t === old.t) return;
+        sc.lines[k] = nl; changed++; if (patched.indexOf(i) < 0) patched.push(i);
+      } else if (f.v && typeof f.v === 'object') {
+        const v = fixSV(f.v);
+        if (!v) return;
+        const free = flagged(i) || !sc.v;
+        if (!free && !(v.type === sc.v.type && (grounded(f.src) || fills(strsOf(v, []).join(' '))))) { loose++; return; }
+        sc.v = v; changed++; if (patched.indexOf(i) < 0) patched.push(i);
+      }
+    });
+    /* a scene is added only for something the machine found missing; added scenes keep the order they were written in */
+    const mayAdd = missKeys.length || missVals.length || lintNow.some((x) => /빠진 장면|장면이 \d+개뿐/.test(x));
+    const adds = mayAdd ? arr(raw.add).slice(0, 2).map((p, k) => ({ after: (p && p.after) | 0, k, sc: fixScene(takeNotes(p)) })).filter((a) => a.sc && a.sc.lines.length >= 2) : [];
+    const fits = scenes.length + adds.length <= SCENE_MAX;
+    let undone = [];
+    /* a fix must not take a must off the screen: the scene that carried the key goes back to what the writer wrote */
+    const musts = (card && card.must) || [], was = data.scenes.map(sceneFlat).join(' ');
+    const lost = () => { const all = scenes.map(sceneFlat).concat(fits ? adds.map((a) => sceneFlat(a.sc)) : []).join(' '); return musts.filter((m) => keyOn(was, m.k) && !keyOn(all, m.k)); };
+    let gone = lost();
+    if (gone.length) {
+      patched.forEach((i) => { const old = sceneFlat(data.scenes[i]), now = sceneFlat(scenes[i]); if (gone.some((m) => { const k = normQ(m.k); return k.length >= 2 && old.indexOf(k) >= 0 && now.indexOf(k) < 0; })) { scenes[i] = JSON.parse(JSON.stringify(data.scenes[i])); undone.push(i + 1); } });
+      gone = lost();
+      if (gone.length) patched.forEach((i) => { if (undone.indexOf(i + 1) < 0) { scenes[i] = JSON.parse(JSON.stringify(data.scenes[i])); undone.push(i + 1); } });
+      if (undone.length) changed = Math.max(0, changed - arr(raw.fixes).filter((f) => f && undone.indexOf(f.i | 0) >= 0).length);
+    }
+    if (fits) adds.sort((a, b) => b.after - a.after || b.k - a.k).forEach((a) => { delete a.sc.notes; scenes.splice(cl(a.after, 0, scenes.length), 0, a.sc); changed++; });
+    const next = Object.assign({}, data, { scenes });
+    const quiz = raw.quiz && typeof raw.quiz === 'object' ? cleanQuiz(raw.quiz) : null;
+    if (quiz) { next.quiz = quiz; changed++; }
+    const base = card ? cleanWords(card.words) : (data.words || []);
+    const words = plus.length ? cleanWords(base.map((g) => g.w + ' = ' + g.t).concat(plus), 18) : base;
+    if (words.length > base.length) { next.words = words; changed++; }
+    const notes = [];
+    if (loose) notes.push('근거가 없는 수정 ' + loose + '곳은 받지 않았다');
+    if (!fits && adds.length) notes.push('장면이 ' + SCENE_MAX + '개를 넘어 더한 장면 ' + adds.length + '개는 받지 않았다');
+    if (undone.length) notes.push('must를 화면에서 지운 수정은 되돌렸다: ' + undone.sort((a, b) => a - b).join(', ') + '장면');
+    const note = notes.join(' · ');
+    if (changed <= 0) return note ? { data, changed: 0, issues, refused: note } : { data, changed: 0, issues };
+    finishPage(next, n, text, words, 1);
+    if (next.lint && !data.lint) return { data, changed: 0, issues, refused: next.lint };
+    return note ? { data: next, changed, issues, refused: note } : { data: next, changed, issues };
+  }
+  /* what a page call is given: the cleaned text and, for a picture page, its photo. One place, so the page's writer
+     (pagePass) and the tail check (skipPass) always look at the same thing. */
+  async function pageGiven(o, sample) {
+    const pg = normPages([o.page])[0];
+    if (!pg) throw { code: 'no_text', message: '읽을 쪽이 없어요' };
+    let lim = null;
+    try { lim = sample.limits ? await sample.limits() : null; } catch (e) { lim = null; }
+    const canImg = !!(lim && lim.images);
+    const img = canImg && pg.imageBlob && (pg.chars < 40 || pg.fig) ? pg.imageBlob : null;
+    const text = pageText(pg, o.rep || new Set()).slice(0, 9000);
+    return { pg, img, text, blank: text.replace(/\s/g, '').length < 3 && !img };
+  }
+  /** skipPass({page:{n,text,imageBlob?,fig?}, title, rep?, signal, fresh?}) -> {page, skip: reason | '', usage}
+      12/9 tail check. A short call (Haiku, a fraction of the page prompt) that only tells whether pagePass would skip
+      this page; '' = it has something to learn. It decides the ORDER pages are written in: a page at the end of the
+      file that is not a skip waits for its turn, so its writer gets the words and formulas of the pages before it.
+      What is shown always comes from pagePass. */
+  const SKIP_TEXT = 2500;
+  async function skipPass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P || !P.pageSkip) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const { pg, img, text, blank } = await pageGiven(o, sample);
+    if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '끝 쪽 확인 p.' + pg.n };
+    if (o.fresh) po.cache = false; /* asked twice */
+    if (img) po.images = [img];
+    let raw;
+    try { raw = await askJSON(sample, P.pageSkip({ n: pg.n, title: o.title || '', text: text.slice(0, SKIP_TEXT), hasImage: !!img, cut: text.length > SKIP_TEXT }), po); }
+    catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
+    const why = raw && typeof raw.skip === 'string' ? clampR(plainR(raw.skip), 16) : (raw && raw.skip === true ? '배울 내용이 없는 쪽' : '');
+    return { page: pg.n, skip: why, usage: meter };
+  }
+  /** pagePass({page:{n,text,imageBlob?,fig?}, title, seed?, near?:{prev,next}, prior?:[titles already written], learned?:["개념 = 쉬운 말" of earlier pages], formulas?:[formulas earlier pages taught], rep?, signal, fresh?, fix?, onPart?, taken?, given?, slots?, keepLint?}) -> {page, skip? | data, usage, raw?}
+      One call per page (Haiku). A page with nothing on it costs no call. A wrong sum throws {code:'bad_math'} once
+      (the caller asks again with o.fix = that sum); the second answer is taken as it is.
+      12/10 owner: "첫 쇼츠는 진짜 순식간에". With o.onPart the answer is read while it is written:
+        onPart({name})                           the page's concept is known (wait screen, game)
+        onPart({toc: true})                      the page is a contents page (it becomes a brief card: data.brief)
+        onPart({note})                           a step of the design is done (wait screen)
+        onPart({data, got, slots, raw})          one more scene is finished: data is the story so far, cleaned like the
+                                                 final one (data.partial), got = scenes in it, slots = scenes the design
+                                                 promised, raw = {head, scenes} as written (what a continuation is given)
+      With o.given = {head, scenes, slots} the story is CONTINUED: those scenes were already shown, so they stay as they
+      are and the answer brings only the scenes after them.
+      o.taken() says whether the scenes sent so far were really shown to the reader. A story that was shown is never
+      thrown away for a wrong sum (data.lint tells the caller instead) and ends with exactly the promised number of
+      scenes (slots; o.slots promises a number for a story written afresh into pages that already exist). */
+  const HEAD_KEYS = ['name', 'len', 'quiz', 'plot', 'hook', 'title', 'facts', 'cuts', 'easy', 'keep', 'words'];
+  const headOf = (keys) => { const h = {}; HEAD_KEYS.forEach((k) => { if (keys && keys[k] != null) h[k] = keys[k]; }); return h; };
+  /* how many scenes the story will have: what the writer said first (len), else its plan (the opening scene + one per cut), else six */
+  const slotsOf = (head, got) => { const L = head && Number.isFinite(+head.len) ? Math.round(+head.len) : 0, c = arr(head && head.cuts).length; return cl(L >= 3 ? L : c >= 2 ? c + 1 : Math.max(6, got), Math.max(3, got), 8); };
+  /* the continued answer joined to what was given: the first answer's design and scenes stay, the new answer adds the rest */
+  function joinGiven(given, raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const out = Object.assign({}, raw, headOf(given.head));
+    HEAD_KEYS.forEach((k) => { if (out[k] == null && raw[k] != null) out[k] = raw[k]; });
+    let more = arr(raw.scenes);
+    /* a writer that repeats the given scenes before going on: its copy of them is dropped */
+    if (raw.open && typeof raw.open === 'object') more = [raw.open].concat(more);
+    if (more.length > given.scenes.length && given.scenes.every((g, i) => sameScene(g, more[i]))) more = more.slice(given.scenes.length);
+    else { while (more.length && given.scenes.some((g) => sameScene(g, more[0]))) more = more.slice(1); }
+    out.scenes = given.scenes.concat(more);
+    delete out.skip; delete out.open;
+    return out;
+  }
+  /* 12/10 round 9: the finished story is read once more against its page by a small second call, and the scenes that trip
+     a reader are rewritten (things that do not add up from scene to scene were named in 5 of round 8's 12 stories).
+     A fix is taken only if the cleaner can read the rewritten scene; a failed or empty review leaves the story as written.
+     held: the story's first scenes are on the reader's screen and stay as they are. */
+  async function reviewStory(sample, raw, pg, text, po, held) {
+    const P = window.PROMPTS1203;
+    const scenes = arr(raw && raw.scenes).slice();
+    if (!P || !P.review || scenes.length < 3) return raw;
+    const o2 = Object.assign({}, po, { tag: '검수 p.' + pg.n, cache: false });
+    delete o2.images;
+    let ans = null;
+    try { ans = await askJSON(sample, P.review({ n: pg.n, text, story: raw, held: held | 0 }), o2); } catch (e) { if (e && (e.name === 'AbortError' || e.code === 'aborted')) throw e; return raw; }
+    const fixes = arr(ans && ans.fix).filter((f) => f && typeof f === 'object').slice(0, 4), why = [];
+    fixes.forEach((f) => {
+      const i = (f.i | 0) - 1;
+      if (i < (held | 0) || i >= scenes.length || !Array.isArray(f.lines) || f.lines.length < 2) return;
+      const old = scenes[i] && typeof scenes[i] === 'object' ? scenes[i] : {};
+      const next = Object.assign({}, old, { lines: f.lines.slice(0, 6) });
+      if (f.v && typeof f.v === 'object' && f.v.type && (!old.v || f.v.type === old.v.type)) next.v = f.v;
+      if (Array.isArray(f.w) && f.w.length) next.w = arr(old.w).concat(f.w).slice(0, 4);
+      const ok = fixScene(next);
+      if (!ok || !ok.lines.length || (old.v && !ok.v)) return;   /* a rewritten scene must still be a whole scene */
+      scenes[i] = next; why.push((i + 1) + ': ' + clampR(plainR(f.why || ''), 40));
+    });
+    return why.length ? Object.assign({}, raw, { scenes, reviewed: why }) : raw;
+  }
+  async function pagePass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P || !P.page) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const { pg, img, text, blank } = await pageGiven(o, sample);
+    if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
+    /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
+    const given = o.given && Array.isArray(o.given.scenes) && o.given.scenes.length ? { head: o.given.head || {}, scenes: o.given.scenes.slice(0, 8), slots: o.given.slots | 0 } : null;
+    if (o.fresh || o.fix || given) po.cache = false;
+    if (img) po.images = [img];
+    const brief = P.pageBrief ? P.pageBrief(pg.n, o.seed | 0) : {};
+    const prompt = P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '', given }, brief));
+    const live = typeof o.onPart === 'function' && typeof sample === 'function';
+    /* taken: the story's first scenes are on the reader's screen (the caller handed them out, or this is a continuation).
+       Only then is the story bound to what was shown: its scene count stays as promised and a wrong sum is not sent back. */
+    const taken = () => !!given || (typeof o.taken === 'function' && !!o.taken());
+    let raw, data, sent = given ? given.scenes.length : 0, promised = given && given.slots ? given.slots : cl(o.slots | 0, 0, 8);
+    /* a failed call still cost money: the caller's budget reads e.usage */
+    try {
+      if (live) {
+        const told = {};
+        const tell = (k, v) => { if (told[k]) return; told[k] = 1; try { o.onPart(v); } catch (e) {} };
+        raw = await askStream(sample, prompt, po, (t) => {
+          const pj = partialJSON(t), K = pj.keys;
+          if (K.skip) return;
+          /* a contents page is known the moment its first key starts: no story, no scenes to send */
+          if (K.toc != null || pj.at === 'toc') { if (!given) tell('toc', { toc: true }); return; }
+          if (typeof K.name === 'string' && K.name.trim() && !given) tell('name', { name: clampR(plainR(K.name), 24) });
+          /* 12/10 round 9: what the page teaches is listed before the story is chosen (an answer in the older order has its quiz first: no note then) */
+          if (Array.isArray(K.facts) && K.facts.length && !K.quiz && !given) tell('facts', { note: '배울 것 ' + K.facts.length + '가지를 뽑았어요 · 확인 문제를 내는 중' });
+          if (K.quiz && typeof K.quiz === 'object' && !given) tell('quiz', { note: '확인 문제를 냈어요 · 썰을 고르는 중' });
+          if (Array.isArray(K.ideas) && K.ideas.length && !given) tell('ideas', { note: '썰 후보 ' + K.ideas.length + '개 중에서 골랐어요 · 썰을 짜는 중' });   /* 12/10 round 8: three candidate stories, one picked */
+          if (typeof K.plot === 'string' && K.plot.trim() && !given) tell('plot', { note: '썰을 짰어요 · 제목을 뽑는 중' });
+          if (typeof K.hook === 'string' && K.hook.trim() && typeof K.title === 'string' && K.title.trim() && !given) tell('title', { note: '「' + clampR(plainR(K.hook + ' ' + K.title), 30) + '」 첫 장면을 쓰는 중' });
+          let sc = Array.isArray(K.scenes) ? K.scenes : pj.at === 'scenes' ? pj.items : [];
+          if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [K.open].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
+          if (!sc.length) return;
+          const head = given ? Object.assign(headOf(K), headOf(given.head)) : headOf(K);
+          let all = sc;
+          if (given) { let more = sc; while (more.length && given.scenes.some((g) => sameScene(g, more[0]))) more = more.slice(1); all = given.scenes.concat(more); }
+          if (all.length <= sent) return;
+          let part = null;
+          try { part = cleanPage(Object.assign({}, head, { scenes: all }), pg.n, text, null, null, { partial: true }); } catch (e) { part = null; }
+          if (!part || part.skip || !part.scenes.length) return;
+          sent = all.length;
+          if (!promised) promised = slotsOf(head, all.length);   /* said once: the feed lays out this many pages */
+          else if (all.length > promised && !taken()) promised = Math.min(8, all.length);   /* nobody holds the count yet: it follows the story */
+          try { o.onPart({ data: part, got: part.scenes.length, slots: promised, raw: { head, scenes: all.slice(0, 8) } }); } catch (e) {}
+        });
+      } else raw = await askJSON(sample, prompt, po);
+      if (given) raw = joinGiven(given, raw);
+      raw = withOpen(raw);
+      data = cleanPage(raw, pg.n, text);
+      if (!data.skip && !data.brief && promised && taken()) { raw = fitSlots(raw, data, promised, pg.n, text); data = cleanPage(raw, pg.n, text); }
+      if (o.review && !data.skip && !data.brief) {
+        const r2 = await reviewStory(sample, raw, pg, text, po, taken() ? Math.max(1, typeof o.held === 'function' ? o.held() | 0 : 1) : 0);
+        if (r2 !== raw) {
+          let d2 = null;
+          try { d2 = cleanPage(r2, pg.n, text); } catch (x) { d2 = null; }
+          /* the reviewed story replaces the written one only if it is still the same size and brought no wrong sum of its own */
+          if (d2 && !d2.skip && !d2.brief && d2.scenes.length === data.scenes.length && !(d2.lint && !data.lint)) { raw = r2; data = d2; data.reviewed = r2.reviewed; }
+        }
+      }
+    } catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
+    if (data.skip) return { page: pg.n, skip: data.skip, usage: meter };
+    if (data.lint && !o.fix && !o.keepLint && !taken()) throw { code: 'bad_math', message: data.lint, usage: meter };
+    const out = { page: pg.n, data, usage: meter };
+    if (live || given) out.raw = { head: headOf(raw), scenes: arr(raw.scenes).slice(0, 8) };
+    return out;
+  }
+  /* the story was promised with S scenes (its first scenes are on screen and the feed has S pages for it): a story that
+     came out longer loses scenes from its middle (the opening and the ending stay), a shorter one gets a closing page
+     with the line to keep. Rare: the writer names the number itself (len) before it writes. */
+  function fitSlots(raw, data, S, n, text) {
+    const sc = arr(raw.scenes).filter((x) => x && typeof x === 'object');
+    const ok = sc.filter((x) => fixScene(x));
+    if (ok.length === S) return Object.assign({}, raw, { scenes: ok });
+    if (ok.length > S) return Object.assign({}, raw, { scenes: ok.slice(0, S - 1).concat([ok[ok.length - 1]]) });
+    const keep = plainR(raw.keep || data.keep || raw.easy || data.easy || data.name || ''), cut = [];
+    let rest = keep;
+    while (rest && cut.length < 3) { let k = rest.length <= 18 ? rest.length : Math.max(rest.lastIndexOf(' ', 18), 8); cut.push(rest.slice(0, k).trim()); rest = rest.slice(k).trim(); }
+    const pads = [];
+    for (let i = ok.length; i < S; i++) pads.push(i === ok.length ? { lines: ['시험 전에 볼 한 줄'].concat(cut.length ? cut : [clampR(plainR(data.name || ''), 18) || '여기까지']) } : { lines: ['여기까지가 이 쪽의 썰', '(다음 쪽으로 넘어감)'] });
+    return Object.assign({}, raw, { scenes: ok.concat(pads) });
+  }
+  /* what is left of a streamed answer that broke: its design and finished scenes ({head, scenes} or null) */
+  function pagePartial(text) {
+    const pj = partialJSON(text), K = pj.keys;
+    let sc = Array.isArray(K.scenes) ? K.scenes : pj.at === 'scenes' ? pj.items : [];
+    if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [K.open].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
+    return sc.length ? { head: headOf(K), scenes: sc.slice(0, 8) } : null;
+  }
+
+  /** 12/10 쪽마다 4단계 (Haiku 네 번, 쪽당 10원 안).
+      readPass({page, title, formulas?, signal, fresh?})  -> {page, skip | card, usage}          ① 해부
+      designPass({page, title, card, near?, prior?, opens?, signal, fresh?, fix?, prev?}) -> {page, design, usage}   ② 설계 (bad_design once: the caller asks again with fix = e.message and prev = e.design)
+      writePass({page, title, card, design, near?, learned?, signal, fresh?, fix?}) -> {page, data, usage}    ③ 집필 (bad_math once, like pagePass)
+      editPass({page, title, card, data, signal})          -> {page, data, changed, issues, lint, usage}     ④ 검수·수정 (never throws away a story: on any failure the story stays as written) */
+  async function chainCall(o, tag, build, images) {
+    const P = window.PROMPTS1203;
+    if (!P || !P.pageRead || !P.pageDesign || !P.pagePlot || !P.pageWrite || !P.pageEdit) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const given = await pageGiven(o, sample);
+    if (given.blank) return { given, meter, blank: true };
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: tag + ' p.' + given.pg.n };
+    if (o.fresh || o.fix) po.cache = false;
+    if (given.img && images !== false) po.images = [given.img];
+    try { return { given, meter, raw: await askJSON(sample, build(P, given), po) }; }
+    catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
+  }
+  async function readPass(o) {
+    o = o || {};
+    const r = await chainCall(o, '해부', (P, g) => P.pageRead({ n: g.pg.n, title: o.title || '', text: g.text, hasImage: !!g.img, formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [] }));
+    if (r.blank) return { page: r.given.pg.n, skip: '빈 쪽', usage: r.meter };
+    let card;
+    try { card = cleanCard(r.raw); } catch (e) { if (e && typeof e === 'object' && !e.usage) e.usage = r.meter; throw e; }
+    if (card.skip) return { page: r.given.pg.n, skip: card.skip, usage: r.meter };
+    return { page: r.given.pg.n, card, usage: r.meter };
+  }
+  /* ② the design call sees no photo: the card already holds what the picture says. What the machine check faults is
+     left on design.lint: the plot check (②b plotPass) is told and mends it together with the holes it finds itself.
+     With o.reask the old way stays: a faulted design throws {code:'bad_design', message, design} once (the caller asks
+     again with o.fix = message, or keeps e.design). */
+  async function designPass(o) {
+    o = o || {};
+    if (!o.card) throw { code: 'no_card', message: '해부 카드가 없어요' };
+    const r = await chainCall(o, '설계', (P, g) => P.pageDesign({ n: g.pg.n, title: o.title || '', text: g.text, card: cardForPrompt(o.card), near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 6) : [], fix: o.fix || '', prev: o.fix && o.prev ? designForPrompt(o.prev) : null }), false);
+    if (r.blank) return { page: r.given.pg.n, skip: '빈 쪽', usage: r.meter };
+    let design;
+    try { design = cleanDesign(r.raw); } catch (e) { if (e && typeof e === 'object' && !e.usage) e.usage = r.meter; throw e; }
+    const lint = lintDesign(design, o.card, { text: r.given.text, opens: o.opens });
+    if (lint.length && !o.fix && o.reask) throw { code: 'bad_design', message: lint.join(' / '), design, usage: r.meter };
+    if (lint.length) design.lint = lint;
+    return { page: r.given.pg.n, design, usage: r.meter };
+  }
+  /** ②b the plot check's answer on a design → { design, holes, changed, refused? }.
+      {"ok":true} or no holes: the design stays. Holes with a mended plan/map/cuts: the mended design replaces the first one,
+      unless the machine check faults it more than the first (then the first stays and the holes are only noted). */
+  function applyPlot(design, raw, card, o) {
+    const holes = arr(raw && raw.holes).slice(0, 8).map((x) => clampR(plainR(str(x)), 190)).filter(Boolean);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !holes.length) return { design, holes: [], changed: false };
+    const noted = Object.assign({}, design, { holes });
+    if (arr(raw.cuts).length < 3) return { design: noted, holes, changed: false };
+    let next;
+    try { next = cleanDesign({ ideas: design.ideas, pick: design.pick, why: design.why, form: design.form, plan: str(raw.plan) || design.plan, lesson: str(raw.lesson) || design.lesson, map: arr(raw.map).length ? raw.map : design.map, cuts: raw.cuts, hook: str(raw.hook) || design.hook, title: str(raw.title) || design.title }); }
+    catch (e) { return { design: noted, holes, changed: false }; }
+    const before = lintDesign(design, card, o), after = lintDesign(next, card, o);
+    if (after.length > before.length) return { design: noted, holes, changed: false, refused: after };
+    next.holes = holes;
+    if (after.length) next.lint = after;
+    return { design: next, holes, changed: true };
+  }
+  /* ②b 줄거리 점검·수선: a short call with only the card and the design (no page text, no photo, no examples). A fault at this
+     point costs one small call; the same fault found in the finished story cannot be mended scene by scene. A failed call
+     keeps the design as it was. */
+  async function plotPass(o) {
+    o = o || {};
+    const meter0 = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    if (!o.card || !o.design) return { page: o.page && o.page.n, design: o.design, holes: [], changed: false, usage: meter0 };
+    let r;
+    try { r = await chainCall(o, '점검', (P, g) => P.pagePlot({ n: g.pg.n, card: cardForPrompt(o.card), design: designForPrompt(o.design), lint: arr(o.design.lint) }), false); }
+    catch (e) { if (e && (e.name === 'AbortError' || e.code === 'aborted')) throw e; return { page: o.page && o.page.n, design: o.design, holes: [], changed: false, failed: (e && (e.code || e.message)) || 'error', usage: (e && e.usage) || meter0 }; }
+    if (r.blank) return { page: r.given.pg.n, design: o.design, holes: [], changed: false, usage: r.meter };
+    const ap = applyPlot(o.design, r.raw, o.card, { text: r.given.text, opens: o.opens });
+    return { page: r.given.pg.n, design: ap.design, holes: ap.holes, changed: ap.changed, refused: ap.refused || null, usage: r.meter };
+  }
+  async function writePass(o) {
+    o = o || {};
+    if (!o.card) throw { code: 'no_card', message: '해부 카드가 없어요' };
+    if (!o.design) throw { code: 'no_design', message: '설계도가 없어요' };
+    const r = await chainCall(o, '썰', (P, g) => P.pageWrite({ n: g.pg.n, title: o.title || '', text: g.text, hasImage: !!g.img, card: cardForPrompt(o.card), design: o.design, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 6) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], fix: o.fix || '' }));
+    if (r.blank) return { page: r.given.pg.n, skip: '빈 쪽', usage: r.meter };
+    let data;
+    try { data = cleanPage(r.raw, r.given.pg.n, r.given.text, o.card, o.design); } catch (e) { if (e && typeof e === 'object' && !e.usage) e.usage = r.meter; throw e; }
+    if (data.skip) return { page: r.given.pg.n, skip: data.skip, usage: r.meter };
+    if (data.lint && !o.fix) throw { code: 'bad_math', message: data.lint, usage: r.meter };
+    return { page: r.given.pg.n, data, usage: r.meter };
+  }
+  /* the design as the designer wrote it (asked again, it gets its first answer back and mends only what was faulted) */
+  const designForPrompt = (d) => ({ ideas: d.ideas, pick: d.pick, why: d.why, form: d.form, plan: d.plan, lesson: d.lesson || '', map: d.map, cuts: d.cuts, hook: d.hook, title: d.title });
+  /* the card as the writer and the editor see it (no engine-only fields) */
+  const cardForPrompt = (c) => ({ kind: c.kind, name: c.name, core: c.core, must: c.must, words: c.words, calc: c.calc, trap: c.trap, shape: c.shape });
+  async function editPass(o) {
+    o = o || {};
+    const meter0 = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    if (!o.card || !o.data) return { page: o.page && o.page.n, data: o.data, changed: 0, issues: [], lint: [], usage: meter0 };
+    const lint = lintStory(o.data, o.card);
+    let r;
+    try { r = await chainCall(o, '검수', (P, g) => P.pageEdit({ n: g.pg.n, title: o.title || '', text: g.text, hasImage: !!g.img, card: cardForPrompt(o.card), data: o.data, lint, plan: o.data.plan || '', cuts: (o.data.design && o.data.design.cuts) || [], lesson: (o.data.design && o.data.design.lesson) || '' })); }
+    catch (e) { if (e && (e.name === 'AbortError' || e.code === 'aborted')) throw e; return { page: o.page && o.page.n, data: o.data, changed: 0, issues: [], lint, failed: (e && (e.code || e.message)) || 'error', usage: (e && e.usage) || meter0 }; }
+    if (r.blank) return { page: r.given.pg.n, data: o.data, changed: 0, issues: [], lint, usage: r.meter };
+    let ap;
+    try { ap = applyEdit(o.data, r.raw, r.given.pg.n, r.given.text, o.card); } catch (e) { ap = { data: o.data, changed: 0, issues: [] }; }
+    return { page: r.given.pg.n, data: ap.data, changed: ap.changed, issues: ap.issues, refused: ap.refused || '', lint, left: ap.changed ? lintStory(ap.data, o.card) : lint, usage: r.meter };
+  }
+
   /* ---------------- short assembly (layout zones) ---------------- */
   const KIND_L = { c: '개념', q: '확인 문제', r: '정리' };
+
+  /* ---------------- 12/9 story short: beats with a caption and one engine-drawn screen ---------------- */
+  const beatMs = (b) => cl(700 + plain(b.cap).length * 90, 1700, 3400);
+  const mmss = (ms) => { const t = Math.round(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  function storyHTML(sh) {
+    const total = sh.beats.reduce((a, b) => a + beatMs(b), 0);
+    return `<div class="z-body st-body"><div class="st-frame"><div class="st-stage" aria-live="polite"></div><div class="st-over" aria-hidden="true"></div>
+      <div class="st-cap"><p></p></div></div>
+      <div class="st-bar"><span class="st-src"></span><span class="st-time">0:00 / ${mmss(total)}</span><i class="st-prog"><b></b></i></div>
+      <div class="st-ctl" hidden><button type="button" class="st-prev" aria-label="이전 장면">‹</button><button type="button" class="st-pp" aria-label="재생">▶</button><button type="button" class="st-next" aria-label="다음 장면">›</button></div>`;
+  }
+  /* the screen a beat shows: its own, or the last one before it */
+  function beatScreen(beats, i) { for (let k = i; k >= 0; k--) if (beats[k].v) return { v: beats[k].v, at: k }; return { v: null, at: 0 }; }
+  function screenHTML(v, beats, at, i) {
+    if (!v) return '';
+    if (v.type === 'stamp') return `<div class="sv sv-stamp"><div class="stp">${v.sub ? `<small>${esc(v.sub)}</small>` : ''}<b>${esc(v.t)}</b></div></div>`;
+    if (v.type === 'emoji') return `<div class="sv sv-emoji"><div class="em">${esc(v.e)}</div>${v.t ? `<p>${esc(v.t)}</p>` : ''}</div>`;
+    if (v.type === 'big') return `<div class="sv sv-big${v.bad ? ' bad' : ''}"><b>${esc(v.n)}</b>${v.t ? `<p>${esc(v.t)}</p>` : ''}</div>`;
+    if (v.type === 'formula') return `<div class="sv sv-formula">${v.title ? `<p class="ft">${esc(v.title)}</p>` : ''}<div class="f">${rich(/\$/.test(v.f) ? v.f : '$' + v.f + '$')}</div>${v.label ? `<span class="fl">${esc(v.label)}</span>` : ''}</div>`;
+    if (v.type === 'vs') return `<div class="sv sv-vs"><div class="vs-a${v.win === 'a' ? ' win' : ''}"><b>${esc(v.a)}</b>${v.an ? `<p>${esc(v.an)}</p>` : ''}</div><i>VS</i><div class="vs-b${v.win === 'b' ? ' win' : ''}"><b>${esc(v.b)}</b>${v.bn ? `<p>${esc(v.bn)}</p>` : ''}</div></div>`;
+    if (v.type === 'svg') return `<div class="sv sv-svg">${v.svg}</div>`;
+    if (v.type === 'list') {
+      /* the list stays; beats after it that carry {type:'list', on} or no screen move the light down the rows */
+      let on = v.on;
+      for (let k = at + 1; k <= i; k++) { const w = beats[k].v; if (w && w.type === 'list') on = w.on; else if (!w && on < v.items.length - 1) on++; }
+      return `<div class="sv sv-list">${v.title ? `<p class="lt">${esc(v.title)}</p>` : ''}${v.items.map((x, k) => `<div class="li${k === on ? ' on' : ''}${k < on ? ' did' : ''}"><i>✓</i>${esc(x)}</div>`).join('')}</div>`;
+    }
+    if (v.type === 'chat') {
+      /* a run of chat beats builds one conversation */
+      let k0 = at; while (k0 > 0 && beats[k0 - 1].v && beats[k0 - 1].v.type === 'chat') k0--;
+      const msgs = []; for (let k = k0; k <= i; k++) if (beats[k].v && beats[k].v.type === 'chat') msgs.push(beats[k].v);
+      return `<div class="sv sv-chat">${msgs.slice(-3).map((m, k, a) => `<div class="msg${m.me ? ' me' : ''}${k === a.length - 1 ? ' new' : ''}">${m.me ? '' : `<span class="av">${esc(m.who.slice(0, 1))}</span>`}<div><small>${esc(m.who)}${m.role ? ' · ' + esc(m.role) : ''}</small><p>${rich(m.t)}</p></div></div>`).join('')}</div>`;
+    }
+    return '';
+  }
+  function storyWire(el, sh, ctx) {
+    const B = sh.beats, dur = B.map(beatMs), total = dur.reduce((a, b) => a + b, 0);
+    const stage = el.querySelector('.st-stage'), cap = el.querySelector('.st-cap p'), prog = el.querySelector('.st-prog b'), time = el.querySelector('.st-time'), pp = el.querySelector('.st-pp');
+    const S = { i: -1, t: 0, playing: false, timer: 0, raf: 0, key: '', rate: 1 };
+    const startOf = (i) => dur.slice(0, i).reduce((a, b) => a + b, 0);
+    function show(i) {
+      S.i = i;
+      const sc = beatScreen(B, i);
+      const key = sc.at + ':' + (sc.v && (sc.v.type === 'list' || sc.v.type === 'chat') ? i : '');
+      const html = screenHTML(sc.v, B, sc.at, i);
+      if (sc.v && (sc.v.type === 'list') && S.key.split(':')[0] === String(sc.at) && stage.firstElementChild) {
+        const tmp = document.createElement('div'); tmp.innerHTML = html;
+        const rows = stage.querySelectorAll('.li'), nrows = tmp.querySelectorAll('.li');
+        rows.forEach((r, k) => { r.className = nrows[k] ? nrows[k].className : r.className; });
+      } else if (key !== S.key) {
+        stage.innerHTML = html;
+        const f = stage.firstElementChild; if (f) { f.classList.add('in'); }
+      }
+      S.key = key;
+      cap.innerHTML = rich(B[i].cap);
+      cap.parentNode.classList.toggle('t-red', B[i].tone === 'red'); cap.parentNode.classList.toggle('t-yellow', B[i].tone === 'yellow');
+      { const ov = el.querySelector('.st-over'); if (ov) { ov.textContent = B[i].big || ''; ov.classList.remove('in'); if (B[i].big) { void ov.offsetWidth; ov.classList.add('in'); } } }
+      cap.parentNode.classList.remove('in'); void cap.offsetWidth; cap.parentNode.classList.add('in');
+    }
+    function paint(t) {
+      prog.style.width = (100 * cl(t / total, 0, 1)).toFixed(1) + '%';
+      time.textContent = mmss(t) + ' / ' + mmss(total);
+    }
+    function stop() { S.playing = false; clearTimeout(S.timer); cancelAnimationFrame(S.raf); pp.textContent = S.t >= total - 1 ? '↺' : '▶'; pp.setAttribute('aria-label', '재생'); el.classList.remove('st-on'); }
+    function run() {
+      clearTimeout(S.timer); cancelAnimationFrame(S.raf);
+      if (S.t >= total - 1) { S.t = 0; }
+      S.playing = true; pp.textContent = '❚❚'; pp.setAttribute('aria-label', '멈춤'); el.classList.add('st-on');
+      let i = 0; while (i < B.length - 1 && startOf(i + 1) <= S.t) i++;
+      if (i !== S.i) show(i);
+      /* the clock adds real time × speed each frame, so 2배속 and ±5초 never need a restart */
+      let last = performance.now();
+      const tick = (now) => {
+        if (!S.playing) return;
+        if (!el.isConnected) { stop(); return; }
+        S.t = Math.min(total, S.t + Math.max(0, now - last) * S.rate); last = now; paint(S.t);
+        let j = 0; while (j < B.length - 1 && startOf(j + 1) <= S.t) j++;
+        if (j !== S.i) show(j);
+        if (S.t >= total) { stop(); paint(total); if (ctx.onStoryEnd) try { ctx.onStoryEnd(el); } catch (e) {} return; }
+        S.raf = requestAnimationFrame(tick);
+      };
+      S.raf = requestAnimationFrame(tick);
+    }
+    function jump(i) { i = cl(i, 0, B.length - 1); S.t = startOf(i); show(i); paint(S.t); if (S.playing) run(); }
+    pp.addEventListener('click', (e) => { e.stopPropagation(); if (S.playing) stop(); else run(); });
+    el.querySelector('.st-prev').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i - (S.t - startOf(S.i) > 900 ? 0 : 1)); });
+    el.querySelector('.st-next').addEventListener('click', (e) => { e.stopPropagation(); jump(S.i + 1); });
+    /* 12/9 owner: no buttons, the usual video gestures.
+         tap                         play / pause
+         double tap, left half       5초 뒤로      double tap, right half      5초 앞으로
+         hold                        pause while held
+         hold, right side top/bottom 2배속 while held
+       A drag cancels the hold so swiping (원본 PDF, next short) still works. No heart: the comment system is gone. */
+    const frame = el.querySelector('.st-frame') || el;
+    function badge(cls, text, ms) {
+      let b = frame.querySelector('.st-gs.' + cls.split(' ')[0]);
+      if (!b) { b = document.createElement('div'); b.className = 'st-gs ' + cls; b.setAttribute('aria-hidden', 'true'); frame.appendChild(b); }
+      b.className = 'st-gs ' + cls; b.textContent = text; b.classList.remove('in'); void b.offsetWidth; b.classList.add('in');
+      clearTimeout(b._t); if (ms) b._t = setTimeout(() => b.remove(), ms);
+      return b;
+    }
+    function seek(d) {
+      S.t = cl(S.t + d, 0, total);
+      let i = 0; while (i < B.length - 1 && startOf(i + 1) <= S.t) i++;
+      if (i !== S.i) show(i);
+      paint(S.t);
+      if (S.t >= total - 1) { S.t = total; const was = S.playing; stop(); paint(total); if (was && ctx.onStoryEnd) try { ctx.onStoryEnd(el); } catch (e) {} }
+      else if (!S.playing) { pp.textContent = '▶'; }
+    }
+    const zoneOf = (e) => {
+      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / (r.width || 1), y = (e.clientY - r.top) / (r.height || 1);
+      return { right: x >= 0.5, fast: x >= 0.6 && (y <= 0.42 || y >= 0.58) };
+    };
+    let hold = 0, held = '', wasPlaying = false, tapT = 0, lastUp = 0, lastSide = null, sx = 0, sy = 0, moved = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, a, input, .tgcmt, .tgch')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return; /* gestures: primary button only */
+      sx = e.clientX; sy = e.clientY; moved = false; held = '';
+      const z = zoneOf(e);
+      clearTimeout(hold);
+      hold = setTimeout(() => {
+        if (moved) return;
+        clearTimeout(tapT); lastUp = 0;
+        wasPlaying = S.playing;
+        if (z.fast) { held = 'fast'; S.rate = 2; el.classList.add('st-fast'); badge('rate', '2배속 ▶▶', 0); if (!S.playing) run(); }
+        else if (S.playing) { held = 'pause'; stop(); el.classList.add('st-held'); }
+      }, 380);
+    });
+    el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) { moved = true; clearTimeout(hold); } });
+    const release = (e) => {
+      clearTimeout(hold);
+      if (held === 'fast') { held = ''; S.rate = 1; el.classList.remove('st-fast'); const b = frame.querySelector('.st-gs.rate'); if (b) b.remove(); return; }
+      if (held === 'pause') { held = ''; el.classList.remove('st-held'); if (wasPlaying) run(); return; }
+      if (moved || !e || e.type !== 'pointerup' || e.target.closest('button, a, input, .tgcmt, .tgch')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const now = Date.now(), right = zoneOf(e).right;
+      if (now - lastUp < 320 && lastSide === right) {            /* double tap: 5 seconds back or ahead */
+        clearTimeout(tapT); lastUp = now;                         /* a third quick tap seeks again, like a video player */
+        seek(right ? 5000 : -5000);
+        badge(right ? 'seek r' : 'seek l', right ? '5초 ▶▶' : '◀◀ 5초', 620);
+        return;
+      }
+      lastUp = now; lastSide = right;
+      clearTimeout(tapT);
+      tapT = setTimeout(() => { lastUp = 0; if (S.playing) stop(); else run(); }, 320);
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    /* a long press on a phone asks for the context menu just when the hold gesture begins: the hold wins */
+    let downAt = 0;
+    el.addEventListener('pointerdown', () => { downAt = Date.now(); }, true);
+    el.addEventListener('contextmenu', (e) => { if (held || (e.pointerType && e.pointerType !== 'mouse') || Date.now() - downAt > 300) { if (!e.target.closest('a, input, textarea')) e.preventDefault(); } });
+    show(0); paint(0);
+    ctx.story = { run, stop, seek, total, S };
+    ctx.play.push(() => { S.t = 0; run(); });
+    /* only the short on screen plays */
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((es) => es.forEach((en) => { if (!en.isIntersecting && S.playing) stop(); else if (en.isIntersecting && en.intersectionRatio > 0.6 && !S.playing && el.classList.contains('play') && S.t > 0 && S.t < total - 1) run(); }), { threshold: [0, 0.6] });
+      io.observe(el);
+    }
+  }
   function renderShort(sh, i, ctx0) {
+    if (sh && sh.scene) return renderRead(sh, i, ctx0);
     const ctx = Object.assign({ after: [], play: [], anims: [] }, ctx0 || {});
     const el = document.createElement('section');
     el.className = 'short k-' + sh.k + ' pre';
+    if (sh.look) {
+      const L = sh.look, st = [];
+      if (L.bg) st.push('--sh-bg:' + L.bg);
+      if (L.title) st.push('--sh-yel:' + L.title);
+      if (L.hook) st.push('--sh-ink:' + L.hook);
+      if (L.panel) st.push('--sh-panel:' + L.panel);
+      if (L.accent) st.push('--lk-accent:' + L.accent);
+      if (st.length) el.setAttribute('style', st.join(';'));
+      el.classList.add('has-look'); if (L.order === 'words') el.classList.add('lk-words');
+    }
     el.dataset.i = i;
     const isQ = sh.k === 'q';
     const titleSrc = isQ ? (sh.quiz.q || (sh.quiz.type === 'ox' ? sh.quiz.q : '') || sh.title) : sh.title;
@@ -1718,11 +3297,12 @@
     const extras = isQ ? '' : (sh.an ? `<div class="z-ana" data-x="1"><span class="ana-k">비유</span><span class="ana-t">${rich(sh.an.t)}</span>${sh.an.limit ? `<span class="ana-lim"><b>여기까진 달라요</b>${rich(sh.an.limit.replace(/^여기까진 달라요\s*[:·]?\s*/, ''))}</span>` : ''}</div>` : '') +
       (sh.extra ? `<p class="z-extra" data-x="1"><span>자료 밖</span>${rich(sh.extra)}</p>` : '') +
       (sh.keep ? `<div class="z-keep" data-x="1"><span class="kp-k">기억할 것</span><b class="kp-t">${rich(sh.keep)}</b></div>` : '');
-    const showLines = !isQ && (sh.lines.length || extras);
+    const showLines = !isQ && !sh.beats && (sh.lines.length || extras);
+    if (sh.beats && !isQ) { vis = ''; el.classList.add('st-short'); }
     el.innerHTML = `<div class="tge-pile"><div class="card">
       <div class="z-meta"><span class="s-no">${no}</span><span class="s-kind">${isQ && sh.quiz.n ? `기출 ${sh.quiz.n}번 · ` : ''}${KIND_L[sh.k] || ''}</span>${sh.tag ? `<span class="sticker" data-a="rise" style="--d:${t0 + 200}ms"><span class="wob">${esc(sh.tag)}</span></span>` : ''}</div>
       <div class="z-title">${!isQ && sh.hook ? `<p class="s-hook" data-a="rise" style="--d:0ms">${rich(sh.hook)}</p>` : ''}<h2 class="s-title">${titleHTML}</h2></div>
-      <div class="z-body"><div class="z-vis"><div class="vis-in vt-${sh.v ? sh.v.type : isQ ? 'quiz' : 'none'}">${vis}</div></div>
+      ${sh.beats && !isQ ? storyHTML(sh) : `<div class="z-body"><div class="z-vis"><div class="vis-in vt-${sh.v ? sh.v.type : isQ ? 'quiz' : 'none'}">${vis}</div></div>`}
       ${showLines ? `<div class="z-lines">${sh.lines.map((l, k) => `<p class="${k ? '' : 'l0'}" data-a="rise">${rich(l)}</p>`).join('')}${extras}</div>` : ''}</div>
       <div class="z-foot">${sh.think && sh.think.length ? '<button type="button" class="chip-btn think-btn">생각 보기</button>' : ''}${sh.src ? `<button type="button" class="chip-btn src-chip">원문 p.${sh.src.p}</button>` : ''}${ctx.example ? '<span class="ex-mark">예시</span>' : ''}<span class="tge-mark">StudyT<i>o</i>k</span></div>
     </div></div>`;
@@ -1761,6 +3341,7 @@
       const s = sheet(el, `<div class="sh-h"><span>원문 p.${sh.src.p}</span></div>${sh.src.q ? `<blockquote class="sh-quote">${esc(sh.src.q)}<cite>자료 ${sh.src.p}쪽</cite></blockquote>` : ''}<button type="button" class="sh-btn">닫기</button>`);
       s && s.querySelector('.sh-btn').addEventListener('click', () => s._close());
     });
+    if (sh.beats && !isQ) { storyWire(el, sh, ctx); ctx.entranceEnd = ctx.story.total; }
     el._tg = ctx;
     el._short = sh;
     el.addEventListener('tg:refit', () => fit(el));
@@ -1776,7 +3357,19 @@
   }
 
   /* fit: title type scale, then the visual zone. Nothing may clip; no text under 12px. */
+  /* 12/10: a scene measured before its web font arrived keeps a size that no longer fits once the font swaps in
+     (a big number ran off the frame). Measuring starts the font load, so: if fonts are still loading after a fit,
+     fit once more when they are in. */
+  function refitOnFonts(el) {
+    try {
+      const F = document.fonts;
+      if (!F || !F.ready || typeof F.ready.then !== 'function' || el._fontFit || F.status !== 'loading') return;
+      el._fontFit = 1;
+      F.ready.then(() => { el._fontFit = 0; if (el.isConnected) { try { fit(el); } catch (e) {} } });
+    } catch (e) {}
+  }
   function fit(el) {
+    if (el.classList.contains('rd-short')) { fitRead(el); refitOnFonts(el); return; }
     const card = el.querySelector('.card');
     if (!card || !card.offsetHeight) return;
     const sh = el._short || {};
@@ -1890,6 +3483,7 @@
     el.classList.remove('play', 'done');
     el.classList.add('pre');
     const ctx = el._tg || {};
+    if (ctx.story) ctx.story.stop();
     (ctx.anims || []).forEach((a) => { try { a.cancel(); } catch (e) {} });
     ctx.anims = [];
     (ctx.raf || []).forEach((id) => cancelAnimationFrame(id));
@@ -2178,6 +3772,61 @@
     return out;
   }
   function salvageArray(text, key) { if (!text) return []; const k = text.indexOf('"' + key + '"'); if (k < 0) return []; const at = text.indexOf('[', k); return at < 0 ? [] : scanObjects(text, at); }
+  /* 12/10 owner: "첫 쇼츠는 진짜 순식간에 만들 수 있어야". A page's answer is read while it is still being written:
+     partialJSON(text) → { keys: every top-level pair that is already complete, at: the key whose array is being
+     written (or null), items: the finished elements of that array, done: the object was closed }.
+     The text is scanned from the start each time (a page's answer is a few KB), so it keeps no state. */
+  function partialJSON(text) {
+    const s = String(text || ''), n = s.length, out = { keys: {}, at: null, items: [], done: false };
+    let i = s.indexOf('{');
+    if (i < 0) return out;
+    i++;
+    const ws = () => { while (i < n && /\s/.test(s[i])) i++; };
+    const val = (j) => {   /* end (exclusive) of the complete JSON value that starts at j, or -1 */
+      if (j >= n) return -1;
+      const c = s[j];
+      if (c === '"') { for (let k = j + 1; k < n; k++) { const d = s[k]; if (d === '\\') { k++; continue; } if (d === '"') return k + 1; } return -1; }
+      if (c === '{' || c === '[') {
+        let depth = 0, inS = false;
+        for (let k = j; k < n; k++) {
+          const d = s[k];
+          if (inS) { if (d === '\\') k++; else if (d === '"') inS = false; continue; }
+          if (d === '"') inS = true; else if (d === '{' || d === '[') depth++; else if (d === '}' || d === ']') { depth--; if (!depth) return k + 1; }
+        }
+        return -1;
+      }
+      let k = j; while (k < n && !/[,}\]\s]/.test(s[k])) k++;
+      return k < n && k > j ? k : -1;   /* a number or a word is complete once something follows it */
+    };
+    for (let guard = 0; guard < 200; guard++) {
+      ws(); if (i >= n) break;
+      if (s[i] === '}') { out.done = true; break; }
+      if (s[i] === ',') { i++; continue; }
+      if (s[i] !== '"') break;
+      const ke = val(i); if (ke < 0) break;
+      let key; try { key = JSON.parse(s.slice(i, ke)); } catch (e) { break; }
+      i = ke; ws(); if (i >= n || s[i] !== ':') break;
+      i++; ws(); if (i >= n) break;
+      const ve = val(i);
+      if (ve < 0) {
+        if (s[i] === '[') {
+          out.at = key;
+          let j = i + 1;
+          for (let g2 = 0; g2 < 60; g2++) {
+            while (j < n && /[\s,]/.test(s[j])) j++;
+            if (j >= n || s[j] === ']') break;
+            const ee = val(j); if (ee < 0) break;
+            try { out.items.push(JSON.parse(s.slice(j, ee))); } catch (e) { break; }
+            j = ee;
+          }
+        }
+        break;
+      }
+      try { out.keys[key] = JSON.parse(s.slice(i, ve)); } catch (e) { break; }
+      i = ve;
+    }
+    return out;
+  }
   function parseJSONLoose(t) {
     t = String(t || '').trim();
     try { return JSON.parse(t); } catch (e) {}
@@ -2188,6 +3837,18 @@
   /* owner 12/7: every engine call asks for Haiku (cost + no timeouts); modelTier stays in the options as the fallback for hosts that only take a tier */
   const MODEL = 'claude-haiku-5-5';
   const PLAN_SPLIT = 5, PLAN_SPLIT_MODEL = 'claude-sonnet-5-5'; /* owner 12/9: Sonnet 설계자 5명이 쪽을 나눠 동시에 (처음엔 3명) */
+  /* owner 12/9 (요금제 1쪽 1크레딧, 4,900원 = 200쪽): 판매용은 가벼운 모드. 자료 한 범위(최대 100쪽)에 설계 1번(Sonnet, Gemini 키가
+     있으면 서버가 Gemini로), 숏폼 1편이 약 4쪽을 맡고 제작은 Haiku. ?full=1 이면 예전처럼 쪽마다 1편 + 설계자 5명. */
+  const LIGHT = !(typeof location !== 'undefined' && /[?&]full=1\b/.test(location.search || ''));
+  const LIGHT_POOL = 16; /* 쪽마다 설계자: 한 번에 16명까지 동시에 */
+  /* run fn over items with at most n in flight; results keep item order */
+  async function pool(items, n, fn) {
+    const out = new Array(items.length); let next = 0;
+    async function lane() { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, lane));
+    return out;
+  }
+  const LIGHT_PER = 4, LIGHT_MODEL = 'claude-haiku-5-5'; /* owner 12/9: "설계도 하이쿠가 다 하자" (default tier, Gemini 안 거침) */
   const PLAN_MODEL = 'claude-opus-5-5'; /* owner 12/9: 설계는 Opus(effort low, 서버가 정함), 제작은 Haiku */
   /* owner 12/4 사용 기록: sample() does not report usage, so every call is metered as an estimate (추정):
      tokens ≈ ASCII/4 + other chars×0.8 (the bundle's own estimator), photos ≈ 1,600 tokens each, thinking not counted.
@@ -2210,22 +3871,79 @@
     m.usd = Math.round(((m.usd || 0) + (inp * pr[0] + outp * pr[1]) / 1e6) * 1e6) / 1e6;
     m.model = model; m.est = true;
   }
+  /* 12/9 owner: "아티팩트 오른쪽에 별도의 디버그 창" — every Claude call is announced as a window 'st-ai' event
+     (start / end / error, with its tag, time, size and estimated cost) for tg-debug.js. Nothing is sent anywhere. */
+  let AI_SEQ = 0;
+  function aiEv(d) { try { window.dispatchEvent(new CustomEvent('st-ai', { detail: d })); } catch (e) {} }
   async function askJSON(sample, prompt, o) {
     o = Object.assign({ model: MODEL }, o || {});
     const meter = o.meter; delete o.meter;
+    const tag = o.tag || ''; delete o.tag;
     const nImg = arr(o.images).length;
+    const id = ++AI_SEQ, t0 = Date.now(), mine = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const add = (mdl, out, rl) => { meterAdd(meter, mdl, prompt, out, nImg, rl); meterAdd(mine, mdl, prompt, out, nImg, rl); };
+    aiEv({ id, ev: 'start', tag, model: o.model, tier: o.modelTier || '', inBytes: typeof prompt === 'string' ? utf8(prompt) : 0, imgs: nImg, t: t0 });
+    const end = (v, mdl) => aiEv({ id, ev: 'end', tag, model: mdl || o.model, ms: Date.now() - t0, usd: mine.usd, inTok: mine.input, outTok: mine.output, real: !!mine.real, out: v });
     let real = null, realModel = '';
     o.onUsage = (u, mdl) => { real = u; realModel = mdl || ''; };
-    if (typeof sample.json === 'function') {
-      let v;
-      try { v = await sample.json(prompt, o); }
-      catch (e) { if (e && (real || (e.code === 'invalid_json' && e.text))) meterAdd(meter, realModel || o.model, prompt, e.text || '', nImg, real); throw e; }
-      meterAdd(meter, realModel || o.model, prompt, JSON.stringify(v), nImg, real);
+    try {
+      if (typeof sample.json === 'function') {
+        let v;
+        try { v = await sample.json(prompt, o); }
+        catch (e) { if (e && (real || (e.code === 'invalid_json' && e.text))) add(realModel || o.model, e.text || '', real); throw e; }
+        add(realModel || o.model, JSON.stringify(v), real);
+        end(v, realModel);
+        return v;
+      }
+      const r = await sample(prompt, o);
+      add(realModel || (r && r.modelApplied) || o.model, r && r.text, real || (r && r.usage));
+      const v = parseJSONLoose(r && r.text);
+      end(v, realModel || (r && r.modelApplied));
       return v;
+    } catch (e) {
+      aiEv({ id, ev: 'error', tag, ms: Date.now() - t0, usd: mine.usd, code: e && (e.code || e.name || ''), message: e && e.message ? String(e.message).slice(0, 200) : '', text: e && e.text ? String(e.text).slice(0, 3000) : '' });
+      throw e;
     }
-    const r = await sample(prompt, o);
-    meterAdd(meter, realModel || (r && r.modelApplied) || o.model, prompt, r && r.text, nImg, real || (r && r.usage));
-    return parseJSONLoose(r && r.text);
+  }
+  /* the same call, read while it is written: sample(prompt, {onText}) hands over the whole answer so far each time.
+     onPartial(text) is called as it grows. The debug window gets the time to the first letter (ttft) and the speed. */
+  async function askStream(sample, prompt, o, onPartial) {
+    o = Object.assign({ model: MODEL }, o || {});
+    const meter = o.meter; delete o.meter;
+    const tag = o.tag || ''; delete o.tag;
+    const nImg = arr(o.images).length;
+    const id = ++AI_SEQ, t0 = Date.now(), mine = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const add = (mdl, out, rl) => { meterAdd(meter, mdl, prompt, out, nImg, rl); meterAdd(mine, mdl, prompt, out, nImg, rl); };
+    aiEv({ id, ev: 'start', tag, model: o.model, tier: o.modelTier || '', inBytes: typeof prompt === 'string' ? utf8(prompt) : 0, imgs: nImg, t: t0, stream: true });
+    let real = null, realModel = '', last = '', t1 = 0, lastEv = 0;
+    o.onUsage = (u, mdl) => { real = u; realModel = mdl || ''; };
+    o.onText = (p) => {
+      const t = p && typeof p.text === 'string' ? p.text : '';
+      if (t.length <= last.length) return;
+      last = t;
+      const now = Date.now();
+      if (!t1) t1 = now;
+      if (now - lastEv > 400) { lastEv = now; aiEv({ id, ev: 'text', tag, ms: now - t0, ttft: t1 - t0, chars: t.length, outTok: estTok(t) }); }
+      try { onPartial(t); } catch (e) { /* a reader that throws never breaks the call */ }
+    };
+    try {
+      const r = await sample(prompt, o);
+      const text = (r && typeof r.text === 'string' && r.text) || last;
+      if (text.length > last.length) { last = text; if (!t1) t1 = Date.now(); try { onPartial(text); } catch (e) {} }
+      add(realModel || (r && r.modelApplied) || o.model, text, real || (r && r.usage));
+      let v;
+      try { v = parseJSONLoose(text); }
+      catch (e) { throw { code: 'invalid_json', text, truncated: !!(r && r.truncated) }; }
+      const ms = Date.now() - t0;
+      aiEv({ id, ev: 'end', tag, model: realModel || (r && r.modelApplied) || o.model, ms, ttft: t1 ? t1 - t0 : ms, usd: mine.usd, inTok: mine.input, outTok: mine.output, real: !!mine.real, out: v, stream: true });
+      return v;
+    } catch (e) {
+      /* what was written before the call broke was paid for, and its finished scenes can still be used */
+      if (e && typeof e === 'object') { try { if (!e.text && last) e.text = last; } catch (x) { /* frozen */ } }
+      if (!mine.calls && last) add(realModel || o.model, last, real);
+      aiEv({ id, ev: 'error', tag, ms: Date.now() - t0, ttft: t1 ? t1 - t0 : 0, usd: mine.usd, code: e && (e.code || e.name || ''), message: e && e.message ? String(e.message).slice(0, 200) : '', text: last ? last.slice(0, 3000) : (e && e.text ? String(e.text).slice(0, 3000) : '') });
+      throw e;
+    }
   }
   function repeatedLines(pages) {
     const count = {};
@@ -2240,7 +3958,21 @@
     if (n >= 3) Object.keys(count).forEach((k) => { if (count[k] >= Math.max(3, n * 0.5)) rep.add(k); });
     return rep;
   }
-  function pageText(p, rep) { return String(p.text || '').split('\n').filter((l) => !rep.has(l.trim().replace(/\d+/g, '#'))).join('\n').replace(/[ \t]{2,}/g, ' ').trim(); }
+  /* a running header can come glued to the page's own first line ("제2장 재무제표, 세금, 현금흐름부채와 자기자본"): cut the
+     repeated part off the front of the first lines instead of keeping the whole line */
+  const repRx = (k) => new RegExp('^\\s*' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/#/g, '\\d+') + '\\s*(?:[|·:\\-]\\s*)?');
+  function pageText(p, rep) {
+    rep = rep || new Set();
+    const keys = rep.size ? Array.from(rep).filter((k) => k.replace(/[#\s|]/g, '').length >= 6).sort((x, y) => y.length - x.length) : [];
+    let seen = 0;
+    return String(p.text || '').split('\n').map((l) => {
+      const t = l.trim(); if (!t) return l;
+      const nl = t.replace(/\d+/g, '#');
+      if (rep.has(nl)) return null;
+      if (seen++ < 2) for (const k of keys) if (nl.length > k.length + 1 && nl.startsWith(k)) { const cut = t.replace(repRx(k), ''); if (cut && cut.length < t.length) return cut; }
+      return l;
+    }).filter((l) => l != null).join('\n').replace(/[ \t]{2,}/g, ' ').trim();
+  }
   /* material text for pages under a byte budget; prio pages stay whole */
   function material(pages, budgetBytes, rep, prio, sent) {
     prio = prio || []; sent = sent || [];
@@ -2289,7 +4021,7 @@
       seen.add(id);
       const pages = arr(c.pages).map((p) => parseInt(p, 10)).filter((p) => pageNums.includes(p));
       const w = parseInt(c.weight, 10);
-      plan.concepts.push({ id, name: s(c.name || c.title, 22), full: s(c.full, 60), what: s(c.what, 140), def: s(c.def, 160), keep: s(c.keep, 28), confuse: s(c.confuse, 90), trap: s(c.trap, 60), exam: s(c.exam, 60), hook: s(c.hook, 60), hookType: s(c.hookType, 6), answer: s(c.answer, 80), fun: s(c.fun, 70), analogy: s(c.analogy, 100), limit: s(c.limit, 60), how: s(c.how, 160), visual: s(c.visual, 220), motion: s(c.motion, 120), weight: w >= 1 && w <= 3 ? w : 2, pages: pages.slice(0, 6), qs: [...new Set(arr(c.qs).map((q) => parseInt(q, 10)).filter((q) => q > 0 && q < 1000))].slice(0, 60), span: s(c.span, 40), count: Math.max(0, Math.min(99, parseInt(c.count, 10) || 0)) });
+      plan.concepts.push({ id, name: s(c.name || c.title, 22), full: s(c.full, 60), what: s(c.what, 140), def: s(c.def, 160), keep: s(c.keep, 28), confuse: s(c.confuse, 90), trap: s(c.trap, 60), exam: s(c.exam, 60), hook: s(c.hook, 60), hookType: s(c.hookType, 6), answer: s(c.answer, 80), fun: s(c.fun, 70), analogy: s(c.analogy, 100), limit: s(c.limit, 60), how: s(c.how, 160), visual: s(c.visual, 220), motion: s(c.motion, 120), story: c.story && typeof c.story === 'object' ? { who: s(c.story.who, 20), scene: s(c.story.scene, 70), twist: s(c.story.twist, 60), hook: s(c.story.hook, 40) } : (typeof c.story === 'string' ? { scene: s(c.story, 70) } : undefined), weight: w >= 1 && w <= 3 ? w : 2, pages: pages.slice(0, 6), qs: [...new Set(arr(c.qs).map((q) => parseInt(q, 10)).filter((q) => q > 0 && q < 1000))].slice(0, 60), span: s(c.span, 40), count: Math.max(0, Math.min(99, parseInt(c.count, 10) || 0)) });
     });
     plan.concepts = plan.concepts.slice(0, 60);
     /* 12/9 owner: every page is covered. A page with nothing to learn (표지·목차·빈 쪽) comes back in skip with a reason
@@ -2543,6 +4275,10 @@
   function normPages(list) {
     return arr(list).filter((p) => p && p.n > 0).map((p) => ({ n: p.n | 0, text: String(p.text || ''), imageBlob: p.imageBlob || null, fig: !!(p.fig && p.imageBlob), chars: String(p.text || '').replace(/\s/g, '').length })).sort((a, b) => a.n - b.n);
   }
+  function lightCount(nPages) {
+    const n = Math.max(1, Math.round(nPages / LIGHT_PER));
+    return { per: LIGHT_PER, n, max: Math.min(50, Math.ceil(n * 1.3) + 1) };
+  }
   /* contiguous ranges of about equal text, each at least 3 pages; short materials stay whole */
   function splitPages(pages, n) {
     const total = pages.reduce((t, p) => t + Math.max(p.chars, p.imageBlob ? 600 : 0), 0);
@@ -2575,7 +4311,7 @@
       plan.concepts.push(cc);
       if (key) byName[key] = { c: cc, k };
     }));
-    plan.concepts = plan.concepts.slice(0, 60);
+    plan.concepts = plan.concepts.slice(0, 200);
     const cov = new Set(plan.concepts.flatMap((c) => c.pages));
     plan.skip = list.flatMap((x) => x.skip || []).filter((x) => !cov.has(x.p));
     return plan;
@@ -2603,27 +4339,28 @@
         const grp = scans.slice(i, i + maxImg);
         if (o.onStatus) try { o.onStatus(`손글씨·스캔 쪽 읽는 중 ${Math.floor(i / maxImg) + 1}/${Math.ceil(scans.length / maxImg)}`); } catch (e) {}
         let res;
-        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob), meter }); }
+        try { res = await askJSON(sample, P.transcribe({ pages: grp.map((p) => p.n), figs: grp.filter((p) => p.fig).map((p) => p.n) }), { signal: o.signal, model: MODEL, modelTier: 'default', images: grp.map((p) => p.imageBlob), meter, tag: '사진 읽기 p.' + grp.map((p) => p.n).join(',') }); }
         catch (e) { if (e && e.code === 'invalid_json' && e.text) res = { pages: salvageArray(e.text, 'pages') }; else if (e && e.code === 'cancelled') throw e; else res = { pages: [] }; }
         arr(res && res.pages).forEach((it) => { const pg = grp.find((p) => p.n === parseInt(it && it.p, 10)); if (pg && it.text) { const got = String(it.text).slice(0, 9000); pg.text = pg.fig && pg.text.trim() ? (pg.text.trim() + '\n[사진에서 읽은 내용]\n' + got).slice(0, 12000) : got; pg.chars = pg.text.replace(/\s/g, '').length; pg.ocr = true; } });
       }
       scans = scans.filter((p) => !p.ocr);
     }
-    if (!pages.some((p) => p.chars >= 1) && !scans.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
+    if (!o.prepPage && !pages.some((p) => p.chars >= 1) && !scans.length) throw { code: 'no_text', message: '이 범위에서 읽을 수 있는 글자가 없어요' };
     const rep = repeatedLines(pages);
+    const ctxOut = { sample, pages, rep, maxImg, maxBytes };
     /* one designer reads a range of pages and returns a cleaned plan for it */
     async function designOne(sub, part, model, onText) {
-      const subScans = scans.filter((p) => sub.includes(p));
+      const subScans = o.prepPage ? sub.filter((p) => p.imageBlob && (p.chars < 40 || p.fig) && !p.ocr) : scans.filter((p) => sub.includes(p)); /* prepPage: each page's photo is made in its own lane */
       const imgPages = maxImg ? subScans.slice(0, maxImg) : [];
       const skipped = subScans.filter((p) => !imgPages.includes(p) && p.chars < 40).map((p) => p.n);
-      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part };
+      const args = { title: o.title || '', pageFrom: sub[0].n, pageTo: sub[sub.length - 1].n, material: '', imagePages: imgPages.map((p) => p.n), figPages: imgPages.filter((p) => p.fig).map((p) => p.n), figRead: sub.filter((p) => p.fig && !imgPages.includes(p)).map((p) => p.n), skipped, trimmed: false, part, light: LIGHT ? (sub.length === 1 ? { per: 1, n: 1, max: 2 } : lightCount(sub.length)) : null };
       const fixed = utf8(P.plan(Object.assign({}, args, { trimmed: true })));
       const mat = material(sub, Math.max(30000, maxBytes - fixed - 12000), rep, [], args.imagePages);
       args.material = mat.text; args.trimmed = mat.cut.length > 0;
       const nts = [];
       if (mat.cut.length) nts.push(`p.${mat.cut.join(', ')}는 글이 길어서 끝부분을 줄였어요`);
       if (skipped.length) nts.push(`p.${skipped.join(', ')}는 사진을 보내지 못해 다루지 않았어요`);
-      const po = { meter, signal: o.signal, model, modelTier: o.planTier || 'complex', onText };
+      const po = { meter, signal: o.signal, model, modelTier: o.planTier || (LIGHT ? 'default' : 'complex'), onText, tag: '설계 p.' + sub[0].n + (sub.length > 1 ? '–' + sub[sub.length - 1].n : '') };
       if (o.fresh) po.cache = false;
       if (imgPages.length) po.images = imgPages.map((p) => p.imageBlob);
       let raw;
@@ -2640,17 +4377,29 @@
     /* 12/9 owner: "자료 읽기, 개념 찾기가 너무 오래 걸린다. 소넷 에이전트 3명이 동시에". A long material is cut into up to
        PLAN_SPLIT contiguous page ranges of about equal text; each range gets its own designer (PLAN_SPLIT_MODEL) and they run
        at the same time. Each writes only its own range's concepts; the plans are joined in page order. */
-    const parts = o.split === false ? [pages] : splitPages(pages, o.split || PLAN_SPLIT);
+    /* 12/9 owner 2차: "하이쿠로 에이전트 쪽마다 붙여 보자" — 쪽 하나에 설계자 한 명 (동시에 LIGHT_POOL명씩 돌려 요청 수 제한을 피한다).
+       같은 개념이 이웃 쪽에 이어지면 joinPlans가 이름으로 합쳐 두 쪽을 함께 적는다. */
+    const parts = o.split === false || pages.length === 1 ? [pages] : LIGHT && !o.split ? pages.map((p) => [p]) : splitPages(pages, o.split || PLAN_SPLIT);
     let plan;
     if (parts.length === 1) {
-      const one = await designOne(pages, null, PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
+      const one = await designOne(pages, null, LIGHT ? LIGHT_MODEL : PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
       plan = one.plan; notes.push(...one.notes);
     } else {
       const texts = parts.map(() => '');
       const emit = () => { if (o.onPlan) try { o.onPlan(null, { partial: true, text: texts.join('\n'), parts: texts.length }); } catch (e) {} };
       const all = { from: pages[0].n, to: pages[pages.length - 1].n };
-      const got = await Promise.all(parts.map((sub, i) => designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); })
-        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; })));
+      let doneN = 0, t0p = Date.now();
+      const tick = () => { doneN++; if (o.onStatus) try { o.onStatus(`쪽별 설계 ${doneN}/${parts.length} 끝 · ${Math.round((Date.now() - t0p) / 1000)}초`); } catch (e) {} };
+      /* 12/9 owner 3차: "pdf 첫 페이지부터 순서대로" — o.prepPage(page) runs in the page's own lane (its figure check), and
+         o.onPart hands each page's plan out the moment it is ready, so the first short starts before the last page is designed */
+      const got = await pool(parts, LIGHT ? LIGHT_POOL : parts.length, (sub, i) => (o.prepPage ? Promise.all(sub.map((p) => Promise.resolve().then(() => o.prepPage(p)).catch(() => {}))) : Promise.resolve())
+        .then(() => { if (o.signal && o.signal.aborted) throw { code: 'cancelled' }; return designOne(sub, { i: i + 1, n: parts.length, from: sub[0].n, to: sub[sub.length - 1].n, allFrom: all.from, allTo: all.to }, LIGHT ? LIGHT_MODEL : PLAN_SPLIT_MODEL, ({ text }) => { texts[i] = text; emit(); }); })
+        .catch((e) => { if (e && e.code === 'cancelled') throw e; console.warn('[TGE] 설계 ' + (i + 1) + '번 실패', e); return { plan: null, notes: [`p.${sub[0].n}~${sub[sub.length - 1].n} 설계를 받지 못했어요`], err: e }; })
+        .then((g) => {
+          tick();
+          if (o.onPart) try { if (g.plan) assignPages(g.plan, sub); o.onPart({ i, pages: sub.map((p) => p.n), plan: g.plan, notes: g.notes, err: g.err || null, ctx: ctxOut }); } catch (e) { console.warn('[TGE] onPart', e); }
+          return g;
+        }));
       const ok = got.filter((g) => g.plan);
       if (!ok.length) throw (got[0] && got[0].err) || { code: 'empty_plan' };
       plan = joinPlans(ok.map((g) => g.plan), o.title);
@@ -2664,7 +4413,7 @@
     }
     plan.notes = notes.slice();
     if (o.onPlan) try { o.onPlan(plan, { partial: false }); } catch (e) {}
-    return { plan, usage: meter, ctx: { sample, pages, rep, maxImg, maxBytes } };
+    return { plan, usage: meter, ctx: ctxOut };
   }
   async function batchPass(o) {
     o = o || {};
@@ -2693,12 +4442,12 @@
     const firstP = concepts.map((c) => arr(c.pages)[0]);
     const bImgs = maxImg ? usePages.filter((p) => p.imageBlob && (p.fig || (p.chars < 40 && !p.ocr)))
       .sort((a, b) => (firstP.includes(b.n) - firstP.includes(a.n)) || (b.fig - a.fig) || (a.n - b.n)).slice(0, maxImg).sort((a, b) => a.n - b.n) : [];
-    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr && !p.fig).map((p) => p.n), imagePages: bImgs.map((p) => p.n), figPages: bImgs.filter((p) => p.fig).map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) };
+    const bargs = { plan, concepts, source: '', ocrPages: usePages.filter((p) => p.ocr && !p.fig).map((p) => p.n), imagePages: bImgs.map((p) => p.n), figPages: bImgs.filter((p) => p.fig).map((p) => p.n), isFirst: first === 0, isLast: plan.concepts.findIndex((c) => c.id === lastC.id) === plan.concepts.length - 1, prevTitles: arr(o.prevTitles).slice(-3) , perPage: LIGHT };
     const fixedB = utf8(P.batch(bargs));
     const m2 = material(usePages.length ? usePages : pages, Math.min(110000, Math.max(20000, maxBytes - fixedB - 12000)), rep, concepts.map((c) => arr(c.pages)[0]).filter(Boolean), bargs.imagePages);
     bargs.source = m2.text.trim() || '(근거 자료 없음: 설계만 사용)';
     const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
-    const bo = { meter, signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default' };
+    const bo = { meter, signal: o.signal, model: MODEL, modelTier: o.batchTier || 'default', tag: '작성 p.' + (pnums.length ? pnums[0] + (pnums.length > 1 ? '–' + pnums[pnums.length - 1] : '') : '?') };
     if (o.fresh) bo.cache = false;
     if (bImgs.length) bo.images = bImgs.map((p) => p.imageBlob);
     let res;
@@ -2715,7 +4464,7 @@
   /* ---------------- public API ---------------- */
   const API = {
     version: VERSION,
-    mount, generate, planPass, batchPass, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, pagePartial, partialJSON, skipPass, readPass, designPass, plotPass, writePass, editPass, cleanCard, cleanDesign, lintDesign, applyPlot, cleanPage, lintStory, applyEdit, lineWide, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;

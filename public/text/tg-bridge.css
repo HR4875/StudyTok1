@@ -14,6 +14,23 @@
 /* 12/4: nothing pauses any more (no playback clock), so the old pause rule and its answer-reveal exceptions are gone */
 .tgew .tge-sheet { z-index: 30; }
 
+/* ---------- 12/10 쓰는 대로 채우기: a scene that is still being written ---------- */
+.tgew.tg-pend .rd-text { display: none !important; }
+.tgew.tg-pend .rd-mid { align-items: center; justify-content: center; }
+.tgpend { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 0 24px; color: var(--r-ink, #fff); }
+.tgpend-dots { display: inline-flex; gap: 9px; height: 30px; align-items: center; }
+.tgpend-dots i { width: 11px; height: 11px; border-radius: 50%; background: var(--r-hl, #FFE14D); opacity: .3; animation: tgpend-dot 1.15s ease-in-out infinite; }
+.tgpend-dots i:nth-child(2) { animation-delay: .18s; }
+.tgpend-dots i:nth-child(3) { animation-delay: .36s; }
+@keyframes tgpend-dot { 0%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-6px); } }
+.tgpend-t { margin: 0; font-size: 22px; line-height: 1.35; font-weight: 800; letter-spacing: -0.02em; color: var(--r-ink, #fff); word-break: keep-all; }
+.tgpend-s { margin: 0; font-size: 15px; line-height: 1.5; color: var(--r-dim, #A3AED0); word-break: keep-all; }
+/* two classes: the engine's own reset (.tge button) must not strip the button of its shape */
+.tgpend button.tgpend-btn { appearance: none; border: 0; border-radius: 999px; min-height: 48px; padding: 0 26px; font: inherit; font-size: 17px; font-weight: 800; color: var(--r-onhl, #14110A); background: var(--r-hl, #FFE14D); cursor: pointer; }
+.tgpend button.tgpend-btn:disabled { opacity: .6; cursor: default; }
+.tgpend button.tgpend-btn:focus-visible { outline: 3px solid var(--r-ink, #fff); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .tgpend-dots i { animation: none; opacity: .7; } }
+
 /* ---------- wait screen: live 생각/설계 panel ---------- */
 .tgd { margin: 4px 0 18px; display: flex; flex-direction: column; gap: 10px; }
 .tgd[hidden] { display: none; }

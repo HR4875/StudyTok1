@@ -99,7 +99,7 @@
   /* ---------------- prefs (text feed only; speed/sound/review stay in the bundle's film.prefs) ---------------- */
   var PK = "st.tg.prefs";
   /* memo: 추가 정보 여는 법 (both | swipe | button, owner 12/4 A/B test); dev: 카드 개발 정보. Stored pace / speed are ignored. */
-  var prefDefault = { tts: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
+  var prefDefault = { tts9: false, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
   ST.pref = function (k, v) {
     var p = Object.assign({}, prefDefault, ls(PK) || {});
     if (arguments.length === 1) return p[k];
@@ -351,7 +351,8 @@
      A long material is studied RANGE pages at a time. The first suggestion skips the front matter: cover, 목차/차례,
      머리말, 이 책의 구성, 시험 안내… are found by their words (and a table of contents by its dotted leaders / runs of
      page numbers); the main text starts at the first full page after the last such page in the front part of the book. */
-  ST.RANGE = 11;
+  /* owner 12/9 요금제(1쪽 1크레딧): 가벼운 모드는 한 범위를 100쪽까지 한 번에 설계한다. ?full=1 이면 예전 11쪽 */
+  ST.RANGE = /[?&]full=1\b/.test(W.location && W.location.search || "") ? 11 : 100;
   var INTRO = /(목\s*차|차\s*례|CONTENTS|머\s*리\s*말|서\s*문|들어가며|들어가는\s*글|이\s*책의\s*(구성|특징|활용|차례|학습)|시험\s*(안내|정보|일정|개요)|출제\s*(기준|경향|분석)|합격\s*(전략|수기|후기)|저자\s*(소개|약력)|PREFACE|GUIDE|INFORMATION|학습\s*(계획|플랜|전략)|무료\s*(강의|동영상)|일러두기|Copyright|ISBN|발행인|펴낸)/i;
   function introLike(t) {
     t = String(t || "");
@@ -377,7 +378,7 @@
 
   ST.saveText = function (doc, pages, plan) {
     var rec = { at: Date.now(), pages: {}, plan: plan || null };
-    var budget = 60000;
+    var budget = 160000;
     (pages || []).forEach(function (p) { if (budget > 0) { var t = String(p.text || "").slice(0, budget); rec.pages[p.n] = t; budget -= t.length; } });
     if (!ls(TK + doc, rec)) { if (pruneOldest()) { toast("저장 공간이 부족해 가장 오래된 자료 1개를 정리했어요"); ls(TK + doc, rec); } }
     mem[doc] = rec;
@@ -441,7 +442,7 @@
     var cards = Array.isArray(d.cards) ? d.cards.filter(function (c) { return c && typeof c === "object"; }) : [];
     cards = cards.slice(0, 14).map(function (c, i) {
       var o = Object.assign({}, c);
-      o.k = c.k === "hook" || c.k === "recap" || (c.k === "quiz" && c.tge) ? c.k : i === 0 ? "hook" : "concept";
+      o.k = c.k === "hook" || c.k === "recap" || (c.k === "quiz" && c.tge) ? c.k : i === 0 && !(c.tge && c.k === "concept") ? "hook" : "concept"; /* 12/9: an engine short may open the episode (no intro card) */
       o.title = String(c.title || "").slice(0, o.k === "hook" ? 80 : 40);
       if (Array.isArray(c.lines)) o.lines = c.lines.map(String).slice(0, 4);
       if (c.p != null && !isFinite(+c.p)) delete o.p;
@@ -518,8 +519,11 @@
       usd = (res.usage && (res.usage.usd || 0)) || 0; model = res.model || "";
     }
     deck = normalizeDeck(deck, pages);
-    if (deck.cards.length < (deck.skip ? 1 : 2)) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
+    if (deck.cards.length < 1) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
     deck.usd = usd; deck.model = model;
+    /* 12/10 쓰는 대로 채우기: a story handed over from its first scene. The app keeps THIS object, so it joins its fill
+       now and the scenes that arrive later are written into it (tg-bridge.js: TG.bindFill). */
+    if (deck.tge && deck.tge.fill && W.TG && W.TG.bindFill) { try { W.TG.bindFill(deck); } catch (e) {} }
     say("카드를 맞춰 보는 중");
     return { script: deck, raw: rawOf(deck), usd: usd, secs: Math.round((Date.now() - t0) / 1000), model: model, v: "tg", pages: pages };
   };
@@ -687,7 +691,7 @@
   /* ---------------- TTS (읽어 주기, off by default) ---------------- */
   function speak(text, rate) {
     try {
-      if (!ST.pref("tts") || !W.speechSynthesis) return;
+      if (!ST.pref("tts9") || !W.speechSynthesis) return;
       W.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.lang = "ko-KR"; u.rate = clamp(rate || 1, 0.6, 1.6);
@@ -987,4 +991,49 @@
 
   /* side demo tabs show on phones only with ?demo=1 or ?debug=1 */
   try { if (qs.get("demo") === "1" || qs.get("debug") === "1") document.documentElement.classList.add("st-demo"); } catch (e) {}
+})();
+
+/* 12/9 owner: "왜 원본 pdf를 왼쪽에 틀어놓지 않는거야" — keep the uploaded PDF itself on this device (IndexedDB), so the
+   real page can be drawn again after a reload or for an older series. app.js calls keepPdf when it opens a PDF and
+   loadPdf when a page picture is missing. The 5 most recent PDFs are kept. */
+(function () {
+  "use strict";
+  var W = window, ST = W.StudyTok || (W.StudyTok = {});
+  var DBN = "studytok-src", STO = "pdf", MAX = 5, dbp = null, opened = {};
+  function db() {
+    return dbp || (dbp = new Promise(function (res) {
+      try { var r = indexedDB.open(DBN, 1); r.onupgradeneeded = function () { r.result.createObjectStore(STO); };
+        r.onsuccess = function () { res(r.result); }; r.onerror = function () { res(null); }; } catch (e) { res(null); }
+    }));
+  }
+  function tx(mode, fn) {
+    return db().then(function (d) { if (!d) return null; return new Promise(function (res) {
+      try { var t = d.transaction(STO, mode), st = t.objectStore(STO), out = fn(st); t.oncomplete = function () { res(out && out.result); }; t.onerror = t.onabort = function () { res(null); }; } catch (e) { res(null); }
+    }); });
+  }
+  ST.keepPdf = function (doc, pdf) {
+    if (!doc || !pdf || !pdf.getData) return;
+    opened[doc] = pdf;
+    tx("readonly", function (st) { return st.get(doc); }).then(function (have) {
+      if (have) { tx("readwrite", function (st) { have.at = Date.now(); st.put(have, doc); }); return; }
+      return pdf.getData().then(function (bytes) {
+        var rec = { at: Date.now(), blob: new Blob([bytes], { type: "application/pdf" }) };
+        return tx("readwrite", function (st) { st.put(rec, doc); }).then(function () {
+          return tx("readonly", function (st) { return st.getAllKeys(); });
+        }).then(function (keys) {
+          if (!keys || keys.length <= MAX) return;
+          return Promise.all(keys.map(function (k) { return tx("readonly", function (st) { return st.get(k); }).then(function (r) { return { k: k, at: r && r.at || 0 }; }); }))
+            .then(function (all) { all.sort(function (a, b) { return a.at - b.at; }); var drop = all.slice(0, all.length - MAX);
+              return tx("readwrite", function (st) { drop.forEach(function (x) { st.delete(x.k); }); }); });
+        });
+      });
+    }).catch(function (e) { console.warn("[keepPdf]", e); });
+  };
+  ST.loadPdf = function (doc) {
+    if (!doc) return Promise.resolve(null);
+    return tx("readonly", function (st) { return st.get(doc); }).then(function (rec) {
+      if (!rec || !rec.blob || !ST.openPdf) return null;
+      return rec.blob.arrayBuffer().then(function (b) { return ST.openPdf(b); });
+    }).catch(function () { return null; });
+  };
 })();

@@ -315,3 +315,26 @@ html, body { overflow-x: clip; }
 @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .tgmap-sheet { background: #17171C; color: #E4E4E5; } html:not([data-theme="light"]) .tgmap-et { color: #E4E4E5; } html:not([data-theme="light"]) .tgmap-x { background: #2C2C35; color: #C9CDD2; } html:not([data-theme="light"]) .tgmap-ep > ol { border-color: #2C3036; } html:not([data-theme="light"]) .tgmap-ep > ol > li > button:hover { background: #202027; } html:not([data-theme="light"]) .tgmap-ep .dot { background: #17171C; } html:not([data-theme="light"]) .tgmap-ep li.here > button { background: #3A3520; } }
 html[data-theme="dark"] .tgmap-sheet { background: #17171C; color: #E4E4E5; } html[data-theme="dark"] .tgmap-et { color: #E4E4E5; } html[data-theme="dark"] .tgmap-x { background: #2C2C35; color: #C9CDD2; } html[data-theme="dark"] .tgmap-ep > ol { border-color: #2C3036; } html[data-theme="dark"] .tgmap-ep .dot { background: #17171C; } html[data-theme="dark"] .tgmap-ep li.here > button { background: #3A3520; }
 @media (prefers-reduced-motion: reduce) { .tgmap-sheet, .tgmap-scrim { animation: none; } }
+/* 12/9 re-open the original PDF instead of showing our own text */
+.tgm-reat { padding: 22px 20px; border-radius: 14px; border: 2px dashed #B0B8C1; background: #F9FAFB; text-align: center; margin-bottom: 12px; }
+.tgm-drop .tgm-reat { border-color: #3182F6; background: #E8F3FF; }
+.tgm-reat.busy { opacity: .6; pointer-events: none; }
+.tgm-reat-t { margin: 0 0 6px; font-size: 17px; font-weight: 800; color: #191F28; }
+.tgm-reat-d { margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #4E5968; }
+.tgm-reat-b { display: inline-block; padding: 12px 22px; border-radius: 12px; background: #3182F6; color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; }
+.tgm-reat-b input { display: none; }
+.tgm-reat-h { margin: 10px 0 0; font-size: 12px; color: #8B95A1; }
+.tgm-txt summary { cursor: pointer; font-size: 13px; font-weight: 700; color: #6B7684; margin: 4px 0 8px; }
+/* 12/9 owner: a 썰 short plays like a video; the icon bar underneath is gone */
+.film .wcol:has(.fitem.is-active .short.st-short) .tgrail { display: none !important; }
+
+/* ---------- 12/10: 스크롤 방식 스위치 (시험판) + '다음 개념' 알림 ---------- */
+.tgsw { position: absolute; z-index: 8; display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(16, 18, 21, .78); color: #fff; font: 600 12px/1 var(--f-body, system-ui, sans-serif); box-shadow: 0 2px 10px rgba(0, 0, 0, .25); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tgsw span { padding: 0 6px 0 8px; opacity: .72; }
+.tgsw button { appearance: none; border: 0; margin: 0; min-height: 28px; padding: 0 10px; border-radius: 999px; background: transparent; color: #fff; font: inherit; cursor: pointer; opacity: .78; }
+.tgsw button[aria-pressed="true"] { background: #fff; color: #101215; opacity: 1; }
+.tgsw button:focus-visible { outline: 2px solid #7CB7FF; outline-offset: 1px; }
+.tghop { position: absolute; z-index: 8; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; max-width: 78%; padding: 8px 14px; border-radius: 14px; background: rgba(16, 18, 21, .86); color: #fff; text-align: center; pointer-events: none; opacity: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); transition: background-color .12s; }
+.tghop small { font: 600 11px/1.2 var(--f-body, system-ui, sans-serif); opacity: .8; }
+.tghop b { font: 700 14px/1.25 var(--f-body, system-ui, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tghop.go { background: #0A5FC4; }

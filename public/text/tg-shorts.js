@@ -6,8 +6,10 @@
  *     that fills while the 썰 목소리 reads and then stops (no auto-advance).
  *   - 커뮤 댓글: the short's own `cmts` (written by the make step, 2 per concept short) or, for older decks, comment
  *     templates filled with the concept name. They pop in one by one when the reading ends; tap ♥ to like.
- *   - 더블탭 하트, 화면 흔들림(두둥), and free sound effects made with Web Audio (띠용 · 두둥 · 정답 딩 · 땡 · 넘기는 소리).
- * Calm cards (tragedy cases) get the frame only: no comments, no sounds, no hearts.
+ *   - 화면 흔들림(두둥), and free sound effects made with Web Audio (띠용 · 두둥 · 정답 딩 · 땡 · 넘기는 소리).
+ *     (The double-tap heart left with the comment system, 12/9.)
+ * Calm cards (tragedy cases) get the frame only: no comments, no sounds.
+ * Text-type shorts (.rd-short, 12/9) get none of the frame: each scene is its own full design.
  * 보기 설정: '쇼츠 화면' (pref shorts) and '효과음' (pref sfx).
  */
 (function () {
@@ -146,6 +148,7 @@
     if (!body || calm(info)) return null;
     var old = body.querySelector(".tgcm"); if (old) return old;
     var t = (info.card && info.card.tge) || {};
+    if (t.beats) return null; /* 12/9 story short: its own captions and play bar fill the bottom */
     var list = (Array.isArray(t.cmts) && t.cmts.length ? t.cmts : tmpl(info)).slice(0, 2).map(function (x) { return clip(x, 32); }).filter(Boolean);
     if (!list.length) return null;
     var box = D.createElement("div"); box.className = "tgcm";
@@ -194,28 +197,13 @@
   }
   function finish(info) { if (!same(info)) return; prog(info, 1, true); reveal(info); }
 
-  /* ---------- double-tap heart ---------- */
-  var lastTap = { t: 0, x: 0, y: 0 };
-  D.addEventListener("pointerup", function (e) {
-    if (!shortsOn() || !cur || calm(cur)) return;
-    var s = e.target.closest && e.target.closest(".tge .short.tgsh"); if (!s) return;
-    if (e.target.closest("button, a, input, .tgcmt, .tgcm, .tgch")) return;
-    var now = Date.now();
-    if (now - lastTap.t < 320 && Math.abs(e.clientX - lastTap.x) < 30 && Math.abs(e.clientY - lastTap.y) < 30) {
-      lastTap.t = 0;
-      var r = s.getBoundingClientRect(), h = D.createElement("div");
-      h.className = "tgheart"; h.textContent = "❤️"; h.setAttribute("aria-hidden", "true");
-      h.style.left = (e.clientX - r.left) + "px"; h.style.top = (e.clientY - r.top) + "px";
-      s.appendChild(h); setTimeout(function () { h.remove(); }, 850);
-      play("heart"); try { navigator.vibrate && navigator.vibrate(12); } catch (x) {}
-    } else lastTap = { t: now, x: e.clientX, y: e.clientY };
-  }, true);
-
   /* ---------- per page ---------- */
   function decorate(info, tries) {
     if (!same(info)) return;
     var s = shortEl(info);
     if (!s || !s.querySelector(".card")) { if ((tries || 0) < 12) setTimeout(function () { decorate(info, (tries || 0) + 1); }, 120); return; }
+    /* 12/9 text-type short: the scene is its own full design, so the shorts frame, comments and bar stay off */
+    if (s.classList.contains("rd-short")) { info.el.classList.add("tgrd-host"); return; }
     s.classList.add("tgsh"); info.el.classList.add("tgsh-host");
     channel(info, s.querySelector(".z-meta"));
     emoji(info, s.querySelector(".s-hook"));

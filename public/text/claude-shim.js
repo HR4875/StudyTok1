@@ -154,6 +154,8 @@
       if (signal && signal.aborted) throw cancelled();
       if (st.error) throw err(st.error.code || "upstream_error", st.error.message || "AI 서버 오류");
       if (!st.done) throw err("network_error", "답이 끝나기 전에 연결이 끊겼어요", { text: st.text });
+      /* 12/9: the server says why design did not go to Gemini (no key, or Gemini failed) — shown once per page load */
+      if (st.done.note) { try { console.warn("[설계] " + st.done.note); if (!window.__stGemNote) { window.__stGemNote = 1; var T = window.StudyTok && window.StudyTok.toast; T && T("설계가 Claude로 갔어요 · " + st.done.note); } } catch (e) {} }
       if (st.done.usage && typeof opts.onUsage === "function") try { opts.onUsage(st.done.usage, st.done.model); } catch (e) {}
       return { text: st.text, truncated: !!st.done.truncated, modelApplied: st.done.model, usage: st.done.usage || null };
     }
