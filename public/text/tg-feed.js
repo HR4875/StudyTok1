@@ -1043,7 +1043,7 @@
       } catch (e) {}
       if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">맵</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 멈춤 · ← 밀면 원본 PDF · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
+      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 멈춤 · 꾹 누르면 2배속 · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
