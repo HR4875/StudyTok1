@@ -241,10 +241,10 @@
     /* 12/11 owner: "한국어 목소리 비교 해서 선택할 수 있게": every voice this device can use, one row each */
     list: function () {
       var k = vkind(), out = [];
-      if (TTS && !ttsDead) CL_VOICES.forEach(function (x) { out.push({ id: x[0], label: x[1], sub: "Claude 목소리 · 영어 기반, 한국어로 읽음", on: k === x[0] }); });
       if (SS) (SS.getVoices() || []).filter(function (v) { return /^ko/i.test(v.lang); }).forEach(function (v) {
-        out.push({ id: "device:" + v.name, label: v.name.replace(/\s*\(.*$/, ""), sub: "기기 목소리 · 한국어" + (v.localService === false ? " · 온라인" : ""), on: k === "device" && koVoice && koVoice.name === v.name });
+        out.push({ id: "device:" + v.name, label: v.name.replace(/\s*\(.*$/, ""), sub: "기기 목소리 · 한국어 · Vercel에서도 같음" + (v.localService === false ? " · 온라인" : ""), on: k === "device" && koVoice && koVoice.name === v.name });
       });
+      if (TTS && !ttsDead) CL_VOICES.forEach(function (x) { out.push({ id: x[0], label: x[1], sub: "아티팩트 전용 · Vercel 사이트에서는 안 나옴", on: k === x[0] }); });
       return out;
     },
     sample: function (id, text, done) {
@@ -314,9 +314,13 @@
   var CL_VOICES = [["buttery", "Claude 부드러운"], ["airy", "Claude 가벼운"], ["glassy", "Claude 또렷한"], ["rounded", "Claude 둥근"]];
   function vkind() {
     var k = pref("vkind");
-    if (k === "device") return SS ? "device" : (TTS && !ttsDead ? "buttery" : "device");
-    if (TTS && !ttsDead) return CL_VOICES.some(function (x) { return x[0] === k; }) ? k : "buttery";
-    return "device";
+    /* 12/11 owner: the goal is the Vercel site, where Claude's voices do not exist. The default is the voice that
+       sounds the same there (the device's Korean voice); a Claude voice only when it was picked by hand, or when the
+       device has no Korean voice at all */
+    var cl = TTS && !ttsDead;
+    if (cl && CL_VOICES.some(function (x) { return x[0] === k; })) return k;
+    if (SS && (koVoice || !cl)) return "device";
+    return cl ? "buttery" : "device";
   }
   function canSpeak() { return !!((TTS && !ttsDead) || (SS && (koVoice || !(SS.getVoices() || []).length))); }
   function autoOn() { return pref("auto") !== false; }
