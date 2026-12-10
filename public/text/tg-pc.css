@@ -87,7 +87,9 @@
 /* 12/10 owner: "PC 웹 쇼츠 부분은 아이폰 비율이 고정되게". The shorts phone is always 390:844 (an iPhone 14 screen),
    sized from the window height, centred in its column; the window width no longer stretches it. */
 @media (min-width: 1100px) {
-  html.pcweb #phone { flex: none; align-self: center; height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); width: calc((100dvh - 32px) * 390 / 844); min-width: 0; max-width: 100%; }
+  /* 12/10: when the window narrows (zoom, a side panel) the phone narrows AND shortens: it keeps the iPhone shape */
+  html.pcweb #pcpane { flex-basis: 0; }
+  html.pcweb #phone { flex: 0 1 auto; align-self: center; width: calc((100dvh - 32px) * 390 / 844); height: auto !important; aspect-ratio: 390 / 844; max-height: calc(100dvh - 32px); min-width: 280px; max-width: 100%; }
 }
 
 

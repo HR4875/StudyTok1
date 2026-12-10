@@ -182,6 +182,9 @@
       var Wd = el.clientWidth, Hd = el.clientHeight;
       if (!Wd || !Hd) return;
       var g = geom(Wd, Hd);
+      /* 12/10 owner ("맨 위 하얀색 배경이 보이는게 어색해"): edge to edge, the card starts right under the header bar as
+         it really is (its height changes with the window and the zoom), so no strip of the box shows between them */
+      if (g.full) { try { var fb = el.closest(".watch") && el.closest(".watch").querySelector(".fbar"); if (fb && fb.offsetHeight) { var gap = fb.getBoundingClientRect().bottom - el.getBoundingClientRect().top; if (gap > 0 && gap < 140) g.pt = Math.round(gap); } } catch (e) {} }
       box.style.left = g.left.toFixed(1) + "px"; box.style.top = g.top.toFixed(1) + "px";
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
       box.classList.toggle("full", !!g.full);
