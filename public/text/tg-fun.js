@@ -455,7 +455,7 @@
      just now has no ready clips, so its lines are sent to the site's own voice function (api/tts.py, the same M1 voice)
      and the clips come back in a second or two; nothing is downloaded to the device. Where that function does not exist
      (the test artifact, a static copy) the probe fails once and the device's voice reads, as before. */
-  var ttsReq = {}, ttsOn = null, ttsQ = Promise.resolve(), ttsUrl = function () { return ST.ttsUrl || "api/tts"; };
+  var ttsReq = {}, ttsOn = null, ttsQ = Promise.resolve(), ttsUrl = function () { return ST.ttsUrl || "/api/tts"; };
   function ttsProbe() {
     if (ttsOn !== null) return ttsOn;
     ttsOn = fetch(ttsUrl(), { method: "GET" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return !!(j && j.voice); }, function () { return false; });
