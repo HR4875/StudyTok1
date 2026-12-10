@@ -453,12 +453,13 @@
       var fallback = function (err) {
         off(); P.tts = false;
         if (!live()) return;
-        var code = err && err.code;
-        if (code === "not_granted") { ttsDead = true; paintVo(); }
-        if (code === "viewer_stopped") { ST.pref("tts9", false); return; }
-        /* the reading did not happen (busy, rate limit, a browser without it): this scene goes on with the device voice */
-        var i = Math.max(i0, curStep);
-        if (SS && (koVoice || !(SS.getVoices() || []).length)) device(i); else { voice = false; silent(i); }
+        var code = err && err.code, why = err && err.reason;
+        if (code === "stopped" && (why === "stopped" || why === "replaced" || why === "hidden")) return;   /* ours */
+        if (code === "not_granted" || why === "not_granted") { ttsDead = true; paintVo(); }
+        if (why === "viewer_stopped") ST.pref("tts9", false);                                                 /* their Stop: the voice stays off */
+        /* the reading did not happen (no tap yet, busy, a limit, the viewer's choice): the scene goes on as captions at
+           reading pace. The device's voice is not used in its place: one short should not change voices half-way. */
+        voice = false; silent(Math.max(i0, curStep));
       };
       var pr;
       try { pr = TTS.speak(lines, { voice: v, rate: Math.max(0.7, Math.min(1.5, r)), language: "ko" }); } catch (e) { return fallback(e); }
