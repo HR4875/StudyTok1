@@ -266,7 +266,10 @@
       else ST.pref("vkind", id);
       if (!voOn()) ST.pref("tts9", true);
     },
-    compare: function () { openCompare(); }
+    compare: function () { openCompare(); },
+    /* the lines a drawn scene card will say (the clip renderer reads these) */
+    lines: function (el) { var sh = el && el.querySelector ? (el.matches && el.matches(".rd-short") ? el : el.querySelector(".rd-short")) : null; if (!sh || !sh._short || !sh._short.scene) return []; var S = sh._short; return stepsOf(S, !S.sn || S.sn[0] === 1).map(function (x) { return x.say; }); },
+    hash: h32
   };
   var VC_TEXT = "3,000만 원 주식이 0원 됐는데, 나는 살았음. 풋옵션은 주식에 들어 두는 보험이야.";
   var SFX_KO = { boom: "쿵 (반전)", dudung: "두둥", swish: "휙 (첫 컷)", whoosh: "슉 (컷 전환)", pop: "뽁", tick: "틱 (자막)", ding: "띵 (개념 한마디)", cash: "차칭 (돈)", scratch: "끽 (비교)", riser: "상승음 (그래프)", shutter: "찰칵", tada: "짜잔 (공식)", boing: "띠용", buzz: "오답", heart: "하트", sub: "알림" };
@@ -322,7 +325,7 @@
     if (SS && (koVoice || !cl)) return "device";
     return cl ? "buttery" : "device";
   }
-  function canSpeak() { return !!((TTS && !ttsDead) || (SS && (koVoice || !(SS.getVoices() || []).length))); }
+  function canSpeak() { return !!(clips() || (TTS && !ttsDead) || (SS && (koVoice || !(SS.getVoices() || []).length))); }
   function autoOn() { return pref("auto") !== false; }
   function sfxPlay(n) { try { if (ST.sfx) ST.sfx(n); } catch (e) {} }
 
@@ -410,8 +413,23 @@
     if (p.sh) p.sh.classList.remove("rd-fast", "rd-slow");
     try { if (SS) SS.cancel(); } catch (e) {}
     try { if (TTS && p.tts) TTS.stop(); } catch (e) {}
+    try { if (p.audio) { p.audio.onended = p.audio.onerror = null; p.audio.pause(); p.audio = null; } } catch (e) {}
     if (p.sh) p.sh.classList.remove("rd-paused");
   }
+  /* what a scene says, line by line (the headline first on a story's first scene when a voice reads) */
+  function stepsOf(S, head) {
+    var out = [], sc = S.scene;
+    if (head) out.push({ say: sayable([S.hook, S.title].filter(Boolean).join(". ")), ph: [] });
+    (sc.lines || []).forEach(function (l) { var ph = phrasesOf(l); if (ph.length) out.push({ say: ph.map(function (x) { return x.say; }).join(" "), ph: ph }); });
+    return out;
+  }
+  /* 12/11 owner: "남자1로 고정": lines read ahead of time by the chosen Korean voice (Supertonic 2, M1) and shipped as
+     small audio files, so the artifact and the Vercel site sound the same with no key and no call. tts/m1.js lists
+     them as StudyTok.voiceClips = { base, rate, d: { <hash of the line>: ms } }. A line with no clip is read by the
+     device's voice. */
+  function h32(s) { var h = 2166136261; s = String(s || ""); for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  function clips() { var c = ST.voiceClips; return c && c.d ? c : null; }
+  function clipOf(say) { var c = clips(); if (!c) return null; var k = h32(say), d = c.d[k]; return d ? { u: c.a && c.a[k] ? "data:audio/mpeg;base64," + c.a[k] : c.base + k + ".mp3", d: d, rate: c.rate || 1.25 } : null; }
   var pendSeek = null;   /* a ±5 s jump that crossed into the next or the previous scene: where that scene starts */
   function startPlay(info, from) {
     stopPlay(); spk++;
@@ -423,9 +441,7 @@
     var first = !S.sn || S.sn[0] === 1;
     if (from == null) { var vt = sc.v && (sc.v.type || sc.v.t), CUT = { term: "ding", receipt: "cash", vs: "scratch", bars: "riser", line: "riser", gauge: "riser", donut: "riser", stamp: "boom", quote: "shutter", cast: "shutter", eq: "tada" }; sfxPlay(first ? "swish" : CUT[vt] || "whoosh"); }
     var voice = voOn() && canSpeak();
-    P.steps = [];
-    if (first && voice) P.steps.push({ say: sayable([S.hook, S.title].filter(Boolean).join(". ")), ph: [] });
-    (sc.lines || []).forEach(function (l) { var ph = phrasesOf(l); if (ph.length) P.steps.push({ say: ph.map(function (x) { return x.say; }).join(" "), ph: ph }); });
+    P.steps = stepsOf(S, first && voice);
     P.total = P.steps.reduce(function (a, s) { return a + s.ph.length; }, 0);
     var r = rate();
     var est = function (ph) { return voice ? 90 + ph.len * 185 / r : 600 + ph.len * 70; };
@@ -509,6 +525,26 @@
       var cap2 = P.clock.after(need * 2 + 5000, next);             /* …or its end */
       try { SS.speak(u); } catch (e) { next(); }
     };
+    /* (d) the fixed voice: one ready-made audio clip per story line; captions are spread over the clip's length */
+    var clip = function (i) {
+      if (!live()) return;
+      if (i >= P.steps.length) return end();
+      var s = P.steps[i], c = clipOf(s.say);
+      if (!c) return device(i);
+      var a = new Audio(c.u), base = Math.max(0.6, Math.min(1.6, r / c.rate)), started = false, done = false;
+      a._base = base; a.playbackRate = base * speedMul; try { a.preservesPitch = true; } catch (e) {}
+      P.audio = a;
+      var next = function () { if (done || !live()) return; done = true; P.clock.drop(g2); if (P.audio === a) P.audio = null; clip(i + 1); };
+      var fail = function () { if (done || !live()) return; done = true; P.clock.drop(g2); if (P.audio === a) P.audio = null; try { a.pause(); } catch (e) {} if (started) clip(i + 1); else device(i); };
+      a.onplaying = function () {
+        if (started || !live()) return; started = true;
+        var tot = s.ph.reduce(function (n, x) { return n + x.len + 1; }, 0) || 1, dur = c.d / base, acc = 0;
+        s.ph.forEach(function (x, k) { var at = dur * acc / tot; acc += x.len + 1; if (!k) show(x); else P.clock.after(at, function () { if (!done && live()) show(x); }); });
+      };
+      a.onended = next; a.onerror = fail;
+      var g2 = P.clock.after(c.d / base * 2 + 6000, next);
+      try { var pr = a.play(); if (pr && pr.catch) pr.catch(fail); } catch (e) { fail(); }
+    };
     /* (c) Claude's voice (artifact): the whole scene is one reading, a line per story line */
     var claude = function () {
       P.tts = true;
@@ -551,6 +587,7 @@
       if (!live()) return;
       if (!P.steps.length) { P.clock.after(2600, end); return; }
       if (!voice) return silent(i0);
+      if (clipOf(P.steps[i0].say) || (P.steps[i0 + 1] && clipOf(P.steps[i0 + 1].say))) return clip(i0);
       if (TTS && !ttsDead && vkind() !== "device") return claude();
       device(i0);
     };
@@ -584,8 +621,8 @@
   ST.playing = function () { return !!(PL && !PL.dead); };
   function pausePlay(on) {
     var P = PL; if (!P || P.dead) return;
-    if (on) { P.clock.pause(); try { if (P.tts && TTS) TTS.pause(); else if (SS) SS.pause(); } catch (e) {} P.sh.classList.add("rd-paused"); }
-    else { P.clock.resume(); try { if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
+    if (on) { P.clock.pause(); try { if (P.audio) P.audio.pause(); else if (P.tts && TTS) TTS.pause(); else if (SS) SS.pause(); } catch (e) {} P.sh.classList.add("rd-paused"); }
+    else { P.clock.resume(); try { if (P.audio) { var pr = P.audio.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
     P.held = !!on;
   }
   /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
@@ -596,6 +633,7 @@
     P.clock.scale(speedMul / k);
     speedMul = k;
     P.sh.classList.toggle("rd-fast", k === 2); P.sh.classList.toggle("rd-slow", k === 0.5);
+    try { if (P.audio) P.audio.playbackRate = (P.audio._base || 1) * k; } catch (e) {}
     try { if (P.tts && TTS && TTS.setRate) TTS.setRate(Math.max(0.7, Math.min(1.5, rate() * (k === 2 ? 1.2 : k === 0.5 ? 0.6 : 1)))); } catch (e) {}
   }
   /* hold to pause, like a short: a finger (or the mouse) resting on the scene for a moment freezes it until it lifts */
