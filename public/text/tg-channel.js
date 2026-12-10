@@ -66,7 +66,7 @@
     var hook = s.hook && s.hook !== s.title ? s.hook : "";
     return '<button type="button" class="tgsc-th" data-k="' + cp.k + '" data-at="' + s.at + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + ";--ci:" + c[3] + '" aria-label="' + esc(s.title) + ' 쇼츠 보기">' +
       '<span class="tgsc-tx">' + (hook ? '<i>' + esc(hook) + "</i>" : "") + "<b>" + esc(s.title || s.name || "쇼츠") + "</b></span>" +
-      (s.name ? '<span class="tgsc-tn">' + esc(s.name) + "</span>" : "") + (s.p != null ? '<span class="tgsc-tp">p.' + esc(s.p) + "</span>" : "") + "</button>";
+      '<span class="tgsc-tn">' + (s.p != null ? "p." + esc(s.p) + " · " : "") + (s.n > 1 ? "장면 " + s.n + "개" : esc(s.name || "쇼츠")) + "</span></button>";
   }
   function avatar(ch, big) { var c = PAL[ch.pal] || PAL.midnight; return '<span class="tgsc-av' + (big ? " big" : "") + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + '" aria-hidden="true">' + esc(Array.from(ch.name.replace(/^[^가-힣A-Za-z0-9]+/, ""))[0] || "S") + "</span>"; }
   function key(ch) { return /^[A-Za-z0-9-]+$/.test(ch.sid) ? ch.sid : null; }
@@ -81,17 +81,30 @@
       '<a class="tgsc-up" href="#make">자료 올려서 채널 만들기</a>' +
       (ex.length ? '<h2 class="tgsc-h">예시 채널</h2>' + ex.map(row).join("") : "");
   }
-  function chanHTML(ch) {
-    var c = PAL[ch.pal] || PAL.midnight;
-    return '<div class="tgsc-ban" style="--c1:' + c[0] + ";--c2:" + c[1] + '"><a class="tgsc-back" href="#shorts" aria-label="채널 목록으로">‹</a></div>' +
-      '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p>쇼츠 ' + ch.total + "개 · " + ch.chapters.length + "장" + (ch.file ? " · " + esc(ch.file) : ch.mine ? "" : " · 예시") + '</p></div></header>' +
-      '<div class="tgsc-acts"><button type="button" class="tgsc-play">처음부터 보기</button>' + (ch.mine ? '<button type="button" class="tgsc-ren">채널 이름 바꾸기</button>' : "") + '<a class="tgsc-more" href="#make">자료 올리기</a></div>' +
+  /* 12/11 owner's reference (a channel page of a shorts app): profile block (round picture, big name, handle and
+     counts on one line, one line of description), one wide pill button, tabs with an underline, a row of chips, then
+     thumbnails edge to edge in three columns with hairline gaps and a small label on the bottom left. Ours keeps the
+     app's own colours and type; the chips jump between chapters, and each chapter keeps its own heading. */
+  function handle(ch) { return "@" + ch.name.replace(/[^가-힣A-Za-z0-9]+/g, "").slice(0, 16) + "썰"; }
+  function chanHTML(ch, tab) {
+    var wrong = 0; try { wrong = ST.wrongCount ? (ST.wrongCount(ch.sid) || 0) : 0; } catch (e) {}
+    var scenes = 0; ch.chapters.forEach(function (cp) { cp.shorts.forEach(function (s) { scenes += s.n || 1; }); });
+    var head = '<div class="tgsc-bar"><a class="tgsc-back" href="#shorts" aria-label="채널 목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></div>' +
+      '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p class="tgsc-meta"><b>' + esc(handle(ch)) + "</b><span>쇼츠 " + ch.total + "개</span><span>" + ch.chapters.length + "장</span></p></div></header>" +
+      '<p class="tgsc-desc">' + (ch.file ? esc(ch.file) + "에서 만든 채널" : ch.mine ? "내가 올린 자료로 만든 채널" : "예시 채널 · 올린 자료가 이렇게 채널이 돼요") + (ch.mine ? ' <button type="button" class="tgsc-ren">이름 바꾸기</button>' : "") + "</p>" +
+      '<button type="button" class="tgsc-play">처음부터 이어서 보기</button>' +
+      '<nav class="tgsc-tabs" aria-label="채널 메뉴"><button type="button" data-tab="shorts"' + (tab !== "info" ? ' aria-current="true"' : "") + '>쇼츠</button><button type="button" data-tab="info"' + (tab === "info" ? ' aria-current="true"' : "") + ">채널 정보</button></nav>";
+    if (tab === "info") {
+      return head + '<div class="tgsc-info"><dl><div><dt>과목</dt><dd>' + esc(ch.name) + "</dd></div>" + (ch.file ? "<div><dt>자료</dt><dd>" + esc(ch.file) + "</dd></div>" : "") + "<div><dt>쇼츠</dt><dd>" + ch.total + "개 (장면 " + scenes + "개)</dd></div><div><dt>장</dt><dd>" + ch.chapters.map(function (cp) { return cp.k + "장 " + esc(cp.title) + (cp.pages ? " · " + esc(cp.pages) : ""); }).join("<br>") + "</dd></div>" + (wrong ? "<div><dt>오답</dt><dd>" + wrong + "개</dd></div>" : "") + '</dl><a class="tgsc-more" href="#make">이 과목 자료 더 올리기</a><a class="tgsc-more" href="#r-today">틀린 문제 복습하기</a></div>';
+    }
+    return head +
+      '<div class="tgsc-chips" role="group" aria-label="장으로 이동"><button type="button" class="on" data-go="0">전체</button>' + ch.chapters.map(function (cp) { return '<button type="button" data-go="' + cp.k + '">' + cp.k + "장</button>"; }).join("") + "</div>" +
       ch.chapters.map(function (cp) {
-        return '<section class="tgsc-sec"><h2><b>' + cp.k + "장</b><span>" + esc(cp.title) + "</span>" + (cp.pages ? "<i>" + esc(cp.pages) + "</i>" : "") + '</h2><div class="tgsc-grid">' + cp.shorts.map(function (s, i) { return thumb(ch, cp, s, i); }).join("") + "</div></section>";
+        return '<section class="tgsc-sec" data-k="' + cp.k + '"><h2><b>' + cp.k + "장</b><span>" + esc(cp.title) + "</span><i>" + (cp.pages ? esc(cp.pages) + " · " : "") + "쇼츠 " + cp.shorts.length + '개</i></h2><div class="tgsc-grid">' + cp.shorts.map(function (s, i) { return thumb(ch, cp, s, i); }).join("") + "</div></section>";
       }).join("");
   }
 
-  var root = null, curList = [], curCh = null;
+  var root = null, curList = [], curCh = null, curTab = "shorts";
   function route() { var h = String(location.hash || "").replace(/^#/, ""); if (h === "shorts") return { v: "list" }; var m = /^ch-(.+)$/.exec(h); return m ? { v: "ch", id: m[1] } : null; }
   function open(sid, k, at) {
     try { if (ST.savePos) ST.savePos(sid, k, at || 0); } catch (e) {}
@@ -107,8 +120,16 @@
       root.addEventListener("click", function (e) {
         var th = e.target.closest(".tgsc-th");
         if (th) { var card = th.closest("[data-sid]"); open(card ? card.dataset.sid : curCh.sid, +th.dataset.k, +th.dataset.at); return; }
-        if (e.target.closest(".tgsc-play") && curCh) { var cp = curCh.chapters[0]; open(curCh.sid, cp.k, cp.shorts[0].at); return; }
-        if (e.target.closest(".tgsc-ren") && curCh) { renameBox(curCh); }
+        if (e.target.closest(".tgsc-play") && curCh) { var cp = curCh.chapters[0]; location.hash = "#w-" + curCh.sid + "-" + cp.k; return; }
+        if (e.target.closest(".tgsc-ren") && curCh) { renameBox(curCh); return; }
+        var tb = e.target.closest(".tgsc-tabs button");
+        if (tb && curCh) { curTab = tb.dataset.tab; root.innerHTML = chanHTML(curCh, curTab); return; }
+        var cb = e.target.closest(".tgsc-chips button");
+        if (cb) {
+          Array.prototype.forEach.call(root.querySelectorAll(".tgsc-chips button"), function (x) { x.classList.toggle("on", x === cb); });
+          var k = +cb.dataset.go;
+          Array.prototype.forEach.call(root.querySelectorAll(".tgsc-sec"), function (x) { x.hidden = !!k && +x.dataset.k !== k; });
+        }
       });
     }
     if (root.parentNode !== host) host.appendChild(root);
@@ -116,17 +137,17 @@
     if (r.v === "ch") {
       curCh = curList.filter(function (c) { return key(c) === r.id; })[0] || (/^i\d+$/.test(r.id) ? curList[+r.id.slice(1)] : null) || null;
       if (!curCh) { location.hash = "#shorts"; return; }
-      root.innerHTML = chanHTML(curCh); root.dataset.sid = curCh.sid;
+      if (root.dataset.sid !== curCh.sid) curTab = "shorts"; root.innerHTML = chanHTML(curCh, curTab); root.dataset.sid = curCh.sid;
     } else { curCh = null; delete root.dataset.sid; root.innerHTML = listHTML(curList); }
     root.scrollTop = 0;
     paintTab();
   }
   /* the name of a channel is the learner's own word for the subject: an in-page box, no browser prompt */
   function renameBox(ch) {
-    var hd = root.querySelector(".tgsc-ht"); if (!hd || hd.querySelector("form")) return;
+    var hd = root.querySelector(".tgsc-desc"); if (!hd || root.querySelector(".tgsc-rf")) return;
     var f = D.createElement("form"); f.className = "tgsc-rf";
     f.innerHTML = '<input type="text" maxlength="30" aria-label="채널 이름" value="' + esc(ch.name) + '"><button type="submit">저장</button>';
-    hd.appendChild(f); var inp = f.querySelector("input"); inp.focus(); inp.select();
+    hd.parentNode.insertBefore(f, hd.nextSibling); var inp = f.querySelector("input"); inp.focus(); inp.select();
     f.addEventListener("submit", function (e) { e.preventDefault(); var v = inp.value.replace(/\s+/g, " ").trim().slice(0, 30); if (v) { var n = ls(NK) || {}; n[ch.sid] = v; ls(NK, n); } render(); });
   }
 
