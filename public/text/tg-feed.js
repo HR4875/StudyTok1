@@ -48,8 +48,8 @@
      "scene" (default, 12/9 "스크롤 하면 다음 설명으로") = the next scene; "concept" = the first scene of the next concept, with the
      scenes and the quiz inside one concept turned by taps. Kept in memory too: storage can be blocked where this runs. */
   var scrollPick = null;
-  function scrollMode() { var m = scrollPick || ST.pref("scroll"); return m === "concept" ? "concept" : "scene"; }
-  function setScrollMode(m) { scrollPick = m === "concept" ? "concept" : "scene"; ST.pref("scroll", scrollPick); }
+  function scrollMode() { var m = scrollPick || ST.pref("scroll"); return m === "scene" ? "scene" : "concept"; }   /* 12/10 owner: scroll = next concept is the default */
+  function setScrollMode(m) { scrollPick = m === "scene" ? "scene" : "concept"; ST.pref("scroll", scrollPick); }
   function scrollSwitchOn() { return !!(W.TG_TEST && W.TG_TEST.scrollSwitch) || ST.pref("scrollsw") === true; }
   ST.scrollMode = scrollMode;
   ST.memoMode = memoMode;
@@ -961,12 +961,13 @@
 
     /* ---------- animated move ---------- */
     function ease(t) { /* cubic-bezier(.2,.8,.2,1) approximation */ return 1 - Math.pow(1 - t, 3.2); }
-    function to(i, vel) {
+    function to(i, vel, cut) {
       var n = count(); if (!n) return;
       i = clamp(i, 0, n - 1);
       cancelAnimationFrame(anim);
       var from = sc.scrollTop, target = i * Hh(), dist = target - from;
-      if (Math.abs(dist) < 1 || reduce()) { sc.scrollTop = target; sync(false); return; }
+      /* cut: the next scene of the same concept replaces this one at once, like a cut in an edit (no slide) */
+      if (Math.abs(dist) < 1 || reduce() || cut) { sc.scrollTop = target; sync(false); return; }
       var dur = clamp(Math.abs(dist) / Math.max(Math.abs(vel || 0), 1.6), 200, 360), t0 = performance.now();
       var step = function (now) {
         var t = clamp((now - t0) / dur, 0, 1);
@@ -987,7 +988,18 @@
        The app mounts only the page before and after the current one, so the first scene of another concept cannot follow the
        finger the way the next scene does. The page in view moves with the finger instead, a chip names the concept that is
        coming, and on release the page leaves and the new concept rises in while it mounts. */
-    function epKey(i) { var s = sc.children[i], dd = s && s.dataset; return dd && dd.ep ? (dd.sid || "") + ":" + dd.ep : ""; }
+    function epKey(i) {
+      var s = sc.children[i], dd = s && s.dataset;
+      if (!dd || !dd.ep) return "";
+      var key = (dd.sid || "") + ":" + dd.ep;
+      /* 12/10 owner: a page that teaches several concepts is several shorts. Its cards carry their concept's id, and a
+         scroll turns from one concept to the next (a deck with one concept stays one group, its quiz page included) */
+      try {
+        var pg = s.__tgpage, dk = pg && pg.deck, ids = dk && dk.tge && dk.tge.ids, cc = pg && pg.card && pg.card.tge && pg.card.tge.c;
+        if (ids && ids.length > 1 && cc && cc[0]) key += ":" + cc[0];
+      } catch (e) {}
+      return key;
+    }
     function hopTarget(i, dir) {
       var n = count(), key = epKey(i), j;
       if (dir > 0) { j = i + 1; if (key) while (j < n && epKey(j) === key) j++; return j < n ? j : -1; }
@@ -1151,7 +1163,10 @@
       if ((tscene || tquiz) && ST.pref("tapnav") !== false && e.timeStamp - dd.t0 < 450) {
         lastTap = null;
         var box = (tin.el || sc).getBoundingClientRect();
-        to(cur() + (e.clientX - box.left >= box.width / 2 ? 1 : -1));
+        var dir0 = e.clientX - box.left >= box.width / 2 ? 1 : -1, t0 = cur() + dir0;
+        /* inside one concept a tap is a cut; crossing into another concept is the vertical move of a scroll */
+        if (scrollMode() === "concept" && t0 >= 0 && t0 < count() && epKey(t0) !== epKey(cur())) hop(t0, dir0);
+        else to(t0, 0, scrollMode() === "concept");
         return;
       }
       var now = performance.now();
