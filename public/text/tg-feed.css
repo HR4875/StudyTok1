@@ -338,3 +338,7 @@ html[data-theme="dark"] .tgmap-sheet { background: #17171C; color: #E4E4E5; } ht
 .tghop small { font: 600 11px/1.2 var(--f-body, system-ui, sans-serif); opacity: .8; }
 .tghop b { font: 700 14px/1.25 var(--f-body, system-ui, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tghop.go { background: #0A5FC4; }
+/* 12/11: where the scene card does not reach the edge of its box by a few px (rounding, a very tall or squat screen), the box
+   shows through. Behind a dark scene it is dark, so no white strip appears above or under the card. */
+.film .tgcbox:has(.rd-short) { background: #0E0F13; }
+.film .tgcbox:has(.rd-short.pal-paper), .film .tgcbox:has(.rd-short.pal-mint) { background: #F5F9FF; }

@@ -199,13 +199,13 @@
   function paintVo() {
     if (!voBtn) return;
     var on = voOn();
-    voBtn.hidden = !SS || (!koVoice && SS.getVoices().length > 0);
+    voBtn.hidden = !canSpeak();
     voBtn.setAttribute("aria-pressed", on ? "true" : "false");
     voBtn.setAttribute("aria-label", on ? "썰 목소리 끄기" : "썰 목소리 켜기");
     voBtn.innerHTML = '<span class="tgr-c"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" class="f"/>' + (on ? '<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" class="w"/>' : '<path d="M16.5 9.5l5 5M21.5 9.5l-5 5" class="w"/>') + '</svg></span><span class="tgr-l">' + "목소리" + "</span>";
   }
   function mountVo(info) {
-    var col = info && info.el && info.el.closest(".wcol"); if (!col || !SS) return;
+    var col = info && info.el && info.el.closest(".wcol"); if (!col || (!SS && !TTS)) return;
     var rail = col.querySelector(".tgrail"); if (!rail || rail.hidden) return;
     if (voBtn && rail.contains(voBtn)) { paintVo(); return; }
     if (!voBtn) {
@@ -214,6 +214,7 @@
         e.stopPropagation();
         ST.pref("tts9", !voOn());
         paintVo();
+        if (PL || (cur && shortOf(cur) && shortOf(cur)._short && shortOf(cur)._short.scene)) { startPlay(cur); return; }   /* a scene starts over, with or without the voice */
         if (voOn()) speak(scriptOf(cur)); else speak("");   /* first speak inside the tap: iOS needs the gesture */
       });
       ["pointerdown", "pointerup", "touchstart"].forEach(function (ev) { voBtn.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
@@ -223,20 +224,318 @@
   W.addEventListener("st-pref", function (e) {
     var d = e.detail || {};
     if (d.k === "font") applyFont();
-    if (d.k === "tts9") { paintVo(); if (!d.v) speak(""); }
+    if (d.k === "tts9") { paintVo(); if (!d.v) { speak(""); try { if (TTS) TTS.stop(); } catch (x) {} } }
+    if (d.k === "vkind" || d.k === "vrate") { if (PL && voOn()) startPlay(cur); }
   });
-  ST.voice = { on: voOn, say: function (s) { speak(sayable(s)); } };
-  W.addEventListener("pagehide", function () { try { SS && SS.cancel(); } catch (e) {} });
-  D.addEventListener("visibilitychange", function () { if (D.hidden) try { SS && SS.cancel(); } catch (e) {} });
+  ST.voice = {
+    on: voOn, say: function (s) { speak(sayable(s)); },
+    /* the voices this device can use right now (debug panel) */
+    kinds: function () {
+      var k = vkind(), out = [];
+      if (TTS && !ttsDead) CL_VOICES.forEach(function (x) { out.push({ v: x[0], l: x[1], on: k === x[0] }); });
+      if (SS) out.push({ v: "device", l: "기기 목소리" + (koVoice ? " (" + koVoice.name.replace(/\s*\(.*$/, "").slice(0, 18) + ")" : ""), on: k === "device" });
+      return out;
+    },
+    test: function () { if (!voOn()) ST.pref("tts9", true); }
+  };
+  W.addEventListener("pagehide", function () { stopPlay(); try { SS && SS.cancel(); } catch (e) {} });
+  D.addEventListener("visibilitychange", function () {
+    if (D.hidden) { var was = PL && PL.info; stopPlay(); try { SS && SS.cancel(); } catch (e) {} if (was) D.addEventListener("visibilitychange", function back() { if (D.hidden) return; D.removeEventListener("visibilitychange", back); if (cur === was && !PL) startPlay(was); }); }
+  });
+
+  /* ---------- 12/11 영상식 재생 (owner: "그냥 영상 보듯이 쭉 보는게 낫겠다" · "쇼츠 자막 처럼, 차례로 넘어가게") ----------
+     A text-type scene used to show all its story lines at once and wait for a tap. Now a scene plays like a cut of a
+     video: its lines come one short phrase at a time in the caption band (the picture takes the room the other lines
+     left), read by the voice when it is on and at reading pace when it is off, and when the scene has been read the
+     next scene cuts in by itself. It stops at the quiz. Holding a finger down pauses, a tap still turns the scene.
+     Voice: Claude's own voice where the page runs as an artifact (the tts capability), else the device's Korean voice. */
+  var TTS = null, ttsDead = false;
+  try { if (W.claude && W.claude.use) W.claude.use("tts").then(function (t) { TTS = t || null; if (TTS) { paintVo(); if (cur) mountVo(cur); } }, function () {}); } catch (e) {}
+  var CL_VOICES = [["buttery", "Claude 부드러운"], ["airy", "Claude 가벼운"], ["glassy", "Claude 또렷한"], ["rounded", "Claude 둥근"]];
+  function vkind() {
+    var k = pref("vkind");
+    if (k === "device") return SS ? "device" : (TTS && !ttsDead ? "buttery" : "device");
+    if (TTS && !ttsDead) return CL_VOICES.some(function (x) { return x[0] === k; }) ? k : "buttery";
+    return "device";
+  }
+  function canSpeak() { return !!((TTS && !ttsDead) || (SS && (koVoice || !(SS.getVoices() || []).length))); }
+  function autoOn() { return pref("auto") !== false; }
+  function sfxPlay(n) { try { if (ST.sfx) ST.sfx(n); } catch (e) {} }
+
+  /* pausable timers: everything the player waits for goes through here, so a held finger freezes the whole scene */
+  function Clock() { this.list = []; this.paused = false; }
+  Clock.prototype.after = function (ms, fn) {
+    var me = this, t = { left: Math.max(0, ms), fn: fn, t0: Date.now(), id: 0 };
+    t.run = function () { var i = me.list.indexOf(t); if (i >= 0) me.list.splice(i, 1); fn(); };
+    if (!me.paused) t.id = setTimeout(t.run, t.left);
+    me.list.push(t); return t;
+  };
+  Clock.prototype.drop = function (t) { if (!t) return; clearTimeout(t.id); var i = this.list.indexOf(t); if (i >= 0) this.list.splice(i, 1); };
+  Clock.prototype.clear = function () { this.list.forEach(function (t) { clearTimeout(t.id); }); this.list = []; };
+  Clock.prototype.pause = function () { if (this.paused) return; this.paused = true; var n = Date.now(); this.list.forEach(function (t) { clearTimeout(t.id); t.left = Math.max(0, t.left - (n - t.t0)); }); };
+  Clock.prototype.resume = function () { if (!this.paused) return; this.paused = false; var n = Date.now(); this.list.forEach(function (t) { t.t0 = n; t.id = setTimeout(t.run, t.left); }); };
+
+  /* one story line → short caption phrases (about 6–14 letters, never cut inside a word), highlights kept */
+  var CAP_MAX = 14;
+  function phrasesOf(line) {
+    var raw = String((line && line.t) || line || ""), tone = (line && line.tone) || "";
+    raw = raw.replace(/^\((.+)\)$/, "$1").replace(/\*\*/g, "").replace(/\$/g, "");
+    var words = [], re = /==(.+?)==/g, last = 0, m;
+    function push(txt, hl) { txt.split(/\s+/).forEach(function (w) { if (w) words.push({ w: w, hl: hl }); }); }
+    while ((m = re.exec(raw))) { push(raw.slice(last, m.index), false); push(m[1], true); last = re.lastIndex; }
+    push(raw.slice(last).replace(/==/g, ""), false);
+    if (!words.length) return [];
+    var total = words.reduce(function (a, x) { return a + x.w.length; }, 0) + words.length - 1;
+    var n = Math.max(1, Math.ceil(total / CAP_MAX)), target = total / n, out = [], curW = [], len = 0;
+    words.forEach(function (x) {
+      var add = (curW.length ? 1 : 0) + x.w.length;
+      if (curW.length && out.length < n - 1 && (len + add > CAP_MAX || len + add / 2 > target)) { out.push(curW); curW = []; len = 0; add = x.w.length; }
+      curW.push(x); len += add;
+    });
+    if (curW.length) out.push(curW);
+    return out.map(function (ws) {
+      var html = "", open = false, text = ws.map(function (x) { return x.w; }).join(" ");
+      ws.forEach(function (x, i) {
+        if (x.hl && !open) { html += (i ? " " : "") + '<mark class="hl">'; open = true; }
+        else if (!x.hl && open) { html += "</mark>" + (i ? " " : ""); open = false; }
+        else if (i) html += " ";
+        html += esc(x.w);
+      });
+      if (open) html += "</mark>";
+      return { html: html, text: text, len: text.replace(/\s/g, "").length, tone: tone, say: sayable(text) };
+    });
+  }
+  function shortOf(info) { var el = info && info.el; return el ? el.querySelector(".rd-short") : null; }
+  /* a scene card enters the play look: its lines leave the band, one caption line takes their place */
+  function dress(sh) {
+    if (!sh || !sh._short || !sh._short.scene) return null;
+    var tx = sh.querySelector(".rd-text");
+    if (!tx) return null;
+    var now = tx.querySelector(".rd-now");
+    if (!now) {
+      tx.innerHTML = '<p class="ln rd-now" aria-live="off"></p>';
+      now = tx.firstChild;
+      sh.classList.add("rd-play");
+      try { sh.dispatchEvent(new Event("tg:refit")); } catch (e) {}
+    }
+    return now;
+  }
+  function dressAround(info) {
+    var sc = info && info.el && info.el.parentNode; if (!sc) return;
+    Array.prototype.forEach.call(sc.querySelectorAll(".rd-short:not(.rd-play)"), function (sh) { try { dress(sh); } catch (e) {} });
+  }
+  function pip(sh, f) { var p = sh && sh.querySelector(".rd-pg i.on"); if (p) p.style.setProperty("--pf", String(Math.max(0, Math.min(1, f)))); }
+
+  var PL = null;
+  function stopPlay() {
+    if (!PL) return;
+    var p = PL; PL = null; p.dead = true; p.clock.clear();
+    try { if (SS) SS.cancel(); } catch (e) {}
+    try { if (TTS && p.tts) TTS.stop(); } catch (e) {}
+    if (p.sh) p.sh.classList.remove("rd-paused");
+  }
+  var pendSeek = null;   /* a ±5 s jump that crossed into the next or the previous scene: where that scene starts */
+  function startPlay(info, from) {
+    stopPlay(); spk++;
+    try { if (SS) SS.cancel(); } catch (e) {}
+    var sh = shortOf(info);
+    if (!sh || !sh._short || !sh._short.scene) return false;
+    var S = sh._short, sc = S.scene;
+    var P = PL = { info: info, sh: sh, clock: new Clock(), dead: false, tts: false, step: 0, shown: 0, total: 0 };
+    var first = !S.sn || S.sn[0] === 1;
+    var voice = voOn() && canSpeak();
+    P.steps = [];
+    if (first && voice) P.steps.push({ say: sayable([S.hook, S.title].filter(Boolean).join(". ")), ph: [] });
+    (sc.lines || []).forEach(function (l) { var ph = phrasesOf(l); if (ph.length) P.steps.push({ say: ph.map(function (x) { return x.say; }).join(" "), ph: ph }); });
+    P.total = P.steps.reduce(function (a, s) { return a + s.ph.length; }, 0);
+    var r = rate();
+    var est = function (ph) { return voice ? 90 + ph.len * 185 / r : 750 + ph.len * 85; };
+    /* the scene's own timeline (estimated): where each story line starts, for the ±5 s jumps */
+    var tAcc = voice && first ? 1800 : 0;
+    P.steps.forEach(function (s, i) { s.t0 = i === 0 && !s.ph.length ? 0 : tAcc; s.ph.forEach(function (x) { x.t0 = tAcc; x.si = i; tAcc += est(x); }); });
+    P.len = tAcc; P.now = 0; P.si = 0;
+    var i0 = 0;
+    if (typeof from === "number") {
+      var tt = from < 0 ? Math.max(0, P.len + from) : from;
+      P.steps.forEach(function (s, i) { if (s.t0 <= tt) i0 = i; });
+      if (i0 === 0 && P.steps.length > 1 && !P.steps[0].ph.length && tt > 0) i0 = 1;   /* not back onto the headline */
+    }
+    for (var q = 0; q < i0; q++) P.shown += P.steps[q].ph.length;
+    pip(sh, P.total ? P.shown / P.total : 0);
+    var live = function () { return !P.dead && PL === P && cur === info; };
+    /* the card of this page can be drawn again while it plays (its details arrived): the caption line is found anew */
+    var line = function () { var s2 = shortOf(info); if (s2 && s2 !== P.sh) { P.sh = s2; } return dress(P.sh); };
+    var show = function (ph) {
+      var now = line(); if (!now) return;
+      now.className = "ln rd-now" + (ph.tone ? " t-" + ph.tone : "");
+      now.innerHTML = ph.html;
+      now.classList.remove("in"); void now.offsetWidth; now.classList.add("in");
+      P.shown++; pip(P.sh, P.total ? P.shown / P.total : 1);
+      P.now = ph.t0 || 0; P.si = ph.si || 0;
+      if (ph.tone === "red" || ph.tone === "big") sfxPlay("pop");
+    };
+    var end = function () {
+      if (!live()) return;
+      pip(P.sh, 1);
+      if (autoOn()) P.clock.after(voice ? 420 : 260, function () { if (live() && ST.feedStep) ST.feedStep(1); });
+    };
+    /* captions of one step by the clock: used with no voice, and under a voice that reports no word positions */
+    var capT = null;
+    var caps = function (s, k, done) {
+      if (!live()) return;
+      if (k >= s.ph.length) { if (done) done(); return; }
+      show(s.ph[k]);
+      capT = P.clock.after(est(s.ph[k]), function () { if (k + 1 < s.ph.length || done) caps(s, k + 1, done); });
+    };
+
+    /* (a) no voice: reading pace */
+    var silent = function (i) {
+      if (!live()) return;
+      if (i >= P.steps.length) return end();
+      caps(P.steps[i], 0, function () { silent(i + 1); });
+    };
+    /* (b) the device's voice: one utterance per story line (a whole sentence sounds better than chopped phrases) */
+    var device = function (i) {
+      if (!live()) return;
+      if (i >= P.steps.length) return end();
+      if (!SS) return silent(i);
+      var s = P.steps[i], u = new SpeechSynthesisUtterance(s.say), started = false, done = false, byWord = false, at = -1;
+      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = r; u.pitch = 1.04;
+      var offs = [], o = 0; s.ph.forEach(function (x) { offs.push(o); o += x.say.length + 1; });
+      var begin = function () { if (started || !live()) return; started = true; P.clock.drop(guard); if (s.ph.length) caps(s, 0, null); at = 0; };
+      var next = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); if (!started && s.ph.length) show(s.ph[s.ph.length - 1]); device(i + 1); };
+      u.onstart = begin;
+      u.onboundary = function (e) {
+        if (!live() || done || typeof e.charIndex !== "number") return;
+        var k = 0; for (var j = 0; j < offs.length; j++) if (e.charIndex >= offs[j]) k = j;
+        if (!byWord) { byWord = true; P.clock.drop(capT); }
+        if (k > at && s.ph[k]) { at = k; show(s.ph[k]); }
+      };
+      /* a voice that fails, or "ends" at once without having spoken (no voice installed, speech blocked until a tap):
+         the scene must not race through its lines, so it goes on at reading pace */
+      var tU = Date.now(), mute = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); try { SS.cancel(); } catch (x) {} voice = false; silent(i); };
+      u.onend = function () { if (!started && Date.now() - tU < Math.min(600, need * 0.3)) mute(); else next(); };
+      u.onerror = function (e) { if (e && (e.error === "interrupted" || e.error === "canceled")) return; mute(); };
+      var need = s.ph.reduce(function (a, x) { return a + est(x); }, 0) || (s.say.length * 185 / r);
+      var guard = P.clock.after(2500, begin);                      /* a voice that never reports its start */
+      var cap2 = P.clock.after(need * 2 + 5000, next);             /* …or its end */
+      try { SS.speak(u); } catch (e) { next(); }
+    };
+    /* (c) Claude's voice (artifact): the whole scene is one reading, a line per story line */
+    var claude = function () {
+      P.tts = true;
+      var v = vkind(), lines = P.steps.map(function (s, i) { return { text: s.say, id: "s" + i, voice: v, language: "ko" }; }).slice(i0);
+      var curStep = -1, th = [];
+      var offL = null, offP = null;
+      var onLine = function (e) {
+        if (!live()) return;
+        var i = e && e.id != null ? +String(e.id).slice(1) : (e && typeof e.line === "number" ? e.line + i0 : Math.max(curStep, i0 - 1) + 1);
+        if (!(i >= 0) || i === curStep || !P.steps[i]) return;
+        curStep = i; P.clock.drop(capT);
+        var acc = 0; th = P.steps[i].ph.map(function (x) { var a = acc; acc += est(x); return a; });
+        P.at = 0; if (P.steps[i].ph.length) show(P.steps[i].ph[0]);
+      };
+      var onPos = function (e) {
+        if (!live() || curStep < 0 || !e || typeof e.ms !== "number") return;
+        var ph = P.steps[curStep].ph, k = P.at;
+        while (k + 1 < ph.length && e.ms >= th[k + 1]) k++;
+        if (k > P.at) { P.at = k; show(ph[k]); }
+      };
+      try { offL = TTS.onLine(onLine); offP = TTS.onPosition(onPos); } catch (e) {}
+      var off = function () { [offL, offP].forEach(function (f) { try { if (typeof f === "function") f(); } catch (e) {} }); };
+      var fallback = function (err) {
+        off(); P.tts = false;
+        if (!live()) return;
+        var code = err && err.code;
+        if (code === "not_granted") { ttsDead = true; paintVo(); }
+        if (code === "viewer_stopped") { ST.pref("tts9", false); return; }
+        /* the reading did not happen (busy, rate limit, a browser without it): this scene goes on with the device voice */
+        var i = Math.max(i0, curStep);
+        if (SS && (koVoice || !(SS.getVoices() || []).length)) device(i); else { voice = false; silent(i); }
+      };
+      var pr;
+      try { pr = TTS.speak(lines, { voice: v, rate: Math.max(0.7, Math.min(1.5, r)), language: "ko" }); } catch (e) { return fallback(e); }
+      Promise.resolve(pr).then(function () { off(); if (!live()) return; var l = P.steps[P.steps.length - 1]; if (curStep < 0 && l && l.ph.length) show(l.ph[l.ph.length - 1]); end(); }, fallback);
+    };
+
+    var go = function () {
+      if (!live()) return;
+      if (!P.steps.length) { P.clock.after(2600, end); return; }
+      if (!voice) return silent(i0);
+      if (TTS && !ttsDead && vkind() !== "device") return claude();
+      device(i0);
+    };
+    /* the first scene opens on its headline card: with no voice the captions wait for the picture */
+    P.clock.after(i0 ? 60 : voice ? 200 : first ? 1250 : 320, go);
+    return true;
+  }
+  /* ±5 s (owner: "왼쪽 더블탭 5초 전, 오른쪽 더블탭 5초 후"). A scene is read line by line, so a jump lands on the start of
+     the story line at that time; past the end it is the next scene, before the start the end of the scene before. */
+  function seekPlay(sec) {
+    var P = PL; if (!P || P.dead || !cur) return false;
+    var info = P.info, t = P.now + sec * 1000, sh = P.sh;
+    flashSeek(sh, sec);
+    if (sec > 0) {
+      var nx = -1; P.steps.forEach(function (s, i) { if (nx < 0 && i > P.si && s.t0 >= t) nx = i; });
+      if (nx < 0 && t < P.len) { nx = P.si + 1; if (nx >= P.steps.length) nx = -1; }
+      if (nx < 0) { pendSeek = null; if (!ST.feedStep || !ST.feedStep(1)) startPlay(info, P.len); return true; }
+      startPlay(info, P.steps[nx].t0); return true;
+    }
+    if (t < -400) { pendSeek = t; if (!ST.feedStep || !ST.feedStep(-1)) { pendSeek = null; startPlay(info, 0); } return true; }
+    startPlay(info, Math.max(0, t)); return true;
+  }
+  function flashSeek(sh, sec) {
+    var c = sh && sh.querySelector(".card"); if (!c) return;
+    var o = c.querySelector(".tgseek"); if (o) o.remove();
+    o = D.createElement("div"); o.className = "tgseek " + (sec > 0 ? "fw" : "bk"); o.setAttribute("aria-hidden", "true");
+    o.textContent = sec > 0 ? "5초 ▶▶" : "◀◀ 5초";
+    c.appendChild(o); setTimeout(function () { o.remove(); }, 650);
+  }
+  ST.playSeek = seekPlay;
+  ST.playing = function () { return !!(PL && !PL.dead); };
+  function pausePlay(on) {
+    var P = PL; if (!P || P.dead) return;
+    if (on) { P.clock.pause(); try { if (P.tts && TTS) TTS.pause(); else if (SS) SS.pause(); } catch (e) {} P.sh.classList.add("rd-paused"); }
+    else { P.clock.resume(); try { if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
+    P.held = !!on;
+  }
+  /* hold to pause, like a short: a finger (or the mouse) resting on the scene for a moment freezes it until it lifts */
+  var holdT = 0;
+  D.addEventListener("pointerdown", function (e) {
+    clearTimeout(holdT);
+    if (!PL || !cur || !cur.el || !e.target.closest || !cur.el.contains(e.target) || e.target.closest("button, a, [role=button], .tgrail")) return;
+    holdT = setTimeout(function () { pausePlay(true); }, 320);
+  }, { capture: true, passive: true });
+  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); }, { capture: true, passive: true }); });
+  /* a page whose scene is still being written: it starts playing when the scene lands */
+  var waitT = 0;
+  function watchScene(info) {
+    clearInterval(waitT);
+    waitT = setInterval(function () {
+      if (cur !== info) { clearInterval(waitT); return; }
+      dressAround(info);
+      if (PL && PL.info === info && shortOf(info) === PL.sh) return;
+      var sh = shortOf(info);
+      if (sh && sh._short && sh._short.scene && (!PL || PL.info !== info)) { speak(""); startPlay(info); }
+    }, 400);
+  }
 
   W.addEventListener("st-feed-page", function (e) {
     var info = e.detail || null;
     if (cur && cur.el) clearFx(host(cur));
     cur = info;
+    stopPlay(); clearInterval(waitT);
     if (!info) { speak(""); return; }
     try {
       setTimeout(function () { if (cur === info) mountVo(info); }, 0);
-      if (voOn()) setTimeout(function () { if (cur === info) speak(scriptOf(info)); }, 350);
+      dressAround(info);
+      var scene = info.kind === "card" && info.card && info.card.k !== "quiz" && info.card.k !== "hook" && info.card.k !== "recap";
+      if (scene) {
+        /* the card may mount a beat after the page event */
+        var tries = 0, kick = function () { if (cur !== info) return; dressAround(info); var ps = pendSeek; if (startPlay(info, ps == null ? undefined : ps)) { pendSeek = null; return; } if (tries++ < 10) setTimeout(kick, 120); else if (voOn()) speak(scriptOf(info)); };
+        speak(""); kick(); watchScene(info);
+      }
+      else if (voOn()) setTimeout(function () { if (cur === info) speak(scriptOf(info)); }, 350);
       else speak("");
       if (info.kind === "card") onCard(info);
       else if (info.kind === "end") setTimeout(function () { if (cur === info) teaser(info); }, 80);

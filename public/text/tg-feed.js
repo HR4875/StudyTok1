@@ -1081,6 +1081,7 @@
 
     /* ---------- pointer: vertical paging, horizontal memo pull ---------- */
     var d = null, suppress = 0, lastTap = null;
+    var tapT = 0, tapD = 0;
     var IGN = "[data-nopager], input, textarea, select, .setwrap, .tgmemo, .tgmemo-bg, .tsheet, .tge-sheet";
     function scrollableIn(t, dy) {
       for (var e = t; e && e !== sc && e !== wcol; e = e.parentElement) {
@@ -1179,9 +1180,21 @@
         lastTap = null;
         var box = (tin.el || sc).getBoundingClientRect();
         var dir0 = e.clientX - box.left >= box.width / 2 ? 1 : -1, t0 = cur() + dir0;
-        /* inside one concept a tap is a cut; crossing into another concept is the vertical move of a scroll */
-        if (scrollMode() === "concept" && t0 >= 0 && t0 < count() && epKey(t0) !== epKey(cur())) hop(t0, dir0);
-        else to(t0, 0, scrollMode() === "concept");
+        var turn = function () {
+          tapT = 0; tapD = 0;
+          if (!alive) return;
+          /* inside one concept a tap is a cut; crossing into another concept is the vertical move of a scroll */
+          if (scrollMode() === "concept" && t0 >= 0 && t0 < count() && epKey(t0) !== epKey(cur())) hop(t0, dir0);
+          else to(t0, 0, scrollMode() === "concept");
+        };
+        /* 12/11 owner: on a playing scene two quick taps on one side jump 5 s (left back, right ahead), so one tap waits
+           a moment to see whether a second one follows. Anywhere else a tap turns at once, as before. */
+        if (tscene && ST.playing && ST.playing() && ST.playSeek) {
+          if (tapT && tapD === dir0) { clearTimeout(tapT); tapT = 0; tapD = 0; ST.playSeek(dir0 * 5); return; }
+          clearTimeout(tapT); tapD = dir0; tapT = setTimeout(turn, 260);
+          return;
+        }
+        turn();
         return;
       }
       var now = performance.now();
@@ -1359,6 +1372,15 @@
       };
     }
     var P = api();
+    /* 12/11 owner ("영상 보듯이 쭉"): the scene player (tg-fun.js) turns the page when a scene has been read out.
+       Inside one concept it is a cut, into another concept it is the move of a scroll. */
+    ST.feedStep = function (dir) {
+      if (!alive || sc.hasAttribute("inert") || memo.isOpen() || hopping) return false;
+      var t0 = cur() + (dir < 0 ? -1 : 1);
+      if (t0 < 0 || t0 >= count()) return false;
+      if (scrollMode() === "concept" && epKey(t0) !== epKey(cur())) hop(t0, dir < 0 ? -1 : 1); else to(t0, 0, epKey(t0) === epKey(cur()));
+      return true;
+    };
     P.destroy = function () {
       alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf); cancelAnimationFrame(hopAnim); hopping = null;
       try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: null })); } catch (e) {}
@@ -1386,6 +1408,8 @@
         '<p class="why">추가 정보 여는 법</p><div class="tgdbg-row">' + chip("memo", "both", "둘 다 · 기본", m === "both") + chip("memo", "swipe", "스와이프만", m === "swipe") + chip("memo", "button", "버튼만", m === "button") + "</div>" +
         '<p class="why">카드 개발 정보 보기</p><div class="tgdbg-row">' + chip("dev", "1", "켬", dv) + chip("dev", "0", "끔", !dv) + "</div>" +
         '<p class="why">스크롤로 넘기는 것</p><div class="tgdbg-row">' + chip("scroll", "scene", "장면씩 · 기본", scrollMode() === "scene") + chip("scroll", "concept", "개념씩 (장면은 탭)", scrollMode() === "concept") + "</div>" +
+        '<p class="why">장면이 끝나면 저절로 다음 장면</p><div class="tgdbg-row">' + chip("auto", "1", "켬 · 기본", ST.pref("auto") !== false) + chip("auto", "0", "끔", ST.pref("auto") === false) + "</div>" +
+        (ST.voice && ST.voice.kinds ? '<p class="why">목소리</p><div class="tgdbg-row">' + ST.voice.kinds().map(function (x) { return chip("vkind", x.v, x.l, x.on); }).join("") + "</div>" : "") +
         '<p class="why">넘김 기준 (화면 높이)</p><div class="tgdbg-row">' + chip("snap", "0.12", "12%", sn === 0.12) + chip("snap", "0.18", "18%", sn === 0.18) + chip("snap", "0.25", "25%", sn === 0.25) + "</div>" +
         '<div class="tgdbg-row"><button type="button" class="tgdbg-chip" data-g="coach">코치 마크 다시 보기</button><button type="button" class="tgdbg-chip" data-g="reset">숫자 지우기</button></div>' +
         '<dl class="tgdbg-n"><dt>원문 열기</dt><dd>스와이프 ' + e.src.swipe + " · 버튼 " + e.src.btn + " · 키 " + (e.src.key || 0) + "</dd><dt>왜? 열기</dt><dd>스와이프 " + e.why.swipe + " · 버튼 " + e.why.btn + " · 키 " + (e.why.key || 0) + "</dd><dt>넘긴 장</dt><dd>" + e.pages + '</dd></dl><p class="why">이 기기에만 남아요. 어디에도 보내지 않아요.</p>';
@@ -1396,6 +1420,8 @@
       if (g === "memo") ST.pref("memo", v);
       else if (g === "dev") ST.pref("dev", v === "1");
       else if (g === "snap") ST.pref("snap", +v);
+      else if (g === "auto") ST.pref("auto", v === "1");
+      else if (g === "vkind") { ST.pref("vkind", v); if (ST.voice && ST.voice.test) ST.voice.test(); }
       else if (g === "scroll") setScrollMode(v);
       else if (g === "coach") { ls("st.tg.coach.v1", null); ST.toast && ST.toast("다음 카드에서 코치 마크가 다시 나와요"); }
       else if (g === "reset") { ls(EXK, null); }
