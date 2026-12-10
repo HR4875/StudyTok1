@@ -44,6 +44,14 @@
   function memoMode() { var m = ST.pref("memo"); return m === "swipe" || m === "button" ? m : "both"; }
   function devOn() { return ST.pref("dev") === true || qs.get("debug") === "1"; }
   function snapAt() { var v = +ST.pref("snap"); return v === 0.12 || v === 0.25 ? v : 0.18; }
+  /* 12/10 owner ("스크롤하면 다음 개념 이런건가?" → 둘 다 써 보고 고르기): what a vertical swipe / wheel turns.
+     "scene" (default, 12/9 "스크롤 하면 다음 설명으로") = the next scene; "concept" = the first scene of the next concept, with the
+     scenes and the quiz inside one concept turned by taps. Kept in memory too: storage can be blocked where this runs. */
+  var scrollPick = null;
+  function scrollMode() { var m = scrollPick || ST.pref("scroll"); return m === "concept" ? "concept" : "scene"; }
+  function setScrollMode(m) { scrollPick = m === "concept" ? "concept" : "scene"; ST.pref("scroll", scrollPick); }
+  function scrollSwitchOn() { return !!(W.TG_TEST && W.TG_TEST.scrollSwitch) || ST.pref("scrollsw") === true; }
+  ST.scrollMode = scrollMode;
   ST.memoMode = memoMode;
 
   /* experiment counters (this device only, never sent): how notes were opened, pages moved */
@@ -64,6 +72,11 @@
     var key = sid + ":" + k, a = reachMem[key] || (reachMem[key] = []);
     if (a.indexOf(ci) < 0) { a.push(ci); ls(RK, reachMem); }
   }
+  /* a page that was visited while its scene was still being written: the scene's first real visit plays its entrance */
+  function unReach(sid, k, ci) {
+    var a = reachMem[sid + ":" + k], i = a ? a.indexOf(ci) : -1;
+    if (i >= 0) { a.splice(i, 1); ls(RK, reachMem); }
+  }
   ST.reachedCards = function (sid, k) { return (reachMem[sid + ":" + k] || []).slice(); };
 
   /* saved cards (저장) */
@@ -82,8 +95,17 @@
 
   /* decks are normalized once per stored object */
   var normCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  /* 12/10 쓰는 대로 채우기: a deck that was handed over while its story was still being written (deck.tge.fill) joins
+     its fill here, so the scenes that arrive are written into this very object (tg-bridge.js: TG.bindFill). Each change
+     is announced with 'st-fill': the normalized copy is dropped, and the mounted pages of that deck read it again. */
+  function bindFill(raw) { try { if (raw && raw.tge && raw.tge.fill && W.TG && W.TG.bindFill) W.TG.bindFill(raw); } catch (e) {} }
+  W.addEventListener("st-fill", function (e) {
+    var os = (e.detail && e.detail.objs) || [];
+    if (normCache) os.forEach(function (o) { try { normCache.delete(o); } catch (x) {} });
+  });
   function deckOf(raw, sid, k) {
     if (!raw) return null;
+    bindFill(raw);
     if (normCache && normCache.has(raw)) return normCache.get(raw);
     var d = ST.normalizeDeck(raw, raw.pages || []);
     if (!d.cards.length) d.cards = [{ k: "hook", title: d.title || "빈 카드", lines: ["이 편은 카드가 없어요."] }];
@@ -95,7 +117,7 @@
   /* 12/9 owner: "목차·표지는 넘어가도 돼". A page its writer skipped (cover, contents, empty answer sheet) has a deck (so
      the series keeps its numbering) but no page in the feed: the reader goes straight to the next real card. */
   function skipDeckRaw(raw) { return !!(raw && raw.skip && Array.isArray(raw.cards) && raw.cards[0] && raw.cards[0].skipPage); }
-  ST.cardCount = function (raw) { if (skipDeckRaw(raw)) return 0; return raw && Array.isArray(raw.cards) && raw.cards.length ? raw.cards.length : 1; };
+  ST.cardCount = function (raw) { if (skipDeckRaw(raw)) return 0; bindFill(raw); return raw && Array.isArray(raw.cards) && raw.cards.length ? raw.cards.length : 1; };
 
   /* ---------------- geometry: card + rail column ---------------- */
   var BAR = 56, RAILW = 44;
@@ -166,7 +188,8 @@
       if (ext && ext.refit) ext.refit();
     }
     /* 원문 chip on the card → 원문 노트 */
-    if (b.chip) b.chip.addEventListener("click", function (ev) { ev.stopPropagation(); var pg = pagerOf(); if (pg) pg.openMemo("src", "chip", b.chip); });
+    function chipClick(ev) { ev.stopPropagation(); var pg = pagerOf(); if (pg) pg.openMemo("src", "chip", b.chip); }
+    if (b.chip) b.chip.addEventListener("click", chipClick);
     root.addEventListener("tg-next", function () { var pg = pagerOf(); if (pg) pg.next(); });
     function pagerOf() { var sc = el.closest(".fscroll"); return sc && sc.__pager; }
     layout();
@@ -181,6 +204,48 @@
       if (d.k === "memo") layout();
     }
     W.addEventListener("st-pref", onPref);
+    /* 12/10 쓰는 대로 채우기: this deck's story is still being written. When a scene arrives the card of this page is read
+       again: a page that showed "쓰는 중" plays the new scene's entrance (now when it is on screen, else on its first
+       visit), a page whose details changed is redrawn as it stands. The page and its place in the feed stay. */
+    var fillId = o.deck && o.deck.tge && o.deck.tge.fill ? String(o.deck.tge.fill.id || "") : "";
+    function rebuild(fresh) {
+      clearT();
+      if (ext && ext.destroy) { try { ext.destroy(); } catch (x) {} }
+      var nb = ST.buildCard(card, deck, ci, n);
+      if (b.node.parentNode === root) root.replaceChild(nb.node, b.node); else root.appendChild(nb.node);
+      b = nb; ext = b.ext;
+      ctrl.text = b.text; ctrl.isQuiz = card.k === "quiz";
+      if (b.chip) b.chip.addEventListener("click", chipClick);
+      layout();
+      if (active) {
+        if (ext && ext.activate) ext.activate(fresh);
+        else if (fresh && !reduce()) stagger(); else allOn(true);
+        if (fresh) ST.speak(b.text, 1);
+      } else {
+        if (fresh) unReach(sid, k, ci);
+        var f0 = !reached(sid, k, ci);
+        if (ext && ext.prepare) ext.prepare(f0);
+        else if (f0 && !reduce()) allOff(); else allOn(true);
+      }
+    }
+    function onFill(e) {
+      var d = e.detail || {};
+      if (!alive || d.id !== fillId) return;
+      var nd = deckOf(o.deck, sid, k);
+      if (!nd) return;
+      var nc = nd.cards[clamp(ci, 0, nd.cards.length - 1)], was = card;
+      deck = nd; n = nd.cards.length; ctrl.deck = nd; ctrl.n = n;
+      if (!nc || nc === was) return;
+      var same = false;
+      try { same = JSON.stringify(nc) === JSON.stringify(was); } catch (x) {}
+      card = nc; ctrl.card = nc;
+      if (!same) rebuild(!!was.pend && !nc.pend);
+    }
+    if (fillId) {
+      W.addEventListener("st-fill", onFill);
+      /* nobody is writing it any more (a reload, a stopped run): the story is taken up again while its page is near */
+      setTimeout(function () { try { if (alive && W.TG && W.TG.fillWant) W.TG.fillWant(o.deck); } catch (x) {} }, 0);
+    }
 
     var ctrl = {
       sid: sid, k: k, ci: ci, deck: deck, card: card, n: n,
@@ -202,6 +267,8 @@
             ST.savePos(sid, k, null); H.ba && H.ba(sid, k, { done: true, at: Date.now() });
             /* the skipped pages right after this episode have no card of their own: they are seen with it */
             if (ST.deckOf && H.ba) for (var kk = k + 1; kk < k + 12 && skipDeckRaw(ST.deckOf(sid, kk)); kk++) H.ba(sid, kk, { done: true, at: Date.now() });
+            /* the reader is at the end of this story: the next one, if it is still being written, is handed over from its first scene */
+            emit("st-reader", { sid: sid, k: k, end: true });
           }
           else ST.savePos(sid, k, ci);
         } catch (e) {}
@@ -225,6 +292,7 @@
       destroy: function () {
         if (active) ctrl.deactivate();
         alive = false; clearT(); if (ro) ro.disconnect(); W.removeEventListener("st-pref", onPref);
+        if (fillId) W.removeEventListener("st-fill", onFill);
         if (ext && ext.destroy) try { ext.destroy(); } catch (e) {}
         el.innerHTML = "";
         var s = el.closest(".fitem"); if (s && s.__tgpage === ctrl) s.__tgpage = null;
@@ -837,9 +905,16 @@
       coach = h("div", "tgcoach");
       coach.setAttribute("aria-hidden", "true");
       var html = "";
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + (g.top + g.h - g.pb - 76).toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + (g.top + g.h - g.pb - 76).toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
+      /* 12/10 a reading card keeps "개념 = 쉬운 설명" on its bottom row, so the two edge tabs sit on the line between its
+         picture band and its story lines (both bands have padding there: nothing is covered) */
+      var tabY = g.top + g.h - g.pb - 76;
+      try {
+        var cap = info.el && info.el.querySelector(".rd-stage + .rd-cap");
+        if (cap) { var cy = cap.getBoundingClientRect().top - wcol.getBoundingClientRect().top; if (cy > g.top + 120 && cy < g.top + g.h - 150) tabY = cy; }
+      } catch (e) {}
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px"><b>↑</b> 위로 넘기면 다음 장</span>';
+      html += '<span class="tgc-up" style="top:' + (g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 다음 장 · <b>↑</b> 넘기면 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
@@ -908,6 +983,75 @@
       rubAnim = requestAnimationFrame(st);
     }
 
+    /* ---------- 스크롤 = 다음 개념 (experiment, see scrollMode) ----------
+       The app mounts only the page before and after the current one, so the first scene of another concept cannot follow the
+       finger the way the next scene does. The page in view moves with the finger instead, a chip names the concept that is
+       coming, and on release the page leaves and the new concept rises in while it mounts. */
+    function epKey(i) { var s = sc.children[i], dd = s && s.dataset; return dd && dd.ep ? (dd.sid || "") + ":" + dd.ep : ""; }
+    function hopTarget(i, dir) {
+      var n = count(), key = epKey(i), j;
+      if (dir > 0) { j = i + 1; if (key) while (j < n && epKey(j) === key) j++; return j < n ? j : -1; }
+      j = i; if (key) while (j > 0 && epKey(j - 1) === key) j--;
+      if (j === 0) return i > 0 ? 0 : -1;
+      j--; var k2 = epKey(j); if (k2) while (j > 0 && epKey(j - 1) === k2) j--;
+      return j;
+    }
+    var hint = null;
+    function hopHint(t, dir, prog) {
+      if (t == null || t < 0) { if (hint) { hint.remove(); hint = null; } return; }
+      if (!hint || hint._t !== t) {
+        if (hint) hint.remove();
+        hint = h("div", "tghop " + (dir > 0 ? "dn" : "up")); hint.setAttribute("aria-hidden", "true"); hint._t = t;
+        var inf = pageInfo(t), name = "";
+        if (inf && inf.deck) { var cs = inf.deck.tge && inf.deck.tge.cs; name = (cs && cs[0] && cs[0].name) || plain(inf.deck.title || ""); }
+        else if (inf && inf.kind === "quiz") name = "확인 퀴즈";
+        hint.innerHTML = "<small>" + (dir > 0 ? "↑ 다음 개념" : "↓ 이전 개념") + "</small>" + (name ? "<b>" + esc(name) + "</b>" : "");
+        var g = geom(sc.clientWidth, Hh());
+        hint.style.left = (g.left + g.w / 2).toFixed(1) + "px";
+        if (dir > 0) hint.style.top = (g.top + g.h - g.pb - 64).toFixed(1) + "px"; else hint.style.top = (g.top + g.pt + 14).toFixed(1) + "px";
+        wcol.appendChild(hint);
+      }
+      hint.style.opacity = clamp(prog * 1.4, 0, 1).toFixed(2);
+      hint.classList.toggle("go", prog >= 1);
+    }
+    var hopAnim = 0, hopping = null;
+    function hopEnd() {
+      if (!hopping) return;
+      cancelAnimationFrame(hopAnim); hopAnim = 0;
+      var hp = hopping; hopping = null;
+      rubber = 0; sc.style.transform = ""; sc.style.opacity = "";
+      if (!hp.switched) sc.scrollTop = hp.t * Hh();
+      hopHint(null); sync(false);
+    }
+    function hop(t, dir) {
+      hopEnd(); cancelAnimationFrame(anim); anim = 0; cancelAnimationFrame(rubAnim);
+      var H0 = Hh();
+      if (reduce()) { rubber = 0; sc.style.transform = ""; sc.scrollTop = t * H0; hopHint(null); sync(false); return; }
+      var from = rubber, t0 = performance.now(), OUT = 170, IN = 240;
+      hopping = { t: t, switched: false };
+      var step = function (now) {
+        if (!alive || !hopping) return;
+        var el = now - t0;
+        if (el < OUT) {
+          var p = el / OUT; p = p * p;
+          sc.style.transform = "translateY(" + (from + (-dir * 0.55 * H0 - from) * p).toFixed(1) + "px)"; sc.style.opacity = (1 - p).toFixed(3);
+        } else {
+          if (!hopping.switched) { hopping.switched = true; sc.scrollTop = t * H0; hopHint(null); sync(false); }
+          var q = ease(clamp((el - OUT) / IN, 0, 1)), y2 = dir * 0.26 * H0 * (1 - q);
+          if (q >= 1) { hopping = null; hopAnim = 0; rubber = 0; sc.style.transform = ""; sc.style.opacity = ""; return; }
+          sc.style.transform = "translateY(" + y2.toFixed(1) + "px)"; sc.style.opacity = (0.2 + 0.8 * q).toFixed(3);
+        }
+        hopAnim = requestAnimationFrame(step);
+      };
+      hopAnim = requestAnimationFrame(step);
+    }
+    /* one step of a scroll: a scene, or a whole concept */
+    function scrollStep(dir) {
+      if (scrollMode() !== "concept") { to(cur() + dir); return; }
+      var t = hopTarget(cur(), dir);
+      if (t >= 0) hop(t, dir); else { setRubber(-dir * 22, false); setRubber(0, true); }
+    }
+
     /* ---------- pointer: vertical paging, horizontal memo pull ---------- */
     var d = null, suppress = 0, lastTap = null;
     var IGN = "[data-nopager], input, textarea, select, .setwrap, .tgmemo, .tgmemo-bg, .tsheet, .tge-sheet";
@@ -928,7 +1072,7 @@
         d = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, top0: sc.scrollTop, i0: cur(), ax: null, vy: 0, vx: 0, ly: e.clientY, lx: e.clientX, lt: e.timeStamp, id: e.pointerId, t: e.target, hOnly: true };
         return;
       }
-      cancelAnimationFrame(anim); anim = 0;
+      cancelAnimationFrame(anim); anim = 0; hopEnd();
       d = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, top0: sc.scrollTop, i0: cur(), ax: null, vy: 0, vx: 0, ly: e.clientY, lx: e.clientX, lt: e.timeStamp, id: e.pointerId, t: e.target };
       if (Math.abs(d.top0 - d.i0 * Hh()) > 2) d.top0 = sc.scrollTop;
     }
@@ -956,7 +1100,12 @@
         try { sc.setPointerCapture(e.pointerId); } catch (x) {}
         d.dx0 = dx; d.dy0 = dy;
       }
-      if (d.ax === "v") {
+      if (d.ax === "v" && scrollMode() === "concept") {
+        /* the page in view follows the finger; where there is no concept that way it only gives a little */
+        var hdir = dy < 0 ? 1 : -1, ht = hopTarget(d.i0, hdir), Hc = Hh();
+        if (ht < 0) { hopHint(null); setRubber(clamp(0.35 * dy, -0.22 * Hc, 0.22 * Hc), false); }
+        else { setRubber(dy, false); hopHint(ht, hdir, Math.abs(dy) / (snapAt() * Hc)); }
+      } else if (d.ax === "v") {
         var max = (count() - 1) * Hh(), top = d.top0 - dy;
         if (top < 0) { sc.scrollTop = 0; setRubber(Math.min(0.22 * Hh(), 0.35 * -top), false); }
         else if (top > max) { sc.scrollTop = max; setRubber(-Math.min(0.22 * Hh(), 0.35 * (top - max)), false); }
@@ -972,6 +1121,13 @@
       if (dd.ax) suppress = performance.now();
       /* velocity is the average over the last ~100 ms: a finger that stopped before lifting has none */
       if (e.timeStamp - dd.lt > 100) { dd.vy = 0; dd.vx = 0; }
+      if (dd.ax === "v" && scrollMode() === "concept") {
+        var Hc = Hh(), hdir = dy < 0 ? 1 : -1, ht = hopTarget(dd.i0, hdir);
+        var hfast = Math.abs(dd.vy) > 0.45 && Math.sign(dd.vy) === Math.sign(dy) && Math.abs(dy) > 12;
+        if (e.type !== "pointercancel" && ht >= 0 && (Math.abs(dy) > snapAt() * Hc || hfast)) hop(ht, hdir);
+        else { hopHint(null); setRubber(0, true); }
+        return;
+      }
       if (dd.ax === "v") {
         var H0 = Hh(), base = dd.i0, target = base;
         var fast = Math.abs(dd.vy) > 0.45 && Math.sign(dd.vy) === Math.sign(dy) && Math.abs(dy) > 12;
@@ -985,6 +1141,19 @@
       /* a tap: two taps within 300 ms, <= 12 px apart, not on a control → replay the card's entrance */
       if (dd.hOnly) return;
       if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail")) { lastTap = null; return; }
+      /* 12/10 owner ("좌우 탭 하면 쇼츠 안에서 이전/다음"): on a text-type scene a tap turns the page, like stories.
+         Right half → next scene, left half → the one before. A scene has no clock, so there is nothing to pause, and
+         scrolling still turns the page too. A long press (reading with a finger down) turns nothing. */
+      var tin = e.type === "pointerup" ? pageInfo(cur()) : null;
+      var tscene = !!(tin && tin.kind === "card" && tin.card && tin.card.tge && tin.card.tge.scene);
+      /* with scroll = next concept a tap is the only way through one concept, so the empty parts of its quiz page turn too */
+      var tquiz = !tscene && scrollMode() === "concept" && !!tin && (tin.kind === "quiz" || tin.kind === "card") && !!tin.el.dataset.ep && !(dd.t && dd.t.closest && dd.t.closest(".opt, .topts, .opts, .tdock, .tres, label"));
+      if ((tscene || tquiz) && ST.pref("tapnav") !== false && e.timeStamp - dd.t0 < 450) {
+        lastTap = null;
+        var box = (tin.el || sc).getBoundingClientRect();
+        to(cur() + (e.clientX - box.left >= box.width / 2 ? 1 : -1));
+        return;
+      }
       var now = performance.now();
       if (lastTap && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= 12) {
         lastTap = null;
@@ -1013,7 +1182,7 @@
       var since = now - wLast; wLast = now;
       if (wLock) { if (now - wLock > 450 && since > 180) wLock = 0; else return; }
       wAcc += e.deltaY;
-      if (Math.abs(wAcc) >= 40) { var dir = wAcc > 0 ? 1 : -1; wAcc = 0; wLock = now; to(cur() + dir); }
+      if (Math.abs(wAcc) >= 40) { var dir = wAcc > 0 ? 1 : -1; wAcc = 0; wLock = now; scrollStep(dir); }
     }
     wcol.addEventListener("wheel", onWheel, { passive: false });
 
@@ -1031,8 +1200,11 @@
       if (sc.hasAttribute("inert")) return;
       if (document.querySelector(".film .setwrap")) return;
       var onBtn = tag === "BUTTON" || tag === "A";
-      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "j" || (e.key === " " && !e.shiftKey && !onBtn)) { e.preventDefault(); to(cur() + 1); return; }
-      if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "k" || (e.key === " " && e.shiftKey && !onBtn)) { e.preventDefault(); to(cur() - 1); return; }
+      /* ↑↓ and PageUp / PageDown go with the scroll (a scene, or a concept); Space and j k always turn one page */
+      if (e.key === "ArrowDown" || e.key === "PageDown") { e.preventDefault(); scrollStep(1); return; }
+      if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); scrollStep(-1); return; }
+      if (e.key === "j" || (e.key === " " && !e.shiftKey && !onBtn)) { e.preventDefault(); hopEnd(); to(cur() + 1); return; }
+      if (e.key === "k" || (e.key === " " && e.shiftKey && !onBtn)) { e.preventDefault(); hopEnd(); to(cur() - 1); return; }
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         var info = pageInfo(cur());
         if (!memoAllowed(info)) return;
@@ -1113,10 +1285,31 @@
       setTimeout(function () { var n = wrap.querySelector("li.here button, .tgmap-ep.now button"); if (n) { n.scrollIntoView({ block: "center" }); try { n.focus({ preventScroll: true }); } catch (x) {} } }, 30);
     }
 
-    function relayout() { idx = -1; sync(true); }
+    function relayout() { idx = -1; sync(true); renderSwitch(); }
     var ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(function () { if (!anim && !d) { var i = idx >= 0 ? idx : cur(); sc.scrollTop = i * Hh(); } relayout(); }) : null;
     if (ro) ro.observe(sc);
-    function onPref(e) { if (e.detail && (e.detail.k === "memo" || e.detail.k === "snap")) { if (memo.isOpen()) memo.close(true); if (coach) { coach.remove(); coach = null; } relayout(); } }
+    /* the switch for trying both scroll ways: shown where the page asks for it (the test build) or with pref scrollsw */
+    var sw = null;
+    function renderSwitch() {
+      if (!scrollSwitchOn()) { if (sw) { sw.remove(); sw = null; } return; }
+      if (!sw) {
+        sw = h("div", "tgsw"); sw.setAttribute("role", "group"); sw.setAttribute("aria-label", "스크롤로 넘기는 것");
+        sw.addEventListener("click", function (e) {
+          var b = e.target.closest("button[data-m]"); if (!b) return;
+          setScrollMode(b.getAttribute("data-m"));
+          ST.toast && ST.toast(scrollMode() === "concept" ? "스크롤하면 다음 개념 · 장면은 좌우 탭으로 넘겨요" : "스크롤하거나 탭하면 다음 장면으로 넘어가요");
+        });
+        wcol.appendChild(sw);
+      }
+      var m = scrollMode(), g = geom(sc.clientWidth, Hh());
+      var html = "<span>스크롤</span>" + '<button type="button" data-m="scene" aria-pressed="' + (m === "scene") + '">장면씩</button><button type="button" data-m="concept" aria-pressed="' + (m === "concept") + '">개념씩</button>';
+      if (sw._html !== html) { sw.innerHTML = html; sw._html = html; }
+      sw.style.left = (g.left + 10).toFixed(1) + "px"; sw.style.top = (g.top + g.pt + 8).toFixed(1) + "px";
+    }
+    function onPref(e) {
+      if (e.detail && (e.detail.k === "memo" || e.detail.k === "snap")) { if (memo.isOpen()) memo.close(true); if (coach) { coach.remove(); coach = null; } relayout(); }
+      if (e.detail && (e.detail.k === "scroll" || e.detail.k === "scrollsw")) { if (e.detail.k === "scroll") scrollPick = e.detail.v === "concept" ? "concept" : "scene"; hopEnd(); if (coach) { coach.remove(); coach = null; } renderSwitch(); }
+    }
     W.addEventListener("st-pref", onPref);
     function onStat() { if (idx >= 0) { rail._html = ""; renderRail(pageInfo(idx)); } }
     W.addEventListener("st-stat", onStat);
@@ -1126,7 +1319,7 @@
 
     function api() {
       return {
-        to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur,
+        to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur, scrollStep: scrollStep,
         info: function () { return pageInfo(cur()); },
         openMemo: function (kd, how, op) { var inf = pageInfo(cur()); if (memoAllowed(inf)) memo.open(kd, inf, how === "chip" ? "btn" : how, op); },
         closeMemo: function () { memo.close(); },
@@ -1137,19 +1330,19 @@
     }
     var P = api();
     P.destroy = function () {
-      alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf);
+      alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf); cancelAnimationFrame(hopAnim); hopping = null;
       try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: null })); } catch (e) {}
       sc.removeEventListener("scroll", onScroll); wcol.removeEventListener("pointerdown", onDown); wcol.removeEventListener("pointermove", onMove);
       wcol.removeEventListener("pointerup", onUp); wcol.removeEventListener("pointercancel", onUp); wcol.removeEventListener("click", onClickCap, true);
       wcol.removeEventListener("wheel", onWheel); document.removeEventListener("keydown", onKey, true);
       W.removeEventListener("st-pref", onPref); W.removeEventListener("st-stat", onStat);
       if (ro) ro.disconnect(); mo.disconnect(); memo.destroy();
-      rail.remove(); ind.remove(); live.remove(); if (coach) coach.remove();
-      sc.removeAttribute("data-tgpager"); sc.style.transform = ""; sc.__pager = null;
+      rail.remove(); ind.remove(); live.remove(); if (coach) coach.remove(); if (hint) hint.remove(); if (sw) sw.remove();
+      sc.removeAttribute("data-tgpager"); sc.style.transform = ""; sc.style.opacity = ""; sc.__pager = null;
     };
     sc.__pager = P;
     /* the bundle's own '↑ 넘기면 다음' hint and progress bar are not used here */
-    requestAnimationFrame(function () { if (alive) sync(true); });
+    requestAnimationFrame(function () { if (alive) { sync(true); renderSwitch(); } });
     return P.destroy;
   };
 
@@ -1162,6 +1355,7 @@
       el.innerHTML = "<h3>피드 실험</h3>" +
         '<p class="why">추가 정보 여는 법</p><div class="tgdbg-row">' + chip("memo", "both", "둘 다 · 기본", m === "both") + chip("memo", "swipe", "스와이프만", m === "swipe") + chip("memo", "button", "버튼만", m === "button") + "</div>" +
         '<p class="why">카드 개발 정보 보기</p><div class="tgdbg-row">' + chip("dev", "1", "켬", dv) + chip("dev", "0", "끔", !dv) + "</div>" +
+        '<p class="why">스크롤로 넘기는 것</p><div class="tgdbg-row">' + chip("scroll", "scene", "장면씩 · 기본", scrollMode() === "scene") + chip("scroll", "concept", "개념씩 (장면은 탭)", scrollMode() === "concept") + "</div>" +
         '<p class="why">넘김 기준 (화면 높이)</p><div class="tgdbg-row">' + chip("snap", "0.12", "12%", sn === 0.12) + chip("snap", "0.18", "18%", sn === 0.18) + chip("snap", "0.25", "25%", sn === 0.25) + "</div>" +
         '<div class="tgdbg-row"><button type="button" class="tgdbg-chip" data-g="coach">코치 마크 다시 보기</button><button type="button" class="tgdbg-chip" data-g="reset">숫자 지우기</button></div>' +
         '<dl class="tgdbg-n"><dt>원문 열기</dt><dd>스와이프 ' + e.src.swipe + " · 버튼 " + e.src.btn + " · 키 " + (e.src.key || 0) + "</dd><dt>왜? 열기</dt><dd>스와이프 " + e.why.swipe + " · 버튼 " + e.why.btn + " · 키 " + (e.why.key || 0) + "</dd><dt>넘긴 장</dt><dd>" + e.pages + '</dd></dl><p class="why">이 기기에만 남아요. 어디에도 보내지 않아요.</p>';
@@ -1172,6 +1366,7 @@
       if (g === "memo") ST.pref("memo", v);
       else if (g === "dev") ST.pref("dev", v === "1");
       else if (g === "snap") ST.pref("snap", +v);
+      else if (g === "scroll") setScrollMode(v);
       else if (g === "coach") { ls("st.tg.coach.v1", null); ST.toast && ST.toast("다음 카드에서 코치 마크가 다시 나와요"); }
       else if (g === "reset") { ls(EXK, null); }
       draw();

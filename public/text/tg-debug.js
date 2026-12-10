@@ -13,6 +13,12 @@
   function usd(v) { return v ? "$" + (v < 0.01 ? v.toFixed(4) : v.toFixed(3)) : "$0"; }
   function kb(b) { return b ? (b / 1024).toFixed(1) + "KB" : ""; }
   function modelShort(m) { return String(m || "").replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2"); }
+  /* a streamed call: when its first letter came and how fast it wrote after that */
+  function speedOf(c) {
+    if (!c.ttft) return "";
+    var ms = (c.st === "run" ? c.msNow : c.ms) || 0, w = ms - c.ttft;
+    return "첫 글자 " + sec(c.ttft) + (c.outTok && w > 800 ? " · " + Math.round(c.outTok / (w / 1000)) + "tok/초" : "");
+  }
 
   /* open by default only where it has its own column; on a phone it would cover the app */
   function wide() { try { return W.innerWidth >= 1100; } catch (e) { return false; } }
@@ -31,9 +37,14 @@
     var d = e.detail || {}; if (!d.id) return;
     if (!S.t0) S.t0 = Date.now();
     var c = S.byId[d.id];
-    if (d.ev === "start") { c = { id: d.id, tag: d.tag || "호출", model: d.model, tier: d.tier, inBytes: d.inBytes, imgs: d.imgs, t: d.t || Date.now(), st: "run" }; S.byId[d.id] = c; S.calls.push(c); }
+    if (d.ev === "start") { c = { id: d.id, tag: d.tag || "호출", model: d.model, tier: d.tier, inBytes: d.inBytes, imgs: d.imgs, t: d.t || Date.now(), st: "run", stream: !!d.stream }; S.byId[d.id] = c; S.calls.push(c); }
+    else if (c && d.ev === "text") {
+      /* 12/10: an answer that is read while it is written says how far it is (first letter, tokens so far) */
+      c.ttft = d.ttft; c.outTok = d.outTok; c.msNow = d.ms;
+    }
     else if (c) {
-      c.st = d.ev === "end" ? "ok" : "err"; c.ms = d.ms; c.usd = d.usd || 0; c.inTok = d.inTok; c.outTok = d.outTok; c.real = d.real;
+      c.st = d.ev === "end" ? "ok" : "err"; c.ms = d.ms; c.usd = d.usd || 0; c.inTok = d.inTok; c.outTok = d.outTok || c.outTok; c.real = d.real;
+      if (d.ttft) c.ttft = d.ttft;
       if (d.model) c.model = d.model;
       if (d.ev === "end") { c.out = d.out; shortsOf(d.out).forEach(function (s) { S.shorts.push({ tag: c.tag, at: Date.now(), s: s }); }); c.tagged = 1; }
       else { c.code = d.code; c.message = d.message; c.text = d.text; }
@@ -106,7 +117,7 @@
       top.appendChild(el("span", "sd-ic", c.st === "run" ? "⏳" : c.st === "ok" ? "✓" : "✗"));
       top.appendChild(el("span", "sd-tag", c.tag));
       c._ms = el("span", "sd-ms", c.st === "run" ? sec(Date.now() - c.t) : sec(c.ms)); top.appendChild(c._ms);
-      top.appendChild(el("span", "sd-meta", [kb(c.inBytes) + (c.imgs ? " +사진" + c.imgs : ""), c.outTok ? "출력 " + c.outTok + "tok" : "", c.st !== "run" ? usd(c.usd) + (c.real ? "" : " 추정") : "", modelShort(c.model)].filter(Boolean).join(" · ")));
+      top.appendChild(el("span", "sd-meta", [kb(c.inBytes) + (c.imgs ? " +사진" + c.imgs : ""), speedOf(c), c.outTok ? "출력 " + c.outTok + "tok" : "", c.st !== "run" ? usd(c.usd) + (c.real ? "" : " 추정") : "", modelShort(c.model)].filter(Boolean).join(" · ")));
       top.addEventListener("click", function () { openRow[c.id] = !openRow[c.id]; render(); });
       row.appendChild(top);
       if (openRow[c.id]) row.appendChild(detail(c));
@@ -117,7 +128,7 @@
   function detail(c) {
     var box = el("div", "sd-det");
     if (c.st === "err") { box.appendChild(el("p", "sd-err", (c.code || "오류") + (c.message ? " · " + c.message : ""))); if (c.text) box.appendChild(el("pre", "", c.text)); return box; }
-    if (c.st === "run") { box.appendChild(el("p", "sd-empty", "답을 기다리는 중")); return box; }
+    if (c.st === "run") { box.appendChild(el("p", "sd-empty", c.ttft ? "답을 받는 중 · " + speedOf(c) + (c.outTok ? " · 지금까지 " + c.outTok + "tok" : "") : "답을 기다리는 중")); return box; }
     var cs = conceptsOf(c.out), sh = shortsOf(c.out);
     if (cs.length) cs.forEach(function (k) {
       var d = el("div", "sd-con");
@@ -146,7 +157,9 @@
     if (Array.isArray(s.scenes)) {
       if (s.plot) d.appendChild(el("p", "", "줄거리 · " + s.plot));
       var os = el("ol", "sd-beats");
-      s.scenes.forEach(function (sc) {
+      /* 12/10: the first scene is written on its own ("open") before the rest */
+      var all = s.open && typeof s.open === "object" ? [s.open].concat(s.scenes) : s.scenes;
+      all.forEach(function (sc) {
         if (!sc || typeof sc !== "object") return;
         var li = el("li", ""), pv = partOf(sc.v || sc.visual);
         if (pv) li.appendChild(el("em", "", "[" + pv + (sc.after ? " · 글 다음" : "") + "] "));
@@ -161,7 +174,7 @@
       if (s.quiz && s.quiz.q) d.appendChild(el("p", "", "퀴즈 · " + s.quiz.q + (Array.isArray(s.quiz.opts) ? " (정답: " + s.quiz.opts[0] + ")" : "")));
       if (s.easy) d.appendChild(el("p", "", "쉬운 말 · " + s.easy));
       if (s.keep) d.appendChild(el("p", "sd-hk", "기억 · " + s.keep));
-      d.appendChild(el("p", "sd-n", "장면 " + s.scenes.length + "개"));
+      d.appendChild(el("p", "sd-n", "장면 " + all.length + "개"));
       return d;
     }
     var beats = Array.isArray(s.beats) ? s.beats : [];
@@ -202,12 +215,12 @@
   function text() {
     var out = ["[StudyTok 디버그] " + new Date().toLocaleString("ko-KR")];
     out.push("", "## AI 호출");
-    S.calls.forEach(function (c) { out.push([c.id, c.tag, c.st, c.st === "run" ? sec(Date.now() - c.t) : sec(c.ms), kb(c.inBytes), c.outTok ? c.outTok + "tok" : "", usd(c.usd), modelShort(c.model), c.code || ""].filter(Boolean).join(" | ")); });
+    S.calls.forEach(function (c) { out.push([c.id, c.tag, c.st, c.st === "run" ? sec(Date.now() - c.t) : sec(c.ms), speedOf(c), kb(c.inBytes), c.outTok ? c.outTok + "tok" : "", usd(c.usd), modelShort(c.model), c.code || ""].filter(Boolean).join(" | ")); });
     out.push("", "## 썰 대본");
     S.shorts.forEach(function (x) {
       var s = x.s; out.push("", "### " + (s.source && s.source.page ? "p." + s.source.page + " " : x.tag ? String(x.tag).replace(/^썰\s*/, "") + " " : "") + (s.title || ""), s.hook ? "훅: " + s.hook : "");
       (s.beats || []).forEach(function (b, i) { if (b) out.push((i + 1) + ". " + (b.cap || "") + (b.tone ? " (" + b.tone + ")" : "") + (b.big ? " [큰 글자 " + b.big + "]" : "") + (b.svg ? " [그림]" : "")); });
-      (s.scenes || []).forEach(function (sc, i) { if (sc) out.push((i + 1) + ". " + (partOf(sc.v) ? "[" + partOf(sc.v) + "] " : "") + [].concat(sc.lines || []).map(function (l) { var x = lineOf(l); return x.t + (x.tone ? "(" + x.tone + ")" : ""); }).join(" / ")); });
+      (s.open && typeof s.open === "object" ? [s.open] : []).concat(s.scenes || []).forEach(function (sc, i) { if (sc) out.push((i + 1) + ". " + (partOf(sc.v) ? "[" + partOf(sc.v) + "] " : "") + [].concat(sc.lines || []).map(function (l) { var x = lineOf(l); return x.t + (x.tone ? "(" + x.tone + ")" : ""); }).join(" / ")); });
       if (s.quiz && s.quiz.q) out.push("퀴즈: " + s.quiz.q);
     });
     out.push("", "## 진행");

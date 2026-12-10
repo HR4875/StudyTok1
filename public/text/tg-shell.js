@@ -521,6 +521,9 @@
     deck = normalizeDeck(deck, pages);
     if (deck.cards.length < 1) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
     deck.usd = usd; deck.model = model;
+    /* 12/10 쓰는 대로 채우기: a story handed over from its first scene. The app keeps THIS object, so it joins its fill
+       now and the scenes that arrive later are written into it (tg-bridge.js: TG.bindFill). */
+    if (deck.tge && deck.tge.fill && W.TG && W.TG.bindFill) { try { W.TG.bindFill(deck); } catch (e) {} }
     say("카드를 맞춰 보는 중");
     return { script: deck, raw: rawOf(deck), usd: usd, secs: Math.round((Date.now() - t0) / 1000), model: model, v: "tg", pages: pages };
   };
