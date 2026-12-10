@@ -2152,7 +2152,9 @@
     /* 12/11 owner: "아래쪽 빈 공간에 개념 초간단 정리 하자": the concept, its one-line meaning and this scene's words in one
        block at the foot of the full-screen short */
     const cx = sh.cname || notesHTML ? `<div class="rd-sum"><p class="rd-sum-k"><span>개념 초간단 정리</span>${pg ? `<i>${pg}</i>` : ''}</p>${sh.cname ? `<p class="rd-sum-h"><b>${esc(sh.cname)}</b>${sh.ceasy ? `<span>${esc(sh.ceasy)}</span>` : ''}</p>` : ''}${notesHTML}</div>` : '';
-    return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}">${stage}<div class="rd-mid rd-cap">${text}${foot}</div>${cx}${pips}</div>`;
+    /* 12/11 owner: one play bar for the whole story, above the summary: it runs smoothly and can be dragged */
+    const bar = sh.sn && sh.sn[1] > 1 ? `<div class="rd-bar" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((sh.sn[0] - 1) / sh.sn[1] * 100)}" data-i="${sh.sn[0]}" data-n="${sh.sn[1]}"><span class="rd-bar-t"><i style="width:${((sh.sn[0] - 1) / sh.sn[1] * 100).toFixed(2)}%"></i><b style="left:${((sh.sn[0] - 1) / sh.sn[1] * 100).toFixed(2)}%"></b></span></div>` : '';
+    return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}">${stage}<div class="rd-mid rd-cap">${text}${foot}</div>${bar}${cx}</div>`;
   }
   /* one scene = one full card in three bands: the story's two-line headline (the same on every scene, like a Shorts title),
      one picture part edge to edge, the story lines */

@@ -404,7 +404,15 @@
     var sc = info && info.el && info.el.parentNode; if (!sc) return;
     Array.prototype.forEach.call(sc.querySelectorAll(".rd-short:not(.rd-play)"), function (sh) { try { dress(sh); } catch (e) {} });
   }
-  function pip(sh, f) { var p = sh && sh.querySelector(".rd-pg i.on"); if (p) p.style.setProperty("--pf", String(Math.max(0, Math.min(1, f)))); }
+  function pip() {}
+  /* the play bar: where the story is, as a fraction of all its scenes */
+  function barSet(sh, f) {
+    var b = sh && sh.querySelector(".rd-bar"); if (!b) return;
+    var i = +b.dataset.i || 1, n = +b.dataset.n || 1, v = Math.max(0, Math.min(1, (i - 1 + Math.max(0, Math.min(1, f))) / n)) * 100;
+    var fill = b.querySelector("i"), knob = b.querySelector("b");
+    if (fill) fill.style.width = v.toFixed(2) + "%"; if (knob) knob.style.left = v.toFixed(2) + "%";
+    b.setAttribute("aria-valuenow", String(Math.round(v)));
+  }
 
   var PL = null;
   function stopPlay() {
@@ -492,6 +500,22 @@
     var tAcc = voice && first ? 1800 : 0;
     P.steps.forEach(function (s, i) { s.t0 = i === 0 && !s.ph.length ? 0 : tAcc; s.ph.forEach(function (x) { x.t0 = tAcc; x.si = i; tAcc += est(x); }); });
     P.len = tAcc; P.now = 0; P.si = 0;
+    /* the bar does not jump from caption to caption: it glides toward where the story is, a little every frame */
+    P.pos = 0; P.shownAt = 0; P.phLen = 0;
+    var lastF = 0, glide = function (ts) {
+      if (P.dead || PL !== P) return;
+      var dt = lastF ? Math.min(100, ts - lastF) : 16; lastF = ts;
+      if (!P.drag) {
+        if (P.ended) P.pos += (P.len - P.pos) * Math.min(1, dt / 160);
+        else if (!P.held && !P.tog && P.shownAt) {
+          var tgt = Math.min(P.now + Math.min(P.phLen, (performance.now() - P.shownAt) * speedMul), P.len);
+          P.pos += (tgt - P.pos) * Math.min(1, dt / 140);
+        }
+        barSet(P.sh, P.len ? P.pos / P.len : 0);
+      }
+      requestAnimationFrame(glide);
+    };
+    requestAnimationFrame(glide);
     var i0 = 0;
     if (typeof from === "number") {
       var tt = from < 0 ? Math.max(0, P.len + from) : from;
@@ -509,7 +533,8 @@
       now.innerHTML = ph.html;
       now.classList.remove("in"); void now.offsetWidth; now.classList.add("in");
       P.shown++; pip(P.sh, P.total ? P.shown / P.total : 1);
-      P.now = ph.t0 || 0; P.si = ph.si || 0;
+      P.now = ph.t0 || 0; P.si = ph.si || 0; P.shownAt = performance.now(); P.phLen = est(ph);
+      if (P.pos > P.now + 400 || P.pos < P.now - 3000) P.pos = P.now;
       /* the reference short's edit: the picture jumps a little closer when a caption beat starts and holds there;
          the decisive line jumps further, with a hit */
       var hot = ph.tone === "red" || ph.tone === "big";
@@ -708,6 +733,7 @@
     if (on) { P.clock.pause(); try { if (P.audio) P.audio.pause(); else if (P.tts && TTS) TTS.pause(); else if (SS) SS.pause(); } catch (e) {} P.sh.classList.add("rd-paused"); }
     else { P.tog = false; var pp = P.sh && P.sh.querySelector(".tgpp.ps"); if (pp) pp.remove(); P.clock.resume(); try { if (P.audio) { var pr = P.audio.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
     P.held = !!on;
+    if (on) P.pausedAt = performance.now(); else if (P.pausedAt) { P.shownAt += performance.now() - P.pausedAt; P.pausedAt = 0; }
   }
   /* 12/11 owner: one tap = stop, the next tap = go on. undo: the tap turned out to be the first of a double tap */
   ST.playToggle = function (undo) {
@@ -738,10 +764,43 @@
     if (!PL || !cur || !cur.el || !e.target.closest || !cur.el.contains(e.target) || e.target.closest("button, a, [role=button], .tgrail")) return;
     var bx = cur.el.getBoundingClientRect(), fx = (e.clientX - bx.left) / bx.width, fy = (e.clientY - bx.top) / bx.height;
     /* planning lead 12/3 (Reels 식): 오른쪽 아래 꾹 = 빨리, 왼쪽 아래 꾹 = 느리게. owner 12/9: 오른쪽 위도 2배속 */
-    var sp = fx > 0.62 && (fy < 0.3 || fy > 0.7) ? 2 : fx < 0.38 && fy > 0.7 ? 0.5 : 1;
-    holdT = setTimeout(function () { if (!PL || PL.tog) return; if (sp !== 1) fastPlay(sp); else pausePlay(true); }, 320);
+    /* 12/11 owner: "탭 하면 정지로 바꿨으니, 화면 전체 어디든 꾹 누르면 2배속" */
+    if (e.target.closest(".rd-bar")) return;
+    holdT = setTimeout(function () { if (!PL || PL.tog || PL.drag) return; fastPlay(2); }, 320);
   }, { capture: true, passive: true });
   ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
+  /* the play bar is dragged like a video's: inside this scene it lands on the story line at that time, in another scene
+     it opens that scene (the feed moves one scene per step) */
+  var scrub = null;
+  function scrubAt(e) {
+    var b = scrub.bar, r = b.getBoundingClientRect(), f = Math.max(0, Math.min(0.9999, (e.clientX - r.left) / Math.max(1, r.width)));
+    var n = +b.dataset.n || 1, k = Math.floor(f * n) + 1, within = f * n - (k - 1);
+    scrub.k = k; scrub.within = within;
+    var fill = b.querySelector("i"), knob = b.querySelector("b"); if (fill) fill.style.width = (f * 100).toFixed(2) + "%"; if (knob) knob.style.left = (f * 100).toFixed(2) + "%";
+  }
+  D.addEventListener("pointerdown", function (e) {
+    var b = e.target.closest && e.target.closest(".rd-bar"); if (!b || !PL || !cur || !cur.el || !cur.el.contains(b)) return;
+    e.preventDefault(); e.stopPropagation();
+    scrub = { bar: b, id: e.pointerId, i: +b.dataset.i || 1 }; PL.drag = true; b.classList.add("drag");
+    try { b.setPointerCapture(e.pointerId); } catch (x) {}
+    scrubAt(e);
+  }, { capture: true });
+  D.addEventListener("pointermove", function (e) { if (scrub && e.pointerId === scrub.id) { e.preventDefault(); e.stopPropagation(); scrubAt(e); } }, { capture: true });
+  ["pointerup", "pointercancel"].forEach(function (ev) {
+    D.addEventListener(ev, function (e) {
+      if (!scrub || e.pointerId !== scrub.id) return;
+      e.preventDefault(); e.stopPropagation();
+      var sc = scrub; scrub = null; sc.bar.classList.remove("drag");
+      var P = PL; if (!P || P.dead) return;
+      P.drag = false;
+      var d = sc.k - sc.i;
+      if (!d) { startPlay(P.info, Math.max(0, sc.within * P.len)); return; }
+      pendSeek = null;
+      var step = function (left) { if (!left || !ST.feedStep) return; if (ST.feedStep(d > 0 ? 1 : -1) === false) return; if (left > 1) setTimeout(function () { step(left - 1); }, 30); };
+      step(Math.abs(d));
+    }, { capture: true });
+  });
+  ["click", "touchstart"].forEach(function (ev) { D.addEventListener(ev, function (e) { if (e.target.closest && e.target.closest(".rd-bar")) e.stopPropagation(); }, { capture: true, passive: true }); });
   /* a page whose scene is still being written: it starts playing when the scene lands */
   var waitT = 0;
   function watchScene(info) {
@@ -808,13 +867,46 @@
       (function tick() { var v = fn(); if (v) return res(v); if (Date.now() - t0 > ms) return res(null); setTimeout(tick, 120); })();
     });
   }
-  function startWith(files) {
+  /* 12/11 owner: "AIS 교재 넣고 만들고 있는데 홈화면 돌아가서 품질경영 교재 넣으니까 AIS로 넘어가네". The make screen
+     belongs to one material at a time: while one is being made (or its "완성" screen is still up) it has no file box,
+     so the second file was dropped without a word and the first material's screen came back. Now a finished screen is
+     closed first, and a file picked while another is still being made waits its turn: the learner is told, and it
+     starts by itself when the first one is done. A running job is never stopped for it. */
+  var ST = W.StudyTok = W.StudyTok || {}, flying = 0, lastGen = 0, queued = null;
+  ["startTextGeneration", "generateEpisode"].forEach(function (k) {
+    var f = ST[k]; if (typeof f !== "function" || f._tgq) return;
+    var g = function () { flying++; lastGen = Date.now(); var done = function () { flying = Math.max(0, flying - 1); lastGen = Date.now(); }; var r; try { r = f.apply(this, arguments); } catch (e) { done(); throw e; } Promise.resolve(r).then(done, done); return r; };
+    g._tgq = 1; ST[k] = g;
+  });
+  ST.genBusy = function () { return flying > 0 || Date.now() - lastGen < 6000; };
+  ST.uploadQueued = function () { return queued ? queued.name : ""; };
+  function say(t) { try { if (ST.toast) ST.toast(t); } catch (e) {} }
+  function hold(dt, name) {
+    queued = { dt: dt, name: name };
+    say("지금 다른 자료를 만드는 중이에요. 끝나면 ‘" + name + "’을 바로 만들게요");
+    try { W.dispatchEvent(new CustomEvent("st-upload-queue", { detail: { name: name } })); } catch (e) {}
+    if (/^#make/.test(location.hash)) location.hash = "#shorts";
+  }
+  function startWith(files, again) {
     if (!files || !files.length || busy) return;
+    var dt = again || new DataTransfer(); if (!again) Array.prototype.forEach.call(files, function (f) { dt.items.add(f); });
+    var name = (dt.files[0] && dt.files[0].name) || "새 자료";
+    if (ST.genBusy()) return hold(dt, name);
     busy = true;
-    var dt = new DataTransfer(); Array.prototype.forEach.call(files, function (f) { dt.items.add(f); });
     location.hash = "#make";
-    wait(function () { return Array.prototype.filter.call(D.querySelectorAll('#app input[type=file]'), function (x) { return !x.closest('.tgdrop'); })[0]; }, 4000).then(function (inp) {
-      if (!inp) { busy = false; return; }
+    var closed = 0;
+    wait(function () {
+      var inp = Array.prototype.filter.call(D.querySelectorAll('#app input[type=file]'), function (x) { return !x.closest('.tgdrop'); })[0];
+      if (inp) return inp;
+      var x = D.querySelector("#app button.tib");
+      if (x) {
+        var lab = x.getAttribute("aria-label") || "";
+        if (/그만/.test(lab)) return "running";                       /* still being made: never stopped for a new file */
+        if (closed < 3) { closed++; x.click(); }                       /* the finished material's screen: closed */
+      }
+      return null;
+    }, 6000).then(function (inp) {
+      if (inp === "running" || !inp) { busy = false; if (inp === "running") hold(dt, name); else say("만들기 화면을 열지 못했어요. 한 번 더 올려 주세요"); return; }
       inp.files = dt.files;
       inp.dispatchEvent(new Event("change", { bubbles: true }));
       return wait(function () {
@@ -823,6 +915,15 @@
       }, 15000).then(function (b) { if (b && !D.querySelector(".tgsug")) b.click(); busy = false; }); /* a long material stops at the "24–34쪽 공부해 볼까요?" proposal */
     }).catch(function () { busy = false; });
   }
+  ST.uploadFiles = function (files) { startWith(files); };
+  /* the waiting file starts when the material before it is done and the learner is not in the middle of a short */
+  setInterval(function () {
+    if (!queued || busy || ST.genBusy()) return;
+    if (/^#(w-|r-)/.test(location.hash)) return;
+    var q2 = queued; queued = null;
+    say("‘" + q2.name + "’을 만들기 시작해요");
+    startWith(q2.dt.files, q2.dt);
+  }, 2500);
   function box() {
     var s = D.createElement("section");
     s.className = "tgdrop";

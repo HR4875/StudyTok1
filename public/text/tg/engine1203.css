@@ -1434,3 +1434,11 @@ html[data-tgshorts="on"] .tge .short.tgsh.st-short .z-body, .tge .short.st-short
 .tge .rd-cap { padding: 16px 14px 14px; }
 .tge .rd-pg { order: -1; gap: 0; padding: 0; background: none !important; }
 .tge .rd-pg i { height: 3px; border-radius: 0; }
+/* 12/11 owner: the play bar sits above the summary, runs smoothly, is dragged like a video's */
+.tge .rd-bar { flex: none; position: relative; height: 26px; margin: 0 14px 2px; display: flex; align-items: center; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.tge .rd-bar-t { position: relative; display: block; width: 100%; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--r-ink) 24%, transparent); transition: height .12s; }
+.tge .rd-bar-t i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--r-hl); }
+.tge .rd-bar-t b { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--r-hl); transition: transform .12s; }
+.tge .rd-bar.drag .rd-bar-t { height: 6px; }
+.tge .rd-bar.drag .rd-bar-t b { transform: scale(1.5); }
+.tge .rd-bar:focus-visible { outline: 2px solid var(--r-hl); outline-offset: 2px; border-radius: 6px; }
