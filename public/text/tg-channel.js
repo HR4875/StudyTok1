@@ -1,4 +1,4 @@
-/* ---------- 쇼츠 탭: 과목 채널 (12/11 owner) ----------
+/* ---------- 채널 탭: 과목 채널 · 오답노트 (12/11 owner) ----------
    "만들기 탭 대신 '쇼츠' 탭을 두고, 아예 채널 레이아웃처럼" · "채널들은 사용자가 넣은 과목으로" · "클릭하면 1장: 쇼츠들 썸네일
    잔뜩, 수평으로는 3분할 되어서 쭉 아래로. 2장: 마찬가지로".
    One upload (one subject) is a channel. Inside it every episode is a chapter (1장, 2장 …) and every concept story of
@@ -31,86 +31,174 @@
     });
     return out;
   }
-  function pagesLabel(d) { var p = (d && d.pages) || []; return p.length ? "p." + p[0] + (p.length > 1 ? "–" + p[p.length - 1] : "") : ""; }
+  /* 12/11 owner: "내가 말한 1장 2장은 범위야. 단원이라고!! 당연히 쇼츠들을 묶어야지 해당 단원에 맞게."
+     The unit of a page is read from the material itself: a heading like "제2장 …", "Chapter 3", "5강", "Unit 2" at the
+     top of the page. A page without one belongs to the unit before it. A material with no such heading (one lecture
+     file = one unit) is a single group with no numbers made up for it. */
+  var UNIT_KO = /(?:^|[\s\[(])(?:제\s*)?(\d{1,2})\s*(장|강|단원|주차)(?=[\s.:·\-\])]|$)[\s.:·\-\])]*([^\n]{0,28})/;
+  var UNIT_EN = /(?:^|[\s\[(])(chapter|ch\.?|unit|lecture|lec\.?|part|week)\s*(\d{1,2})(?=[\s.:·\-\])]|$)[\s.:·\-\])]*([^\n]{0,28})/i;
+  var EN_KO = { chapter: "장", ch: "장", unit: "단원", lecture: "강", lec: "강", part: "부", week: "주차" };
+  function unitAt(text) {
+    var all = String(text || ""), head = all.slice(0, 140);
+    if ((all.match(new RegExp(UNIT_KO.source, "g")) || []).length + (all.match(new RegExp(UNIT_EN.source, "gi")) || []).length > 3) return null;   /* a contents page lists them all */
+    var m = UNIT_KO.exec(head); if (m) return { n: +m[1], w: m[2], t: plain(m[3]).replace(/[|│].*$/, "").trim() };
+    m = UNIT_EN.exec(head); if (m) return { n: +m[2], w: EN_KO[m[1].toLowerCase().replace(".", "")] || "장", t: plain(m[3]).replace(/[|│].*$/, "").trim() };
+    return null;
+  }
+  function unitMap(sid) {
+    var out = {};
+    try {
+      var doc = ST.docOf ? ST.docOf(sid) : "", saved = doc && ST.getText ? ST.getText(doc) : null, pg = (saved && saved.pages) || {};
+      var cur = null;
+      Object.keys(pg).map(Number).filter(function (n) { return n > 0; }).sort(function (a, b) { return a - b; }).forEach(function (n) {
+        var v = pg[n], u = unitAt(typeof v === "string" ? v : v && (v.text || v.t));
+        if (u && (!cur || u.n !== cur.n || u.w !== cur.w)) cur = u; else if (u && cur && !cur.t && u.t) cur.t = u.t;
+        if (cur) out[n] = cur;
+      });
+      /* the pages before the first heading (cover, contents, 들어가며) belong to the first unit */
+      var ks = Object.keys(out).map(Number).sort(function (x, y) { return x - y; });
+      if (ks.length) Object.keys(pg).map(Number).forEach(function (n) { if (n > 0 && n < ks[0]) out[n] = out[ks[0]]; });
+    } catch (e) {}
+    return out;
+  }
+  ST.unitAt = unitAt;
+  function planEps(s) {
+    var out = [];
+    String(s.planText || "").split("\n").forEach(function (l) {
+      var m = /^SHORT\s+(\d+)\s*\|([^|]*)\|?(.*)$/.exec(l); if (!m) return;
+      var c = /concept=([^|]*)/.exec(m[3] || ""), p = /src=p?(\d+)/.exec(m[3] || "");
+      out.push({ k: +m[1], title: plain(m[2]), name: plain(c ? c[1] : "").split(/\s*[,·]\s*/)[0], p: p ? +p[1] : null });
+    });
+    return out;
+  }
   function channels() {
     var out = [], names = ls(NK) || {};
-    var add = function (sid, name, decks, mine, file) {
-      var chs = [], total = 0;
-      decks.forEach(function (d, k) { if (!d) return; var sh = shortsOf(d); if (!sh.length) return; total += sh.length; chs.push({ k: k + 1, title: plain(d.title), pages: pagesLabel(d), shorts: sh }); });
-      if (!chs.length) return;
-      out.push({ sid: sid, name: names[sid] || name, chapters: chs, total: total, mine: mine, file: file || "", pal: chs[0].shorts[0].pal || PN[hashN(sid) % PN.length] });
+    var making = ""; try { making = ST.makingName ? ST.makingName() : ""; } catch (e) {}
+    var add = function (sid, name, eps, mine, file) {
+      /* eps: [{k, deck, plan}] in order. A skipped page (cover, contents) has a deck with no short: it is left out. */
+      var um = mine ? unitMap(sid) : {}, groups = [], byKey = {}, total = 0, wait = 0;
+      eps.forEach(function (ep) {
+        var sh = ep.deck ? shortsOf(ep.deck) : [];
+        var p = ep.deck && ep.deck.pages && ep.deck.pages[0] != null ? ep.deck.pages[0] : ep.plan ? ep.plan.p : null;
+        if (ep.deck && !sh.length) return;
+        if (!ep.deck) { if (!ep.plan) return; sh = [{ at: 0, name: ep.plan.name || ep.plan.title, title: ep.plan.title, p: p, wait: true }]; wait++; }
+        else total += sh.length;
+        var u = p != null ? um[p] : null, key = u ? u.n + u.w : "_";
+        var g = byKey[key]; if (!g) { g = byKey[key] = { key: key, label: u ? u.n + u.w : "", title: u ? u.t : "", items: [] }; groups.push(g); }
+        sh.forEach(function (x) { g.items.push({ k: ep.k, s: x }); });
+      });
+      if (!groups.length && !mine) return;
+      var first = null; groups.forEach(function (g) { g.items.forEach(function (it) { if (!first && !it.s.wait) first = it; }); });
+      out.push({ sid: sid, name: names[sid] || name, units: groups, total: total, wait: wait, mine: mine, file: file || "", making: !!(mine && making && file === making),
+        first: first, pal: (first && first.s.pal) || PN[hashN(sid) % PN.length] });
     };
+    var seenFile = {};
     try {
       var made = ls("film.made");
       ((made && made.series) || []).slice().reverse().forEach(function (s) {
         if (!s || typeof s.id !== "string") return;
-        var n = (String(s.planText || "").match(/^SHORT /gm) || []).length, decks = [];
-        for (var k = 1; k <= Math.min(n, 80); k++) { var d = null; try { d = ST.feedDeck ? ST.feedDeck(s.id, k) : ST.deckOf ? ST.deckOf(s.id, k) : null; } catch (e) {} decks.push(d); }
+        var pe = planEps(s), eps = [];
+        pe.slice(0, 120).forEach(function (pl) { var d = null; try { d = ST.feedDeck ? ST.feedDeck(s.id, pl.k) : ST.deckOf ? ST.deckOf(s.id, pl.k) : null; } catch (e) {} eps.push({ k: pl.k, deck: d, plan: pl }); });
         var file = String(s.file || (ST.fileOf && ST.fileOf(s.id)) || "");
-        var nm = file.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim() || plain((decks.filter(Boolean)[0] || {}).title) || "내 자료";
-        add(s.id, nm.slice(0, 30), decks, true, file);
+        var nm = file.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim() || "내 자료";
+        seenFile[file] = 1;
+        add(s.id, nm.slice(0, 30), eps, true, file);
       });
     } catch (e) { console.warn("[tg-channel]", e); }
+    /* a file that is being read (no series yet) and a file that waits its turn: they are channels already */
+    var pend = [];
+    if (making && !seenFile[making]) pend.push({ soon: "read", name: making });
+    try { var q = ST.uploadQueued ? ST.uploadQueued() : ""; if (q) pend.push({ soon: "wait", name: q }); } catch (e) {}
+    pend.reverse().forEach(function (x) { out.unshift({ sid: "", soon: x.soon, name: x.name.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim().slice(0, 30), units: [], total: 0, wait: 0, mine: true, file: x.name, pal: PN[hashN(x.name) % PN.length] }); });
     try {
       (ST.exampleSeries ? ST.exampleSeries() : []).forEach(function (s) {
         var nm = String(s.kicker || "예시").replace(/^예시\s*·\s*/, "").trim() || "예시";
-        add(s.id, nm, s.decks || [], false, "");
+        add(s.id, nm, (s.decks || []).map(function (d, i) { return { k: i + 1, deck: d, plan: null }; }), false, "");
       });
     } catch (e) { console.warn("[tg-channel]", e); }
     return out;
   }
 
   /* ---- views ---- */
-  function thumb(ch, cp, s, i) {
-    var pn = PAL[s.pal] ? s.pal : PAL[ch.pal] ? PN[(PN.indexOf(ch.pal) + (s.pal ? 0 : i + cp.k)) % PN.length] : PN[(hashN(ch.sid) + i) % PN.length], c = PAL[pn];
-    var hook = s.hook && s.hook !== s.title ? s.hook : "";
-    return '<button type="button" class="tgsc-th" data-k="' + cp.k + '" data-at="' + s.at + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + ";--ci:" + c[3] + '" aria-label="' + esc(s.title) + ' 쇼츠 보기">' +
-      '<span class="tgsc-tx">' + (hook ? '<i>' + esc(hook) + "</i>" : "") + "<b>" + esc(s.title || s.name || "쇼츠") + "</b></span>" +
-      '<span class="tgsc-tn">' + (s.p != null ? "p." + esc(s.p) + " · " : "") + (s.n > 1 ? "장면 " + s.n + "개" : esc(s.name || "쇼츠")) + "</span></button>";
+  /* 12/11 owner: "대표 개념만 제목에 하나 큼직하게 있으면 충분해": a thumbnail is the concept's name and nothing else */
+  function thumb(ch, it, i) {
+    var s = it.s, pn = PAL[s.pal] ? s.pal : PN[(hashN(ch.sid) + i) % PN.length], c = PAL[pn];
+    var nm = s.name || s.title || "쇼츠";
+    return '<button type="button" class="tgsc-th' + (s.wait ? " wait" : "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + ";--ci:" + c[3] + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
+      '<span class="tgsc-tx"><b>' + esc(nm) + "</b></span>" + (s.wait ? '<span class="tgsc-tn">만드는 중</span>' : "") + "</button>";
   }
   function avatar(ch, big) { var c = PAL[ch.pal] || PAL.midnight; return '<span class="tgsc-av' + (big ? " big" : "") + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + '" aria-hidden="true">' + esc(Array.from(ch.name.replace(/^[^가-힣A-Za-z0-9]+/, ""))[0] || "S") + "</span>"; }
   function key(ch) { return /^[A-Za-z0-9-]+$/.test(ch.sid) ? ch.sid : null; }
+  function stateLine(ch) {
+    if (ch.soon === "read") return "자료를 읽고 있어요 · 눌러서 보기";
+    if (ch.soon === "wait") return "앞 자료가 끝나면 바로 시작해요";
+    if (ch.making) return "쇼츠 " + ch.total + "개 · 만드는 중";
+    return "쇼츠 " + ch.total + "개" + (ch.mine ? "" : " · 예시");
+  }
   function listHTML(list) {
     var mine = list.filter(function (c) { return c.mine; }), ex = list.filter(function (c) { return !c.mine; });
     var row = function (ch) {
-      var first = []; ch.chapters.forEach(function (cp) { cp.shorts.forEach(function (s, i) { if (first.length < 3) first.push(thumb(ch, cp, s, i)); }); });
-      return '<section class="tgsc-card" data-sid="' + esc(ch.sid) + '"><a class="tgsc-row" href="#ch-' + esc(key(ch) || "i" + list.indexOf(ch)) + '">' + avatar(ch) + '<span class="tgsc-rt"><b>' + esc(ch.name) + "</b><span>쇼츠 " + ch.total + "개 · " + ch.chapters.length + "장" + (ch.mine ? "" : " · 예시") + '</span></span><span class="tgsc-go" aria-hidden="true">›</span></a><div class="tgsc-grid">' + first.join("") + "</div></section>";
+      var href = ch.soon === "read" ? "#make" : ch.soon ? "" : "#ch-" + (key(ch) || "i" + list.indexOf(ch));
+      var inner = avatar(ch) + '<span class="tgsc-rt"><b>' + esc(ch.name) + "</b><span" + (ch.soon || ch.making ? ' class="live"' : "") + ">" + esc(stateLine(ch)) + "</span></span>" + (href ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>' : "");
+      return href ? '<a class="tgsc-row" href="' + esc(href) + '">' + inner + "</a>" : '<div class="tgsc-row off">' + inner + "</div>";
     };
-    return '<header class="tgsc-top"><h1>쇼츠</h1><p>올린 과목마다 채널이 하나씩 생겨요</p></header>' +
-      (mine.length ? '<h2 class="tgsc-h">내 과목 채널</h2>' + mine.map(row).join("") : '<div class="tgsc-empty"><b>아직 내 채널이 없어요</b><span>강의자료를 올리면 그 과목의 쇼츠 채널이 생겨요</span></div>') +
-      '<a class="tgsc-up" href="#make">자료 올려서 채널 만들기</a>' +
+    return '<header class="tgsc-top"><h1>채널</h1></header>' +
+      (mine.length ? mine.map(row).join("") : '<div class="tgsc-empty"><b>아직 내 채널이 없어요</b><span>강의자료를 올리면 그 과목의 채널이 생겨요</span></div>') +
+      '<label class="tgsc-up">자료 올리기<input type="file" accept="application/pdf,.pdf,.pptx,.ppt,.docx,.hwp,.hwpx,.txt,image/*" hidden></label>' +
       (ex.length ? '<h2 class="tgsc-h">예시 채널</h2>' + ex.map(row).join("") : "");
   }
-  /* 12/11 owner's reference (a channel page of a shorts app): profile block (round picture, big name, handle and
-     counts on one line, one line of description), one wide pill button, tabs with an underline, a row of chips, then
-     thumbnails edge to edge in three columns with hairline gaps and a small label on the bottom left. Ours keeps the
-     app's own colours and type; the chips jump between chapters, and each chapter keeps its own heading. */
-  function handle(ch) { return "@" + ch.name.replace(/[^가-힣A-Za-z0-9]+/g, "").slice(0, 16) + "썰"; }
   function chanHTML(ch, tab) {
-    var wrong = 0; try { wrong = ST.wrongCount ? (ST.wrongCount(ch.sid) || 0) : 0; } catch (e) {}
-    var scenes = 0; ch.chapters.forEach(function (cp) { cp.shorts.forEach(function (s) { scenes += s.n || 1; }); });
     var head = '<div class="tgsc-bar"><a class="tgsc-back" href="#shorts" aria-label="채널 목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></div>' +
-      '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p class="tgsc-meta"><b>' + esc(handle(ch)) + "</b><span>쇼츠 " + ch.total + "개</span><span>" + ch.chapters.length + "장</span></p></div></header>" +
-      '<p class="tgsc-desc">' + (ch.file ? esc(ch.file) + "에서 만든 채널" : ch.mine ? "내가 올린 자료로 만든 채널" : "예시 채널 · 올린 자료가 이렇게 채널이 돼요") + (ch.mine ? ' <button type="button" class="tgsc-ren">이름 바꾸기</button>' : "") + "</p>" +
-      '<button type="button" class="tgsc-play">처음부터 이어서 보기</button>' +
-      '<nav class="tgsc-tabs" aria-label="채널 메뉴"><button type="button" data-tab="shorts"' + (tab !== "info" ? ' aria-current="true"' : "") + '>쇼츠</button><button type="button" data-tab="info"' + (tab === "info" ? ' aria-current="true"' : "") + ">채널 정보</button></nav>";
-    if (tab === "info") {
-      return head + '<div class="tgsc-info"><dl><div><dt>과목</dt><dd>' + esc(ch.name) + "</dd></div>" + (ch.file ? "<div><dt>자료</dt><dd>" + esc(ch.file) + "</dd></div>" : "") + "<div><dt>쇼츠</dt><dd>" + ch.total + "개 (장면 " + scenes + "개)</dd></div><div><dt>장</dt><dd>" + ch.chapters.map(function (cp) { return cp.k + "장 " + esc(cp.title) + (cp.pages ? " · " + esc(cp.pages) : ""); }).join("<br>") + "</dd></div>" + (wrong ? "<div><dt>오답</dt><dd>" + wrong + "개</dd></div>" : "") + '</dl><a class="tgsc-more" href="#make">이 과목 자료 더 올리기</a><a class="tgsc-more" href="#r-today">틀린 문제 복습하기</a></div>';
-    }
+      '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p class="tgsc-meta"><span>쇼츠 ' + ch.total + "개</span>" + (ch.mine ? '<button type="button" class="tgsc-ren">이름 바꾸기</button>' : "<span>예시</span>") + "</p></div></header>" +
+      (ch.making ? '<a class="tgsc-live" href="#make"><b>쇼츠를 만들고 있어요</b><span>' + ch.total + "개 완성 · 눌러서 만드는 화면 보기</span></a>" : "") +
+      (ch.first ? '<button type="button" class="tgsc-play">처음부터 보기</button>' : "");
+    var many = ch.units.length > 1;
     return head +
-      '<div class="tgsc-chips" role="group" aria-label="장으로 이동"><button type="button" class="on" data-go="0">전체</button>' + ch.chapters.map(function (cp) { return '<button type="button" data-go="' + cp.k + '">' + cp.k + "장</button>"; }).join("") + "</div>" +
-      ch.chapters.map(function (cp) {
-        return '<section class="tgsc-sec" data-k="' + cp.k + '"><h2><b>' + cp.k + "장</b><span>" + esc(cp.title) + "</span><i>" + (cp.pages ? esc(cp.pages) + " · " : "") + "쇼츠 " + cp.shorts.length + '개</i></h2><div class="tgsc-grid">' + cp.shorts.map(function (s, i) { return thumb(ch, cp, s, i); }).join("") + "</div></section>";
-      }).join("");
+      (many ? '<div class="tgsc-chips" role="group" aria-label="단원으로 이동"><button type="button" class="on" data-go="">전체</button>' + ch.units.map(function (u) { return '<button type="button" data-go="' + esc(u.key) + '">' + esc(u.label || "기타") + "</button>"; }).join("") + "</div>" : "") +
+      ch.units.map(function (u) {
+        return '<section class="tgsc-sec" data-u="' + esc(u.key) + '">' + (u.label ? "<h2><b>" + esc(u.label) + "</b><span>" + esc(u.title) + "</span></h2>" : many ? "<h2><b>기타</b></h2>" : "") + '<div class="tgsc-grid">' + u.items.map(function (it, i) { return thumb(ch, it, i); }).join("") + "</div></section>";
+      }).join("") +
+      (!ch.units.length ? '<div class="tgsc-empty"><b>아직 쇼츠가 없어요</b><span>만들어지는 대로 여기에 떠요</span></div>' : "") +
+      (ch.mine ? '<p class="tgsc-foot"><button type="button" class="tgsc-mng">채널 관리 · 지우기</button></p>' : "");
+  }
+  /* ---- 오답노트 (12/11 owner: "내 시리즈는 없애고, 거기에 오답노트를") ---- */
+  function wrongs() {
+    var out = [];
+    try {
+      var st = ls("film.study") || {}, rv = st.review || {};
+      Object.keys(rv).forEach(function (key0) {
+        var r = rv[key0]; if (!r || r.step !== 0 || !r.sid) return;
+        var d = null; try { d = ST.feedDeck ? ST.feedDeck(r.sid, r.k) : null; } catch (e) {}
+        if (!d || !Array.isArray(d.quiz)) return;
+        var cs = (d.tge && d.tge.cs) || [];
+        d.quiz.forEach(function (q) {
+          if (!q || !q.q) return;
+          var ans = Array.isArray(q.choices) && q.choices[q.answer] != null ? q.choices[q.answer] : Array.isArray(q.opts) ? q.opts[q.answer || 0] : "";
+          out.push({ sid: r.sid, k: r.k, name: plain((cs[0] && cs[0].name) || d.title), q: plain(q.q), a: plain(ans), why: plain(q.why), due: r.due || 0 });
+        });
+      });
+    } catch (e) {}
+    return out.sort(function (a, b) { return b.due - a.due; });
+  }
+  function wrongHTML() {
+    var w = wrongs();
+    return '<header class="tgsc-top"><h1>오답노트</h1></header>' +
+      (w.length ? '<a class="tgsc-up solid" href="#r-today">틀린 문제 ' + w.length + "개 다시 풀기</a>" + w.map(function (x) {
+        return '<article class="tgsc-wr"><p class="tgsc-wn">' + esc(x.name) + '</p><h2>' + esc(x.q) + "</h2>" + (x.a ? '<p class="tgsc-wa"><b>정답</b>' + esc(x.a) + "</p>" : "") + (x.why ? '<p class="tgsc-ww">' + esc(x.why) + "</p>" : "") + '<a href="#w-' + esc(x.sid) + "-" + x.k + '">이 쇼츠 다시 보기</a></article>';
+      }).join("") : '<div class="tgsc-empty"><b>틀린 문제가 없어요</b><span>쇼츠 끝의 문제를 틀리면 여기에 모여요</span></div>');
   }
 
   var root = null, curList = [], curCh = null, curTab = "shorts";
-  function route() { var h = String(location.hash || "").replace(/^#/, ""); if (h === "shorts") return { v: "list" }; var m = /^ch-(.+)$/.exec(h); return m ? { v: "ch", id: m[1] } : null; }
+  function route() { var h = String(location.hash || "").replace(/^#/, ""); if (h === "shorts") return { v: "list" }; if (h === "wrong") return { v: "wrong" }; var m = /^ch-(.+)$/.exec(h); return m ? { v: "ch", id: m[1] } : null; }
   function open(sid, k, at) {
     try { if (ST.savePos) ST.savePos(sid, k, at || 0); } catch (e) {}
     location.hash = "#w-" + sid + "-" + k;
   }
-  function render() {
+  var lastHTML = "", passS = "";
+  /* the same picture is not drawn twice (a refresh while something is being made must not reset a scroll or a chip) */
+  function setHTML(html, keep) { if (keep && html === lastHTML && root.firstChild) return; var st = keep ? root.scrollTop : 0; lastHTML = html; root.innerHTML = html; root.scrollTop = st; }
+  function render(keep) {
+    keep = keep === true;
     var r = route();
     D.documentElement.classList.toggle("tgsc-on", !!r);
     if (!r) { if (root) { root.remove(); root = null; } paintTab(); return; }
@@ -119,27 +207,31 @@
       root = D.createElement("div"); root.className = "tgsc"; root.setAttribute("role", "main"); root.setAttribute("aria-label", "쇼츠 채널");
       root.addEventListener("click", function (e) {
         var th = e.target.closest(".tgsc-th");
-        if (th) { var card = th.closest("[data-sid]"); open(card ? card.dataset.sid : curCh.sid, +th.dataset.k, +th.dataset.at); return; }
-        if (e.target.closest(".tgsc-play") && curCh) { var cp = curCh.chapters[0]; location.hash = "#w-" + curCh.sid + "-" + cp.k; return; }
+        if (th && curCh) { open(curCh.sid, +th.dataset.k, +th.dataset.at); return; }
+        if (e.target.closest(".tgsc-play") && curCh && curCh.first) { open(curCh.sid, curCh.first.k, 0); return; }
+        if (e.target.closest(".tgsc-mng") && curCh) { passS = curCh.sid; location.hash = "#s-" + curCh.sid; return; }
         if (e.target.closest(".tgsc-ren") && curCh) { renameBox(curCh); return; }
-        var tb = e.target.closest(".tgsc-tabs button");
-        if (tb && curCh) { curTab = tb.dataset.tab; root.innerHTML = chanHTML(curCh, curTab); return; }
         var cb = e.target.closest(".tgsc-chips button");
         if (cb) {
           Array.prototype.forEach.call(root.querySelectorAll(".tgsc-chips button"), function (x) { x.classList.toggle("on", x === cb); });
-          var k = +cb.dataset.go;
-          Array.prototype.forEach.call(root.querySelectorAll(".tgsc-sec"), function (x) { x.hidden = !!k && +x.dataset.k !== k; });
+          var k = cb.dataset.go;
+          Array.prototype.forEach.call(root.querySelectorAll(".tgsc-sec"), function (x) { x.hidden = !!k && x.dataset.u !== k; });
         }
+      });
+      root.addEventListener("change", function (e) {
+        var inp = e.target; if (!inp || inp.type !== "file" || !inp.files || !inp.files.length) return;
+        if (ST.uploadFiles) ST.uploadFiles(inp.files); inp.value = "";
       });
     }
     if (root.parentNode !== host) host.appendChild(root);
+    root.setAttribute("aria-label", r.v === "wrong" ? "오답노트" : "채널");
+    if (r.v === "wrong") { curCh = null; delete root.dataset.sid; setHTML(wrongHTML(), keep); paintTab(); return; }
     curList = channels();
     if (r.v === "ch") {
       curCh = curList.filter(function (c) { return key(c) === r.id; })[0] || (/^i\d+$/.test(r.id) ? curList[+r.id.slice(1)] : null) || null;
       if (!curCh) { location.hash = "#shorts"; return; }
-      if (root.dataset.sid !== curCh.sid) curTab = "shorts"; root.innerHTML = chanHTML(curCh, curTab); root.dataset.sid = curCh.sid;
-    } else { curCh = null; delete root.dataset.sid; root.innerHTML = listHTML(curList); }
-    root.scrollTop = 0;
+      setHTML(chanHTML(curCh, curTab), keep && root.dataset.sid === curCh.sid); root.dataset.sid = curCh.sid;
+    } else { curCh = null; delete root.dataset.sid; setHTML(listHTML(curList), keep); }
     paintTab();
   }
   /* the name of a channel is the learner's own word for the subject: an in-page box, no browser prompt */
@@ -158,14 +250,27 @@
     Array.prototype.forEach.call(D.querySelectorAll(".tpill"), function (nav) {
       var a = nav.querySelector('a[href="#make"], a[href="#shorts"]'); if (!a) return;
       if (a.getAttribute("href") !== "#shorts") a.setAttribute("href", "#shorts");
-      var lab = a.querySelector("span:not(.ti)"); if (lab && lab.textContent !== "쇼츠") lab.textContent = "쇼츠";
+      var lab = a.querySelector("span:not(.ti)"); if (lab && lab.textContent !== "채널") lab.textContent = "채널";
+      var m = nav.querySelector('a[href="#mine"], a[href="#wrong"]');
+      if (m) { if (m.getAttribute("href") !== "#wrong") m.setAttribute("href", "#wrong"); var ml = m.querySelector("span:not(.ti)"); if (ml && ml.textContent !== "오답노트") ml.textContent = "오답노트"; m.classList.toggle("tgsc-a2", true); }
+      var rt = route(); nav.classList.toggle("tgsc-cur2", !!rt && rt.v === "wrong"); on = !!rt && rt.v !== "wrong";
       var ti = a.querySelector(".ti"); if (ti && !ti.dataset.tgsc) { ti.dataset.tgsc = "1"; ti.innerHTML = ICON; }
       nav.classList.toggle("tgsc-cur", on); a.classList.toggle("tgsc-a", true);
     });
   }
   var mo = new MutationObserver(function () { paintTab(); if (route() && root && !root.isConnected) render(); });
   function boot() { mo.observe(D.body, { childList: true, subtree: true }); render(); }
-  W.addEventListener("hashchange", function () { setTimeout(render, 0); });
+  W.addEventListener("hashchange", function () {
+    /* the old series list ("내 시리즈", the long list page) is the channel now; only 채널 관리 still opens it */
+    var h = String(location.hash || ""), m = /^#s-([A-Za-z0-9-]+)$/.exec(h);
+    if (h === "#mine") { location.replace("#shorts"); return; }
+    if (m && passS !== m[1]) { location.replace("#ch-" + m[1]); return; }
+    if (!m) passS = "";
+    setTimeout(render, 0);
+  });
+  W.addEventListener("st-upload-queue", function () { setTimeout(function () { render(true); }, 50); });
+  setInterval(function () { if (!route() || !root || D.hidden) return; var busy = false; try { busy = (ST.genBusy && ST.genBusy()) || (ST.uploadQueued && !!ST.uploadQueued()) || (ST.makingName && !!ST.makingName()); } catch (e) {} if (busy || wasBusy) render(true); wasBusy = busy; }, 2500);
+  var wasBusy = false;
   ST.channels = channels;
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", function () { setTimeout(boot, 0); }); else setTimeout(boot, 0);
   W.addEventListener("load", function () { setTimeout(render, 300); });

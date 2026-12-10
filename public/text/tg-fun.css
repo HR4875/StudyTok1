@@ -143,3 +143,4 @@ body:has(.watch.feed) .sd-open { right: auto !important; left: 50% !important; t
 .tgvol { top: calc(8px + env(safe-area-inset-top, 0px)); right: 50px; z-index: 40; }
 .tgvol-b { background: transparent; color: #191f28; }
 .wcol:has(.tgmemo) .tgvol { display: none; }
+.tgvc-open { display: none !important; }

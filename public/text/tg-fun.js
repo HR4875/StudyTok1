@@ -893,6 +893,9 @@
   });
   ST.genBusy = function () { return flying > 0 || Date.now() - lastGen < 6000; };
   ST.uploadQueued = function () { return queued ? queued.name : ""; };
+  var nowName = "", nowAt = 0;
+  /* the file being made right now (the 채널 tab shows it and leads back to its screen) */
+  ST.makingName = function () { return nowName && (busy || ST.genBusy() || Date.now() - nowAt < 8000) ? nowName : ""; };
   function say(t) { try { if (ST.toast) ST.toast(t); } catch (e) {} }
   function hold(dt, name) {
     queued = { dt: dt, name: name };
@@ -906,6 +909,7 @@
     var name = (dt.files[0] && dt.files[0].name) || "새 자료";
     if (ST.genBusy()) return hold(dt, name);
     busy = true;
+    nowName = name; nowAt = Date.now();
     location.hash = "#make";
     var closed = 0;
     wait(function () {
