@@ -2820,6 +2820,28 @@
       file that is not a skip waits for its turn, so its writer gets the words and formulas of the pages before it.
       What is shown always comes from pagePass. */
   const SKIP_TEXT = 2500;
+  /** conceptPass({title, pages:[{n,text}], signal}) -> {map:{n:[names]}, usage}  (12/10: a short per concept, not per page)
+      One short call for a few pages: the concepts each page holds. A page missing from the answer is left out of the
+      map (the caller then writes it as one short, as before). */
+  async function conceptPass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P || !P.pageConcepts) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const pages = (o.pages || []).map((p) => ({ n: p.n, text: String(p.text || '').slice(0, 3000) }));
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '개념 세기 p.' + pages.map((p) => p.n).join(',') };
+    const raw = await askJSON(sample, P.pageConcepts({ title: o.title || '', pages }), po);
+    const map = {};
+    pages.forEach((p) => {
+      const v = raw && (raw['p' + p.n] || raw[String(p.n)]);
+      if (!Array.isArray(v)) return;
+      const seen = {}, names = [];
+      v.forEach((x) => { const t = clampR(plainR(String(x == null ? '' : x)), 16); const key = t.replace(/\s+/g, ''); if (t && !seen[key]) { seen[key] = 1; names.push(t); } });
+      map[p.n] = names.slice(0, 6);
+    });
+    return { map, usage: meter };
+  }
   async function skipPass(o) {
     o = o || {};
     const P = window.PROMPTS1203;
@@ -2910,7 +2932,7 @@
     if (o.fresh || o.fix || given) po.cache = false;
     if (img) po.images = [img];
     const brief = P.pageBrief ? P.pageBrief(pg.n, o.seed | 0) : {};
-    const prompt = P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '', given }, brief));
+    const prompt = P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '', given, focus: o.focus && o.focus.name ? o.focus : null }, brief));
     const live = typeof o.onPart === 'function' && typeof sample === 'function';
     /* taken: the story's first scenes are on the reader's screen (the caller handed them out, or this is a continuation).
        Only then is the story bound to what was shown: its scene count stays as promised and a wrong sum is not sent back. */
@@ -4464,7 +4486,7 @@
   /* ---------------- public API ---------------- */
   const API = {
     version: VERSION,
-    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, pagePartial, partialJSON, skipPass, readPass, designPass, plotPass, writePass, editPass, cleanCard, cleanDesign, lintDesign, applyPlot, cleanPage, lintStory, applyEdit, lineWide, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, conceptPass, pagePartial, partialJSON, skipPass, readPass, designPass, plotPass, writePass, editPass, cleanCard, cleanDesign, lintDesign, applyPlot, cleanPage, lintStory, applyEdit, lineWide, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;

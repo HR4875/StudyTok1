@@ -283,6 +283,34 @@ ${text}
 """
 </이번 쪽>`;
     },
+    /* 12/10 owner: "pdf 1쪽에서 개념이 여러개 추출되었을 경우 그 개념수에 맞게 빠지는 개념 없이 쇼츠를 만들어줘. 매우 중요해."
+       One short call per few pages, before the series is laid out: the concepts each page holds, one short each.
+       The page's writer then gets one concept (page({focus})); the first concept of a page also takes whatever on the
+       page belongs to none of the listed concepts, so nothing on the page is left out. */
+    focusBlock(f) {
+      const all = (f.all || []).map((x) => '「' + x + '」').join(', ');
+      return `<이 편이 맡은 개념>
+이 쪽에는 쇼츠를 한 편씩 따로 받는 개념이 ${(f.all || []).length}개 있다: ${all}. 이 편은 그 가운데 ${f.i + 1}번째, 「${f.name}」 한 편이다.
+- name은 「${f.name}」이다. facts·quiz·썰·장면은 이 개념에 관한 것만 담는다. 다른 개념은 저마다 다른 편이 맡으니 이 편에서 풀지 않는다(이 개념을 설명하는 데 꼭 필요하면 이름만 짧게 짚는다).
+- 이 쪽의 내용 가운데 이 개념에 속하는 것(정의, 조건, 공식, 예, 숫자, 풀이)은 하나도 빼지 않는다.${f.i === 0 ? '\n- 이 편은 이 쪽의 첫 편이라, 위 목록의 어느 개념에도 속하지 않는 이 쪽의 내용도 함께 맡는다.' : ''}
+- 이 쪽은 건너뛰거나 목차로 치지 않는다. 썰로 만든다.
+</이 편이 맡은 개념>
+`;
+    },
+    pageConcepts({ title, pages }) {
+      const body = pages.map((p) => `<쪽 p=${p.n}>\n${p.text}\n</쪽>`).join('\n');
+      return `[[TGE1203:CONCEPTS p=${pages.map((p) => p.n).join(',')}]]
+교재 몇 쪽을 받아, 쪽마다 시험에 나올 개념을 쇼츠 한 편씩으로 나눈다. 내용을 설명하지 않고 개념 이름만 적는다.
+- 쇼츠 한 편 = 개념 하나: 뜻이 따로 있는 용어, 원리·법칙, 공식, 제도, 절차, 따로 풀어 보이는 예제·문제 하나.
+- 한 개념의 조건·예·단위·하위 항목·장단점은 그 개념의 편에 들어가므로 따로 세지 않는다. 짝을 이뤄 견주는 두 말(직렬과 병렬, 수요와 공급)은 쪽이 둘을 각각 정의하면 두 편, 둘의 차이만 다루면 한 편이다.
+- 쪽에 정의·공식·사례·문제가 하나라도 있으면 그 쪽의 개념은 최소 1개다. 표지·목차·강의 일정·빈 쪽·참고문헌은 [].
+- 쪽 하나에 많아야 6개. 6개를 넘으면 가까운 것끼리 묶어 6개로 만든다. 빠뜨리는 개념이 없게 쪽을 끝까지 읽는다.
+- 이름은 쪽에 적힌 교재 용어 그대로(≤12자), 쪽에 나온 차례대로.
+출력: {"p쪽번호":["개념","개념"], ...} 받은 쪽마다 한 줄씩. JSON 한 개만 출력한다.
+
+자료: ${title || '학습 자료'}
+${body}`;
+    },
     pageBrief(n, seed) {
       /* each list walks with its own stride (coprime with its length), so two pages in a row never share a stage,
          a name, a headline style, an incident, a voice, an opening picture or an ending */
@@ -382,7 +410,7 @@ ${text}
       const head = { name: c.name, easy: o.easy, facts, len: scenes.length, quiz: o.quiz, ideas: o.ideas, pick: o.pick, odd: o.odd, plot: this.PLOT_STYLE === 'slots' ? o.plan : o.tell || o.plan, hook: o.hook, title: o.title };
       return J(head).slice(0, -1) + ',\n"open":' + scenes[0] + ',\n"words":' + J(rest) + ',"cuts":' + J(cuts.slice(1)) + ',"scenes":[\n' + scenes.slice(1).join(',\n') + '],\n"keep":' + J(o.keep) + '}';
     },
-    page({ n, title, text, hasImage, near, prior, learned, formulas, fix, given }) {
+    page({ n, title, text, hasImage, near, prior, learned, formulas, fix, given, focus }) {
       const P = this.PART_LINES, shot = this.pageShot(n, text), shot2 = this.SHOT2 === false ? null : this.pageShot2(n, text, shot);
       const parts = Object.keys(P).map((k) => P[k]).join('\n');
       const J = JSON.stringify;
@@ -396,7 +424,7 @@ ${text}
         ? '- plot: "누가·어디서: … / 건 것: … / 착각: … / 꼬임: … / 풀림: … / 결말: … / 숫자: …" (≤300자). 한 사람에게 벌어지는 한 사건이고, 앞의 여섯 칸이 한 줄기로 이어진다. 한 번 벌어진 일은 뒤에서 말없이 뒤집히지 않는다(가 버린 사람은 돌아왔다는 말이 있어야 다시 나오고, 써 버린 돈과 망가진 물건은 그대로다). 주인공을 \'나\'로 부를지 이름으로 부를지 여기서 정한 대로 끝까지 간다. 숫자 칸에는 사건에 나오는 숫자를 전부, 무엇이 얼마인지 적는다(교재의 숫자는 그대로. 숫자가 없는 사건이면 "없음"). 장면에는 여기 적은 숫자와 그것으로 계산한 값만 나온다.'
         : '- plot: 고른 썰을 처음부터 끝까지 이어서 털어놓은 글(썰 말투로 5~7문장, ≤400자. 문장으로 이어 쓰고 " / "로 끊어 적지 않는다)에 " / 숫자: …"를 붙인 것. 누가 어디서 무슨 일을 겪었고, 일이 어떻게 커졌고, 이 쪽의 개념이 그 까닭을 어떻게 밝혔고(또는 판을 어떻게 뒤집었고), 그래서 걸린 것이 결국 어떻게 됐는지가 차례대로 들어간다. 한 사건이고, 문장마다 바로 앞 문장에서 벌어진 일을 받아서 이어진다. 한 번 벌어진 일은 뒤에서 말없이 뒤집히지 않는다(가 버린 사람은 돌아왔다는 문장이 있어야 다시 나오고, 써 버린 돈과 망가진 물건은 그대로다). 주인공을 \'나\'로 부를지 이름으로 부를지 여기서 정한 대로 끝까지 간다. 장면은 이 글을 차례대로 잘라 쓴 것이라, 여기 없는 사람·돈·사건은 장면에도 없다. 숫자 칸에는 썰에 나오는 숫자를 전부, 무엇이 얼마인지 적는다(교재의 숫자는 그대로. 숫자가 없는 썰이면 "없음"). 장면에는 여기 적은 숫자와 그것으로 계산한 값만 나온다.';
       return `[[TGE1203:PAGE p=${n}]]
-너는 조회수 터지는 썰 쇼츠 채널의 작가다. 교재 한 쪽을 받아, 릴스를 넘기던 학생이 멈춰서 끝까지 보게 되는 '공부 썰' 한 편으로 바꾼다. 다 보고 나면 초등학교 6학년도 그 쪽을 이해한다. 과목은 무엇이든 될 수 있다.
+${focus ? this.focusBlock(focus) : ''}너는 조회수 터지는 썰 쇼츠 채널의 작가다. 교재 한 쪽을 받아, 릴스를 넘기던 학생이 멈춰서 끝까지 보게 되는 '공부 썰' 한 편으로 바꾼다. 다 보고 나면 초등학교 6학년도 그 쪽을 이해한다. 과목은 무엇이든 될 수 있다.
 독자는 이 과목을 처음 보는 학생이고, 이 쪽으로 시험을 본다. 화면은 세로 쇼츠다. 맨 위에 두 줄 제목(hook, title)이 썰 내내 떠 있고, 가운데에 그림 하나, 그 아래에 썰 자막 몇 줄, 맨 아래에 '개념 = 쉬운 말'(name = easy) 한 줄이 붙어 있다. 독자는 장면을 넘기며 자기 속도로 읽는다.
 네 답은 쓰는 대로 독자 화면에 뜬다. 그래서 '출력'의 키 순서를 꼭 지킨다: 이 쪽에서 가르칠 것을 먼저 다 잡고(name, easy, facts, len, quiz), 그것을 다 실을 수 있는 썰을 고르고(ideas, pick, odd, plot, hook, title), 첫 장면을 바로 쓴다(open). 그다음 어려운 말의 풀이를 적고(words), 남은 장면을 설계해서(cuts) 쓴다(scenes, keep). 첫 장면은 쓰자마자 독자에게 보여서 고칠 수 없다. 그래서 plot에서 썰의 앞뒤를 다 맞춰 놓고, 뒤 장면은 plot과 첫 장면에 어긋나지 않게 잇는다.
 
