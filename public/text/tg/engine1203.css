@@ -1286,6 +1286,11 @@ html[data-tgshorts="on"] .tge .short.tgsh.st-short .z-body, .tge .short.st-short
 .tge .sv2-term .ez { margin: 10px 0 0; padding-top: 10px; border-top: 1.5px dashed var(--r-pl); font-size: 17px; font-weight: 800; line-height: 1.45; }
 .tge .sv2-term .ex { margin: 8px 0 0; display: flex; gap: 7px; align-items: baseline; font-size: 14px; font-weight: 700; color: var(--r-pd); line-height: 1.45; }
 .tge .sv2-term .ex i { flex: none; font-style: normal; font-size: 11px; font-weight: 900; color: var(--r-acc); border: 1.5px solid var(--r-acc); border-radius: 6px; padding: 0 5px; line-height: 1.5; }
+/* 12/10 round 8: the easy-explainer card. "name = easy words" and, under it, the analogy in a tinted bubble */
+.tge .sv2-term.lk .ez { font-size: 18px; }
+.tge .sv2-term.lk .ez em { font-style: normal; font-weight: 900; color: var(--r-acc); margin-right: 7px; }
+.tge .sv2-term .lk { margin: 12px 0 0; display: flex; gap: 8px; align-items: baseline; font-size: 15.5px; font-weight: 800; line-height: 1.42; background: color-mix(in srgb, var(--r-acc) 14%, transparent); border-radius: 13px; padding: 9px 12px 10px; }
+.tge .sv2-term .lk i { flex: none; font-style: normal; font-size: 11px; font-weight: 900; background: var(--r-acc); color: var(--r-on); border-radius: 6px; padding: 0 6px; line-height: 1.6; }
 .tge .sv2-emoji { text-align: center; padding: 2px 0; }
 .tge .sv2-emoji .e { display: inline-grid; place-items: center; width: 132px; height: 132px; border-radius: 50%; font-size: 78px; line-height: 1; background: radial-gradient(circle, var(--r-glow) 0%, transparent 70%); }
 .tge .sv2-emoji p { margin: 2px 0 0; font-size: 18px; font-weight: 900; color: var(--r-ink); }

@@ -1787,7 +1787,7 @@
     chat: (v) => { const msgs = list(v.msgs || v.items, 4, (m) => { if (typeof m === 'string') m = { t: m }; const t = clampR(m && (m.t || m.text), 42); return t ? { who: T_(m.who, 8) || (m.me ? '나' : '?'), e: emo(m.e), t, me: !!m.me } : null; }); return msgs.length ? { msgs } : null; },
     vs: (v) => { const side = (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 10); return t ? { e: emo(s.e), t, d: T_(s.d, 26) } : null; }; const a = side(v.a), b = side(v.b); return a && b ? { a, b, win: v.win === 'a' || v.win === 'b' ? v.win : '' } : null; },
     bars: (v) => { const items = list(v.items, 5, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); return l && isFinite(n) ? { l, n, t: T_(it.t, 10) || String(it.n) } : null; }); if (items.length < 2) return null; const o = { title: T_(v.title, 20), items, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < items.length ? v.hi : -1 }; const gap = T_(v.gap, 10); if (gap && gapOK(gap, items)) o.gap = gap; /* 12/10: the difference the scene is about, written on the graph ("100만 차이", "4배"); a number that is not the bars' difference or ratio is not shown */ return o; },
-    line: (v) => { const pts = arr(v.pts).map(nval).filter((x) => isFinite(x)).slice(0, 12); if (pts.length < 3) return null; const p2 = arr(v.pts2).map(nval).filter((x) => isFinite(x)).slice(0, 12); const o = { title: T_(v.title, 18), pts, labels: list(v.labels, pts.length, (x) => T_(x, 6)), end: T_(v.end, 10), bad: !!v.bad }; if (p2.length === pts.length) { o.pts2 = p2; o.names = list(v.names, 2, (x) => T_(x, 8)); const zs = arr(v.zones).slice(0, 2).map((z) => { const t0 = String(z == null ? '' : z).trim(), t = T_(t0.replace(/^!\s*/, ''), 6); return t ? { t, bad: /^!/.test(t0) } : null; }); if (zs.length === 2 && zs[0] && zs[1]) o.zones = zs; const cn = T_(v.cross, 10); if (cn) o.cross = cn; } const ax = T_(v.x, 8), ay = T_(v.y, 8); if (ax) o.x = ax; if (ay) o.y = ay; const un = T_(v.u || v.unit, 4); if (un) o.u = un; const mk = v.mark && typeof v.mark === 'object' ? v.mark : Number.isInteger(v.mark) ? { i: v.mark } : null; if (mk && Number.isInteger(mk.i) && mk.i >= 0 && mk.i < pts.length) o.mark = { i: mk.i, t: T_(mk.t, 10) }; return o; },
+    line: (v) => { const pts = arr(v.pts).map(nval).filter((x) => isFinite(x)).slice(0, 12); if (pts.length < 3) return null; const p2 = arr(v.pts2).map(nval).filter((x) => isFinite(x)).slice(0, 12); const o = { title: T_(v.title, 18), pts, labels: list(v.labels, pts.length, (x) => T_(x, 6)), end: T_(v.end, 10), bad: !!v.bad }; if (p2.length === pts.length) { o.pts2 = p2; o.names = list(v.names, 2, (x) => T_(x, 8)); /* a zone comes as the writer's "!적자" or, the second time a scene is cleaned (cleanPage, then validate when the card is built), as the {t, bad} made here */ const zs = arr(v.zones).slice(0, 2).map((z) => { const zo = !!z && typeof z === 'object', t0 = String(zo ? (z.t == null ? '' : z.t) : z == null ? '' : z).trim(), t = T_(t0.replace(/^!\s*/, ''), 6); return t ? { t, bad: /^!/.test(t0) || (zo && !!z.bad) } : null; }); if (zs.length === 2 && zs[0] && zs[1]) o.zones = zs; const cn = T_(v.cross, 14); if (cn) o.cross = cn; } const ax = T_(v.x, 8), ay = T_(v.y, 8); if (ax) o.x = ax; if (ay) o.y = ay; const un = T_(v.u || v.unit, 4); if (un) o.u = un; const mk = v.mark && typeof v.mark === 'object' ? v.mark : Number.isInteger(v.mark) ? { i: v.mark } : null; if (mk && Number.isInteger(mk.i) && mk.i >= 0 && mk.i < pts.length) o.mark = { i: mk.i, t: T_(mk.t, 10) }; return o; },
     donut: (v) => { const items = list(v.items, 4, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); if (!(l && n > 0)) return null; const o = { l, n }, t = T_(it.t, 9); if (t) o.t = t; /* the slice's own value with its unit, next to the share */ return o; }); return items.length >= 2 ? { items, center: T_(v.center, 8) } : null; },
     eq: (v) => { const parts = list(v.parts, 9, (p) => { if (typeof p === 'string' || typeof p === 'number') { const s = String(p).trim(); if (/^(?:->|=>|[→⇒➜])$/.test(s)) return { op: '→' }; if (/^[+\-−–×x*÷/=<>≥≤≠≈]$/.test(s)) return { op: s.replace(/[-–]/, '−').replace(/[x*]/, '×').replace('/', '÷') }; const t = T_(s, 12); return t ? { t, s: '' } : null; } if (p && p.op) return { op: /^(?:->|=>|[→⇒➜])$/.test(String(p.op).trim()) ? '→' : T_(p.op, 2) }; const t = T_(p && p.t, 12); return t ? { t, s: T_(p.s, 14) } : null; }); if (!(parts.filter((p) => p.t).length >= 2 && parts.some((p) => p.op))) return null; const o = { parts }; if (v.bad === true || v.wrong === true) o.bad = true; return o; },
     flow: (v) => { const steps = list(v.steps || v.items, 5, (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 14); return t ? { e: emo(s.e), t, d: T_(s.d, 22) } : null; }); return steps.length >= 2 ? (v.loop ? { steps, loop: true } : { steps }) : null; },
@@ -1796,7 +1796,7 @@
     receipt: (v) => { const row = (r) => { const a = Array.isArray(r) ? r : r && typeof r === 'object' ? [r.l, r.n !== undefined ? r.n : r.t] : null; if (!a) return null; const l = T_(a[0], 18), n = T_(a[1], 12); return l && n ? [l, n] : null; }; let rows = list(v.rows, 7, row); const total = row(v.total); /* 12/10: a line of nothing ("받은 쌀 −0말", "이미 낸 돈 −0원") is noise */ const some = rows.filter((r) => !/^[\s+\-−–]*0+(?:\.0+)?(?![\d.,])/.test(r[1])); if (some.length >= 2) rows = some; if (rows.length < 2) return null; const o = { title: T_(v.title, 24), rows, total }; const fl = fallOf(rows, total); if (fl) o.fall = fl; return o; },
     scale: (v) => { const side = (s) => { if (typeof s === 'string') s = { t: s }; const t = T_(s && s.t, 8); return t ? { t, n: T_(s.n, 9) } : null; }; const a = side(v.a), b = side(v.b); return a && b ? { a, b, heavy: v.heavy === 'a' || v.heavy === 'b' ? v.heavy : 'even' } : null; },
     quote: (v) => { const t = clampR(v.t || v.q, 130); if (!t) return null; const o = { t, p: num(v.p, 0) | 0 }; if (typeof v.exact === 'boolean') o.exact = v.exact; return o; },
-    term: (v) => { const w = T_(v.w || v.term, 16), easy = clampR(v.easy || v.mean, 46); return w && easy ? { w, en: T_(v.en, 32), easy, ex: clampR(v.ex, 46) } : null; },
+    term: (v) => { const w = T_(v.w || v.term, 16), easy = clampR(v.easy || v.mean, 46); if (!w || !easy) return null; const o = { w, en: T_(v.en, 32), easy, ex: clampR(v.ex, 46) }; const like = clampR(v.like || v.as, 46); if (like) o.like = like; return o; },   /* 12/10 round 8: "like" = the analogy line of an easy-explainer scene (owner: "개념이 어렵다 싶으면 매우 쉽고 재밌게 설명하는 슬라이드") */
     emoji: (v) => { const e = emo(v.e); return e ? { e, t: T_(v.t, 24) } : null; },
     cast: (v) => { const items = list(v.items, 3, (s) => { const e = emo(s && s.e), t = T_(s && s.t, 8); return e && t ? { e, t, d: T_(s.d, 10) } : null; }); if (items.length < 2) return null; const links = Array.isArray(v.links) ? v.links.slice(0, items.length - 1).map((x) => T_(x, 10)) : [T_(v.link, 10)]; return { items, links }; },
     gauge: (v) => { const n = nval(v.v !== undefined ? v.v : v.n); return isFinite(n) ? { v: cl(n, 0, 100), l: T_(v.l, 14), t: T_(v.t, 10) || Math.round(n) + '%', bad: !!v.bad } : null; },
@@ -2086,7 +2086,7 @@
       return `<div class="sv2 sv2-scale"><svg viewBox="0 0 320 178" role="img"><polygon class="fu" points="${cx - 24},170 ${cx + 24},170 ${cx},${cy + 2}" data-a="fade" ${D(0)}/><line class="gd" x1="64" x2="256" y1="171" y2="171"/><line class="bm" x1="${lx.toFixed(1)}" y1="${ly.toFixed(1)}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" data-a="fade" ${D(80)}/>${box(lx, ly, v.a, 'a', 0)}${box(rx, ry, v.b, 'b', 1)}</svg></div>`;
     },
     quote: (v, D) => `<div class="sv2 sv2-quote"><div class="q" data-a="rise" ${D(0)}><span class="tg">교재${v.p ? ' p.' + v.p : ''}${v.exact === false ? ' 내용' : ' 원문'}</span><p>${inline(v.t)}</p></div></div>`,
-    term: (v, D) => `<div class="sv2 sv2-term"><div class="c" data-a="rise" ${D(0)}><span class="k">용어 풀이</span><b>${esc(v.w)}</b>${v.en ? `<small>${esc(v.en)}</small>` : ''}<p class="ez" data-a="rise" ${D(260)}>${inline(v.easy)}</p>${v.ex ? `<p class="ex" data-a="rise" ${D(420)}><i>예</i><span>${inline(v.ex)}</span></p>` : ''}</div></div>`,
+    term: (v, D) => `<div class="sv2 sv2-term${v.like ? ' lk' : ''}"><div class="c" data-a="rise" ${D(0)}><span class="k">${v.like ? '쉽게 말하면' : '용어 풀이'}</span><b>${esc(v.w)}</b>${v.en ? `<small>${esc(v.en)}</small>` : ''}<p class="ez" data-a="rise" ${D(260)}>${v.like ? '<em>=</em>' : ''}${inline(v.easy)}</p>${v.like ? `<p class="lk" data-a="pop" ${D(520)}><i>비유</i><span>${inline(v.like)}</span></p>` : ''}${v.ex ? `<p class="ex" data-a="rise" ${D(v.like ? 700 : 420)}><i>예</i><span>${inline(v.ex)}</span></p>` : ''}</div></div>`,
     emoji: (v, D) => `<div class="sv2 sv2-emoji"><span class="e" data-a="pop" ${D(0)}>${esc(v.e)}</span>${v.t ? `<p data-a="rise" ${D(260)}>${esc(v.t)}</p>` : ''}</div>`,
     cast: (v, D) => `<div class="sv2 sv2-cast n${v.items.length}">${v.items.map((s, i) => `${i ? `<div class="lk" data-a="fade" ${D(i * 280 - 80)}><em>${esc(v.links[i - 1] || '') || '&nbsp;'}</em><i></i></div>` : ''}<div class="a" data-a="pop" ${D(i * 280)}><span class="e">${esc(s.e)}</span><b>${esc(s.t)}</b>${s.d ? `<small>${esc(s.d)}</small>` : ''}</div>`).join('')}</div>`,
     gauge: (v, D) => `<div class="sv2 sv2-gauge${v.bad ? ' bad' : ''}"><svg viewBox="0 0 220 134" role="img"><path class="bg" d="M20 112A90 90 0 0 1 200 112" pathLength="100"/><path class="fg" d="M20 112A90 90 0 0 1 200 112" pathLength="100" stroke-dasharray="${v.v.toFixed(1)} 100" data-a="fade" ${D(140)}/><text class="gt" x="110" y="102" text-anchor="middle" data-a="pop" ${D(440)}>${esc(v.t)}</text>${v.l ? `<text class="gl" x="110" y="127" text-anchor="middle">${esc(v.l)}</text>` : ''}</svg></div>`,
@@ -2494,7 +2494,9 @@
       unitFill(s);
       if (!lint) lint = sceneMath(s);
       if (!s.v) return;
-      if ((seen[s.v.type] | 0) >= (SV_TWICE[s.v.type] ? 2 : 1) + more && s.lines.length >= 2) { delete s.v; delete s.after; dropped.push(i); return; }
+      /* 12/10 round 8: one use more than the writer is told it has. A scene that lost its picture for a second quote or flow
+         read worse to every judge than a part seen twice ("그림이 없이 글만 있어 밋밋하다"). */
+      if ((seen[s.v.type] | 0) >= (SV_TWICE[s.v.type] ? 3 : 2) + more && s.lines.length >= 2) { delete s.v; delete s.after; dropped.push(i); return; }
       seen[s.v.type] = (seen[s.v.type] | 0) + 1;
       if (s.v.type === 'quote') { s.v.p = n; const q = normQ(s.v.t.replace(/…$/, '')); s.v.exact = !!src && q.length >= 6 && src.indexOf(q) >= 0; }
     });
@@ -2868,6 +2870,32 @@
     delete out.skip; delete out.open;
     return out;
   }
+  /* 12/10 round 9: the finished story is read once more against its page by a small second call, and the scenes that trip
+     a reader are rewritten (things that do not add up from scene to scene were named in 5 of round 8's 12 stories).
+     A fix is taken only if the cleaner can read the rewritten scene; a failed or empty review leaves the story as written.
+     held: the story's first scenes are on the reader's screen and stay as they are. */
+  async function reviewStory(sample, raw, pg, text, po, held) {
+    const P = window.PROMPTS1203;
+    const scenes = arr(raw && raw.scenes).slice();
+    if (!P || !P.review || scenes.length < 3) return raw;
+    const o2 = Object.assign({}, po, { tag: '검수 p.' + pg.n, cache: false });
+    delete o2.images;
+    let ans = null;
+    try { ans = await askJSON(sample, P.review({ n: pg.n, text, story: raw, held: held | 0 }), o2); } catch (e) { if (e && (e.name === 'AbortError' || e.code === 'aborted')) throw e; return raw; }
+    const fixes = arr(ans && ans.fix).filter((f) => f && typeof f === 'object').slice(0, 4), why = [];
+    fixes.forEach((f) => {
+      const i = (f.i | 0) - 1;
+      if (i < (held | 0) || i >= scenes.length || !Array.isArray(f.lines) || f.lines.length < 2) return;
+      const old = scenes[i] && typeof scenes[i] === 'object' ? scenes[i] : {};
+      const next = Object.assign({}, old, { lines: f.lines.slice(0, 6) });
+      if (f.v && typeof f.v === 'object' && f.v.type && (!old.v || f.v.type === old.v.type)) next.v = f.v;
+      if (Array.isArray(f.w) && f.w.length) next.w = arr(old.w).concat(f.w).slice(0, 4);
+      const ok = fixScene(next);
+      if (!ok || !ok.lines.length || (old.v && !ok.v)) return;   /* a rewritten scene must still be a whole scene */
+      scenes[i] = next; why.push((i + 1) + ': ' + clampR(plainR(f.why || ''), 40));
+    });
+    return why.length ? Object.assign({}, raw, { scenes, reviewed: why }) : raw;
+  }
   async function pagePass(o) {
     o = o || {};
     const P = window.PROMPTS1203;
@@ -2899,8 +2927,9 @@
           /* a contents page is known the moment its first key starts: no story, no scenes to send */
           if (K.toc != null || pj.at === 'toc') { if (!given) tell('toc', { toc: true }); return; }
           if (typeof K.name === 'string' && K.name.trim() && !given) tell('name', { name: clampR(plainR(K.name), 24) });
-          if (K.quiz && typeof K.quiz === 'object' && !given) tell('quiz', { note: '확인 문제를 냈어요 · 사건을 짜는 중' });
-          if (typeof K.plot === 'string' && K.plot.trim() && !given) tell('plot', { note: '사건을 짰어요 · 제목을 뽑는 중' });
+          if (K.quiz && typeof K.quiz === 'object' && !given) tell('quiz', { note: '확인 문제를 냈어요 · 썰을 고르는 중' });
+          if (Array.isArray(K.ideas) && K.ideas.length && !given) tell('ideas', { note: '썰 후보 ' + K.ideas.length + '개 중에서 골랐어요 · 썰을 짜는 중' });   /* 12/10 round 8: three candidate stories, one picked */
+          if (typeof K.plot === 'string' && K.plot.trim() && !given) tell('plot', { note: '썰을 짰어요 · 제목을 뽑는 중' });
           if (typeof K.hook === 'string' && K.hook.trim() && typeof K.title === 'string' && K.title.trim() && !given) tell('title', { note: '「' + clampR(plainR(K.hook + ' ' + K.title), 30) + '」 첫 장면을 쓰는 중' });
           let sc = Array.isArray(K.scenes) ? K.scenes : pj.at === 'scenes' ? pj.items : [];
           if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [K.open].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
@@ -2922,6 +2951,15 @@
       raw = withOpen(raw);
       data = cleanPage(raw, pg.n, text);
       if (!data.skip && !data.brief && promised && taken()) { raw = fitSlots(raw, data, promised, pg.n, text); data = cleanPage(raw, pg.n, text); }
+      if (o.review && !data.skip && !data.brief) {
+        const r2 = await reviewStory(sample, raw, pg, text, po, taken() ? Math.max(1, typeof o.held === 'function' ? o.held() | 0 : 1) : 0);
+        if (r2 !== raw) {
+          let d2 = null;
+          try { d2 = cleanPage(r2, pg.n, text); } catch (x) { d2 = null; }
+          /* the reviewed story replaces the written one only if it is still the same size and brought no wrong sum of its own */
+          if (d2 && !d2.skip && !d2.brief && d2.scenes.length === data.scenes.length && !(d2.lint && !data.lint)) { raw = r2; data = d2; data.reviewed = r2.reviewed; }
+        }
+      }
     } catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
     if (data.skip) return { page: pg.n, skip: data.skip, usage: meter };
     if (data.lint && !o.fix && !o.keepLint && !taken()) throw { code: 'bad_math', message: data.lint, usage: meter };
