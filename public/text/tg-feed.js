@@ -128,12 +128,15 @@
   var BB = 64;
   function geom(Wd, Hd) {
     var rail = railOn(), bb = rail ? BB : 0;
-    if (Wd <= 600) {
+    /* 12/10 owner: "길쭉한 폰에서 봐도, 심지어 비율이 1:1인 폰에서 봐도 어색함이 없게". A portrait phone (any length) is
+       edge to edge. Anything squarer or wider gets a card as big as the space allows, its shape kept between 9:16
+       (tall) and 3:4 (squat): a square phone is no longer a thin 9:16 strip in the middle of the screen. */
+    if (Wd <= 600 && Hd >= Wd * 1.45) {
       return { w: Wd, h: Hd, left: 0, top: 0, rail: rail, full: true, pt: BAR, pb: bb + 6, railX: 0, railY: Hd - bb, railW: Wd };
     }
     var areaTop = BAR + 4, areaH = Math.max(160, Hd - areaTop - 10 - bb);
-    var w = Math.max(160, Math.min(Wd - 16, (areaH * 9) / 16));
-    var hh = (w * 16) / 9;
+    var w = Math.max(160, Math.min(Wd - 16, (areaH * 3) / 4));
+    var hh = Math.min(areaH, (w * 16) / 9);
     var left = (Wd - w) / 2, top = areaTop + Math.max(0, (areaH - hh) / 2);
     return { w: w, h: hh, left: left, top: top, rail: rail, full: false, pt: 0, pb: 0, railX: left, railY: top + hh + 4, railW: w };
   }
@@ -183,7 +186,15 @@
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
       box.classList.toggle("full", !!g.full);
       root.style.top = g.pt + "px"; root.style.bottom = g.pb + "px";
-      root.style.setProperty("--u", (Math.min(g.w / 360, (g.h - g.pt - g.pb) / 640)).toFixed(4));
+      /* 12/10 owner (any screen shape): an engine card is drawn 360 wide and as tall as the screen's shape asks
+         (--ch, 480~860 instead of a fixed 640), then scaled by --u. A tall phone gets a taller card, not empty bands;
+         a square screen a squatter one. Past those limits the card is centred in its box (--cx, --cy). */
+      var aw = g.w, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
+      if (ch < 480) { ch = 480; u = ah / 480; } else if (ch > 860) ch = 860;
+      root.style.setProperty("--u", u.toFixed(4));
+      root.style.setProperty("--ch", ch.toFixed(1) + "px");
+      root.style.setProperty("--cx", ((aw - 360 * u) / 2).toFixed(1) + "px");
+      root.style.setProperty("--cy", ((ah - ch * u) / 2).toFixed(1) + "px");
       ST.fit(b.node);
       if (ext && ext.refit) ext.refit();
     }

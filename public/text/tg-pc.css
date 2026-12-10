@@ -90,3 +90,15 @@
   html.pcweb #phone { flex: none; align-self: center; height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); width: calc((100dvh - 32px) * 390 / 844); min-width: 0; max-width: 100%; }
 }
 
+
+/* 12/10 owner: "어느 환경에서도 … pc에서도 모바일에서도 볼 수 있게". A real touch device wider than 480px (a square phone,
+   a foldable opened flat, a tablet) is not a demo window: the app fills the screen edge to edge instead of sitting in
+   the drawn iPhone. The feed then lays its card out for that screen (tg-feed.js geom). PC 웹 on a wide tablet stays. */
+@media (min-width: 480px) and (hover: none) and (pointer: coarse) {
+  html:not(.pcweb) body { padding: 0 !important; gap: 0 !important; background: #F4F3EF !important; }
+  html:not(.pcweb) #phone { position: fixed; z-index: 1; inset: 0; width: 100vw !important; height: 100dvh !important; max-height: none !important;
+    padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; transform: none !important; }
+  html:not(.pcweb) #phone .scr { border-radius: 0 !important; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
+  html:not(.pcweb) #phone .sbar, html:not(.pcweb) #phone .hbar { display: none !important; }
+  html:not(.pcweb) .pcsw { display: none; }
+}
