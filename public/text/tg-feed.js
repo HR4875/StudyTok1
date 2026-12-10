@@ -191,7 +191,8 @@
          a square screen a squatter one. Past those limits the card is centred in its box (--cx, --cy). */
       var aw = g.w, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
       if (ch < 480) { ch = 480; u = ah / 480; } else if (ch > 860) ch = 860;
-      root.style.setProperty("--u", u.toFixed(4));
+      root.style.setProperty("--ue", u.toFixed(4));
+      root.style.setProperty("--u", Math.min(aw / 360, ah / 640).toFixed(4));   /* the app's own cards keep their 360 x 640 rule */
       root.style.setProperty("--ch", ch.toFixed(1) + "px");
       root.style.setProperty("--cx", ((aw - 360 * u) / 2).toFixed(1) + "px");
       root.style.setProperty("--cy", ((ah - ch * u) / 2).toFixed(1) + "px");

@@ -6,7 +6,7 @@
 .tgc.tg-eng .tghead, .tgc.tg-eng .tgfoot { display: none; }
 .tgc.tg-eng .tgbody { position: absolute; inset: 0; padding: 0; display: block; overflow: hidden; }
 .tgew { position: absolute !important; left: var(--cx, 0px); top: var(--cy, 0px); width: 360px; height: var(--ch, 640px) !important; background: transparent !important; transform-origin: 0 0; }
-.tgew.tgi, .tgew.tgi.on { opacity: 1; transform: scale(var(--u, 1)); transition: none; }
+.tgew.tgi, .tgew.tgi.on { opacity: 1; transform: scale(var(--ue, var(--u, 1))); transition: none; }
 .tgew .short { height: 100%; }
 .tgew .card { inset: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
 .tgstage.ts-s .tgew { --tge-scale: .92; }

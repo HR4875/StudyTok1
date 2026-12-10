@@ -179,7 +179,7 @@ html[data-theme="dark"] .tgc-rail { color: #9E9EA4; }
 /* memo paper is flat (no shadows), hidden hints stay hidden, engine small labels keep the 12px floor after card scaling */
 .tgmemo, .tgmemo-bg { box-shadow: none !important; }
 .tgm-hint[hidden] { display: none !important; }
-.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--u, 1))) !important; }
+.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--ue, var(--u, 1)))) !important; }
 /* diagram text: the SVG draws at ~0.75x inside a 338px card, so 17px units keep it ≥12px on screen */
 .tgpage .tge .v-scene svg.scene, .tgpage .tge .scene .t-body, .tgpage .tge .scene .t-cap { font-size: 17px; }
 .tgm-x:focus-visible { outline-offset: -3px; }

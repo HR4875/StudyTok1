@@ -479,7 +479,7 @@
     var L = { got: {}, wait: {}, ctx: null, over: false, err: null, live: true };
     LAZY[pid] = L;
     var meta = { tge: E.version, pid: pid, lazy: 1, plan: { title: clip(flat(title || ""), 30) || "학습 자료", concepts: [], skip: [] },
-      eps: nums.map(function (n) { return { ids: [], pages: [n], title: "p." + n }; }), figs: chk ? chk.out.sent : [], blank: chk ? chk.out.blank : [] };
+      eps: nums.map(function (n) { return { ids: [], pages: [n], title: "p." + pn(n) }; }), figs: chk ? chk.out.sent : [], blank: chk ? chk.out.blank : [] };
     MEM.last = meta;
     liveSet({ plan: meta.plan, eps: meta.eps.map(function (x) { return { title: x.title, st: "wait", ids: x.ids }; }), pid: pid, figs: meta.figs });
     function fill(n, pl) {
@@ -491,7 +491,7 @@
       if (!ep) return;
       ep.ids = pl.concepts.slice(0, 2).map(function (c) { return c.id; });
       if (ep.ids.length) ep.title = clip(pl.concepts.slice(0, 2).map(function (c) { return c.name; }).join(" · "), 26);
-      else if (pl.skip && pl.skip.length) { ep.skip = pl.skip[0].why || "배울 내용이 없는 쪽"; ep.title = "p." + n + " · " + clip(ep.skip, 14); }
+      else if (pl.skip && pl.skip.length) { ep.skip = pl.skip[0].why || "배울 내용이 없는 쪽"; ep.title = "p." + pn(n) + " · " + clip(ep.skip, 14); }
       if (LIVE && LIVE.pid === pid && LIVE.eps && LIVE.eps[i]) { LIVE.eps[i].title = ep.title; LIVE.eps[i].ids = ep.ids; liveSet({}); }
       gameWords(pl.concepts);
     }
@@ -553,12 +553,16 @@
   /* 12/10 owner: "쇼츠 10개는 한꺼번에 만들도록 해. 비용은 문제없어" — after the first scene is out, ten writers work
      at once and the ten pages after the one being read are asked for right away (was 2 writers, 3 ahead). */
   var READ_LANES = 10, READ_AHEAD = 10, START_LANES = 2, READ_EST = 0.003;
+  /* the first story of the material is still being written: fewer writers beside it, so its scenes keep coming fast
+     (the owner's log showed calls stalling each other); ten as soon as it is whole */
+  var LEAD_LANES = 4;
+  function leadBusy(R) { return !!(R.lead && !R.done[R.lead] && R.job[R.lead]); }
   function lanesOf(R) {
     if (!R.started) return R.leadLanes || START_LANES;
     if (R.cold && !R.sceneOut) return 1;
     var t = +((W.TG_TEST && W.TG_TEST.lanes) || qs.get("lanes")) | 0;
     if (t >= 1 && t <= 10) return t;
-    return READ_LANES;
+    return leadBusy(R) ? LEAD_LANES : READ_LANES;
   }
   /* tail check at plan time: wait only for pages asked less than TAIL_FRESH ago (older ones are stories being written), TAIL_WAIT at most */
   var TAIL_FRESH = 4000, TAIL_WAIT = 6000;
@@ -623,7 +627,7 @@
     var usd = 0;
     var took = function (r) { usd += (r && r.usage && r.usage.usd) || 0; return r; };
     var step = function (k) {
-      var m = "p." + n + " " + CHAIN_STEPS[k];
+      var m = "p." + pn(n) + " " + CHAIN_STEPS[k];
       dbgSay()(m);
       R.step = R.step || {}; R.step[n] = k;
       if (R.say && R.want[n]) { try { R.say(m + " 중"); } catch (e) {} }
@@ -664,7 +668,7 @@
     var pg = await pageOf(R, n);
     var i = R.nums.indexOf(n);
     var near = { prev: i > 0 ? headOf(R.text[pn(R.nums[i - 1])], R.rep) : "", next: i >= 0 && i + 1 < R.nums.length ? headOf(R.text[pn(R.nums[i + 1])], R.rep) : "" };
-    var fk = R.pid + ":p" + n, usd = 0, fix = "", kept = {};
+    var fk = R.pid + ":p" + n, usd = 0, fix = "", kept = {}, rl = 0;
     for (var t = 0; ; t++) {
       try {
         /* headlines the series already has (nearest pages first), so this page picks another incident and stage */
@@ -713,10 +717,13 @@
         var code = String((e && e.code) || "").toLowerCase();
         var F2 = fillOf(R, n), open2 = F2 && !F2.done ? F2 : null;
         if (!open2) earlyDrop(R, n);   /* nobody was shown this try's scenes: the next try starts clean */
+        /* ten writers at once can meet the sampler's rate limit: wait and ask again (four times, longer each time),
+           without counting it as a failed try */
+        if (code === "rate_limited" && rl < 4 && !(sig && sig.aborted)) { rl++; t--; dbgSay()("p." + pn(n) + " 요청이 몰려 " + (3 * rl) + "초 뒤 다시 써요"); await new Promise(function (res) { setTimeout(res, 3000 * rl + Math.round(Math.random() * 1500)); }); continue; }
         /* a story that is on screen gets one more try than a story nobody has seen */
         if (isCancel(e) || t >= (open2 ? 2 : 1) || NO_RETRY.test(code)) { if (!isCancel(e)) FAILED[fk] = 1; earlyEnd(R, n); if (open2) fillFail(R, open2, e); throw e; }
         fix = code === "bad_math" ? String(e.message || "") : "";
-        dbgSay()("p." + n + (open2 ? " 이어 쓰는 중 (" + open2.got + "/" + open2.slots + "장면까지 나감)" : " 다시 쓰는 중") + (fix ? " · 계산이 맞지 않음: " + clip(fix, 40) : ""));
+        dbgSay()("p." + pn(n) + (open2 ? " 이어 쓰는 중 (" + open2.got + "/" + open2.slots + "장면까지 나감)" : " 다시 쓰는 중") + (fix ? " · 계산이 맞지 않음: " + clip(fix, 40) : ""));
         if (open2) await new Promise(function (res) { setTimeout(res, 900 * (t + 1)); });
       }
     }
@@ -845,11 +852,11 @@
     if (!((store && store.readyShorts) || 0)) return "첫 장면이 써지는 대로 바로 보여 드려요";
     var R = READ[LIVE.pid];
     if (!R) return "보는 동안 이어서 써요";
-    var left = R.nums.filter(function (n) { return !R.done[n]; }).length;
+    var left = R.nums.filter(function (n) { return !R.done[n]; }).length;   /* shorts, not pages */
     if (!left) return "거의 다 됐어요";
     var tk = R.took || [], per = tk.length ? tk.reduce(function (a, b) { return a + b; }, 0) / tk.length / 1000 : 25;
-    var mins = Math.ceil(left * per / READ_LANES / 60);
-    return (mins <= 1 ? "나머지는 1분 안에 끝나요" : "나머지 " + left + "쪽은 약 " + mins + "분") + " · 보는 동안 이어서 써요";
+    var mins = Math.ceil(left * per / Math.max(1, lanesOf(R)) / 60);
+    return (mins <= 1 ? "나머지는 1분 안에 끝나요" : "나머지 " + left + "편은 약 " + mins + "분") + " · 보는 동안 이어서 써요";
   };
   function newRead(pid, title, seed, nums, texts, doc, signal) {
     var R = { pid: pid, title: clip(flat(title || ""), 40), seed: seed | 0, nums: nums, text: texts, rep: new Set(), chk: doc ? figChecker(doc) : null, doc: doc || "", job: {}, done: {}, q: [], lanes: 0, want: {}, signal: signal || null, meta: null,
@@ -905,26 +912,35 @@
      on every page. A page with two or more becomes that many shorts (units, see pn); a page the count did not answer
      in time, or with one concept, is written as one short as before. The first short of a page also takes whatever on
      the page belongs to none of the listed concepts (prompt focusBlock), so nothing on the page is left out. */
-  var CONCEPT_CHUNK = 5, CONCEPT_WAIT = 20000;
-  async function countConcepts(R, nums, ctx, say) {
-    var map = {};
-    if (!E.conceptPass || !nums.length || /[?&]split=0\b/.test(String(location.search || ""))) return map;
+  var CONCEPT_CHUNK = 4, CONCEPT_HEAD = 8, CONCEPT_HEAD_WAIT = 8000, CONCEPT_WAIT = 20000, MAX_EPS = 60;
+  /* -> {map, head, all}: head settles when the first CONCEPT_HEAD pages are counted (the first story starts then),
+     all when every page is (the series is laid out then; the first pages are being written meanwhile) */
+  function countConcepts(R, nums, ctx, say) {
+    var map = {}, none = Promise.resolve();
+    if (!E.conceptPass || !nums.length || chainOn() || /[?&]split=0\b/.test(String(location.search || ""))) return { map: map, head: none, all: none };
     var chunks = [];
     for (var i = 0; i < nums.length; i += CONCEPT_CHUNK) chunks.push(nums.slice(i, i + CONCEPT_CHUNK));
     say("쪽마다 개념을 세는 중 · 개념 하나에 쇼츠 한 편씩 만들어요");
-    var T0 = Date.now(), timer = 0;
-    var all = Promise.all(chunks.map(function (ch) {
+    var T0 = Date.now();
+    var calls = chunks.map(function (ch) {
       var pages = ch.map(function (n) { var t = String(R.text[n] || ""); try { if (E.pageText) t = E.pageText({ text: t }, R.rep || new Set()); } catch (e) {} return { n: n, text: t }; });
       return E.conceptPass({ title: R.title, pages: pages, signal: ctx.signal }).then(function (r) {
         R.spent += (r.usage && r.usage.usd) || 0;
         Object.keys(r.map || {}).forEach(function (k) { map[k] = r.map[k]; });
       }, function (e) { console.warn("[StudyTok] 개념 세기 실패 p." + ch.join(","), e); });
-    }));
-    await Promise.race([all, new Promise(function (res) { timer = setTimeout(res, CONCEPT_WAIT); })]);
-    clearTimeout(timer);
-    var many = Object.keys(map).filter(function (k) { return map[k].length > 1; });
-    dbgSay()("개념 세기 끝 · " + ((Date.now() - T0) / 1000).toFixed(1) + "초 · 개념이 여럿인 쪽 " + many.length + "개 (" + many.map(function (k) { return "p." + k + "×" + map[k].length; }).join(" ") + ")");
-    return map;
+    });
+    var until = function (ps, ms) { var t = 0; return Promise.race([Promise.all(ps), new Promise(function (res) { t = setTimeout(res, ms); })]).then(function () { clearTimeout(t); }); };
+    var all = until(calls, CONCEPT_WAIT).then(function () {
+      var many = Object.keys(map).filter(function (k) { return map[k].length > 1; });
+      dbgSay()("개념 세기 끝 · " + ((Date.now() - T0) / 1000).toFixed(1) + "초 · 개념이 여럿인 쪽 " + many.length + "개 (" + many.map(function (k) { return "p." + k + "×" + map[k].length; }).join(" ") + ")");
+    });
+    return { map: map, head: until(calls.slice(0, Math.ceil(CONCEPT_HEAD / CONCEPT_CHUNK)), CONCEPT_HEAD_WAIT), all: all };
+  }
+  /* the shorts of one page: its own page number alone, or one unit per counted concept */
+  function unitsOf(R, map, n) {
+    var c = map[n];
+    if (!c || c.length < 2) return [n];
+    return c.map(function (nm, j) { var u = unitOf(n, j); R.focus[u] = { name: nm, all: c.slice(), i: j }; return u; });
   }
   async function readPlan(pages, range, title, ctx, say) {
     var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
@@ -933,14 +949,11 @@
     if (!nums.length) nums = pages.map(function (p) { return p.n; });
     var texts = {}; pages.forEach(function (p) { texts[p.n] = p.text; });
     var R = newRead(pid, title, hash(title || "") % 97, nums, texts, ctx.doc || "", ctx.signal);
-    var cmap = await countConcepts(R, nums, ctx, say);
+    var realNums = nums.slice(), cc = countConcepts(R, realNums, ctx, say);
+    await cc.head;
     if (ctx.signal && ctx.signal.aborted) throw appErr({ code: "cancelled" }, ctx.Err);
-    var units = []; R.focus = {};
-    nums.forEach(function (n) {
-      var c = cmap[n];
-      if (!c || c.length < 2) { units.push(n); return; }
-      c.forEach(function (nm, j) { var u = unitOf(n, j); units.push(u); R.focus[u] = { name: nm, all: c.slice(), i: j }; });
-    });
+    R.focus = {};
+    var units = []; realNums.forEach(function (n, i) { units = units.concat(i < CONCEPT_HEAD ? unitsOf(R, cc.map, n) : [n]); });
     nums = units; R.nums = units; R.cap = Math.max(R.cap, Math.max(1, units.length) * USD_PER_PAGE);
     var meta = { tge: E.version, pid: pid, read: 1, seed: R.seed, plan: { title: clip(flat(title || ""), 30) || "학습 자료", concepts: [], skip: [] }, eps: [], figs: R.chk ? R.chk.out.sent : [], blank: R.chk ? R.chk.out.blank : [], skips: {} };
     R.meta = meta;
@@ -972,7 +985,7 @@
       /* the page's writer has said what the page is (its concept's name, or "a contents page"): the series starts here */
       if (r.ident || r.early || !r.skip) { first = i; break; }
       leadUsd += r.usd || 0; r.given = true; if (leadWhy.indexOf(r.skip) < 0) leadWhy.push(r.skip);
-      say("p." + n + " 건너뜀 · " + r.skip);
+      say("p." + pn(n) + " 건너뜀 · " + r.skip);
     }
     if (first < 0) {
       if (LEAD >= nums.length) { tailOn.on = false; liveSet({ text: "", failed: true }); throw new (ctx.Err || Error)("이 범위에는 배울 내용이 있는 쪽이 없어요 (표지·목차·빈 쪽뿐이에요). 다른 쪽을 골라 주세요", "BAD_INPUT"); }
@@ -993,12 +1006,26 @@
     }
     tailOn.wake = null;
     tailOn.on = false;
+    /* every page counted now: the pages nobody has started on are split by their count; a series holds MAX_EPS
+       shorts at most (the app keeps no more), so the pages after that become the next range, whole */
+    await cc.all;
+    var fixedP = {}; nums.forEach(function (u) { if (R.job[u] || R.done[u] || (R.at && R.at[u])) fixedP[pn(u)] = 1; });
+    var nn = [];
+    realNums.forEach(function (p) { if (fixedP[p]) nums.forEach(function (u) { if (pn(u) === p) nn.push(u); }); else nn = nn.concat(unitsOf(R, cc.map, p)); });
+    first = Math.max(0, nn.indexOf(lead0));
+    if (nn.length - first > MAX_EPS) {
+      var lastP = pn(nn[first + MAX_EPS - 1]);
+      if (pn(nn[first + MAX_EPS]) === lastP) lastP = Math.max(pn(nn[first]), lastP - 1);   /* a page's shorts stay together */
+      nn = nn.filter(function (u) { return pn(u) <= lastP; });
+      if (nn.length - first > MAX_EPS) nn = nn.slice(0, first + MAX_EPS);
+    }
+    nums = nn; R.nums = nn; R.cap = Math.max(R.cap, Math.max(1, nn.length) * USD_PER_PAGE);
     var last = nums.length - 1, tailCut = 0;
     while (last > first && R.done[nums[last]] && R.done[nums[last]].skip) { var tr = R.done[nums[last]]; if (!tr.given) { leadUsd += tr.usd || 0; tr.given = true; } last--; tailCut++; }
     if (R.probeUsd) { leadUsd += R.probeUsd; R.probeUsd = 0; }
     var epsN = nums.slice(first, last + 1);
     meta.eps = epsN.map(function (n) {
-      var f = R.focus[n], ep = { ids: [], pages: [pn(n)], title: f ? clip(f.name, 26) : "p." + n };
+      var f = R.focus[n], ep = { ids: [], pages: [pn(n)], title: f ? clip(f.name, 26) : "p." + pn(n) };
       if (n !== pn(n) || f) { ep.u = n; ep.focus = f; }
       return ep;
     });
@@ -1114,7 +1141,7 @@
         return;
       }
       var took = R.at && R.at[n] ? " · " + ((Date.now() - R.at[n]) / 1000).toFixed(1) + "초" : "";
-      var m = p.toc ? "p." + n + " 목차를 간단히 정리하는 중" : p.name ? "p." + n + " 「" + clip(flat(p.name), 16) + "」 썰을 쓰는 중" : p.note ? "p." + n + " · " + p.note : "";
+      var m = p.toc ? "p." + pn(n) + " 목차를 간단히 정리하는 중" : p.name ? "p." + pn(n) + " 「" + clip(flat(p.name), 16) + "」 썰을 쓰는 중" : p.note ? "p." + pn(n) + " · " + p.note : "";
       var say = (R.sayOf && R.sayOf[n]) || (R.want[n] ? R.say : null);
       if (m && say) { try { say(m); } catch (e) {} }
       if (!p.toc && !p.name) return;
@@ -1123,7 +1150,7 @@
          and to the game. A contents page is no concept: it only gets its place in the series. */
       var x = p.toc ? { toc: true } : { name: flat(p.name) };
       identSet(R, n, x);
-      dbgSay()("p." + n + (x.toc ? " 목차 쪽으로 확인" : " 개념 찾음 「" + clip(x.name, 16) + "」") + took);
+      dbgSay()("p." + pn(n) + (x.toc ? " 목차 쪽으로 확인" : " 개념 찾음 「" + clip(x.name, 16) + "」") + took);
       if (LIVE && LIVE.read && !LIVE.plan && MEM.last && MEM.last.pid === R.pid) {
         /* before the series exists: the strip lists the names as they come */
         if (x.name) {
@@ -1251,7 +1278,7 @@
     F.final = nd; F.cards = nd.cards; F.got = F.slots; F.done = 1; F.running = 0; F.fail = ""; F.raw = r.raw || F.raw;
     fillSave(F); fillPush(F);
     if (R) { try { bSet(R.pid, { usd: Math.round(R.cap * 1e6) / 1e6, spent: Math.round(R.spent * 1e6) / 1e6, eps: Object.keys(R.done).length, epUsd: Math.round(R.spent * 1e6) / 1e6 }); } catch (e) {} }
-    dbgSay()("p." + F.n + " 남은 장면까지 다 채웠어요 (" + F.slots + "장면)");
+    dbgSay()("p." + pn(F.n) + " 남은 장면까지 다 채웠어요 (" + F.slots + "장면)");
     if (R) pump(R);
   }
   function fillFail(R, F, e) {
@@ -1260,7 +1287,7 @@
     F.fail = String((e && e.code) || "fail");
     F.cards = F.cards.map(function (c) { return c && c.pend ? Object.assign({}, c, { pend: 2 }) : c; });
     fillPush(F);
-    dbgSay()("p." + F.n + " 남은 장면을 쓰지 못했어요 (" + F.fail + ") · 그 장면에서 '다시 쓰기'를 누르면 이어서 써요");
+    dbgSay()("p." + pn(F.n) + " 남은 장면을 쓰지 못했어요 (" + F.fail + ") · 그 장면에서 '다시 쓰기'를 누르면 이어서 써요");
   }
   function fillMeta(F) {
     var m = null;
@@ -1307,7 +1334,7 @@
         if (part2 && !part2.skip && part2.scenes && part2.scenes.length) fillPart(R, F, { data: part2, raw: F.raw });
       } catch (e) {}
     }
-    dbgSay()("p." + F.n + " 남은 장면을 이어서 쓰는 중 (" + F.got + "/" + F.slots + "장면까지 있음)");
+    dbgSay()("p." + pn(F.n) + " 남은 장면을 이어서 쓰는 중 (" + F.got + "/" + F.slots + "장면까지 있음)");
     R.urgent = R.urgent || {}; R.urgent[F.n] = 1;   /* the reader is on this story: it does not wait for a free writer */
     readPage(R, F.n, true).catch(function () {});
     return true;
