@@ -123,7 +123,8 @@
     if (!SS) return null;
     var vs = SS.getVoices() || [];
     var ko = vs.filter(function (v) { return /^ko/i.test(v.lang); });
-    koVoice = ko.filter(function (v) { return /Google|Yuna|SunHi|Heami|InJoon|Neural|Natural|Online/i.test(v.name); })[0] || ko[0] || null;
+    var want = pref("vname");
+    koVoice = (want && ko.filter(function (v) { return v.name === want; })[0]) || ko.filter(function (v) { return /Google|Yuna|SunHi|Heami|InJoon|Neural|Natural|Online/i.test(v.name); })[0] || ko[0] || null;
     return koVoice;
   }
   if (SS) { pickVoice(); try { SS.addEventListener("voiceschanged", function () { pickVoice(); paintVo(); }); } catch (e) {} }
@@ -236,8 +237,67 @@
       if (SS) out.push({ v: "device", l: "기기 목소리" + (koVoice ? " (" + koVoice.name.replace(/\s*\(.*$/, "").slice(0, 18) + ")" : ""), on: k === "device" });
       return out;
     },
-    test: function () { if (!voOn()) ST.pref("tts9", true); }
+    test: function () { if (!voOn()) ST.pref("tts9", true); },
+    /* 12/11 owner: "한국어 목소리 비교 해서 선택할 수 있게": every voice this device can use, one row each */
+    list: function () {
+      var k = vkind(), out = [];
+      if (TTS && !ttsDead) CL_VOICES.forEach(function (x) { out.push({ id: x[0], label: x[1], sub: "Claude 목소리 · 영어 기반, 한국어로 읽음", on: k === x[0] }); });
+      if (SS) (SS.getVoices() || []).filter(function (v) { return /^ko/i.test(v.lang); }).forEach(function (v) {
+        out.push({ id: "device:" + v.name, label: v.name.replace(/\s*\(.*$/, ""), sub: "기기 목소리 · 한국어" + (v.localService === false ? " · 온라인" : ""), on: k === "device" && koVoice && koVoice.name === v.name });
+      });
+      return out;
+    },
+    sample: function (id, text, done) {
+      stopPlay(); try { if (SS) SS.cancel(); } catch (e) {} try { if (TTS) TTS.stop(); } catch (e) {}
+      text = text || VC_TEXT; done = done || function () {};
+      if (/^device:/.test(id)) {
+        if (!SS) return done();
+        var nm = id.slice(7), v = (SS.getVoices() || []).filter(function (x) { return x.name === nm; })[0];
+        var u = new SpeechSynthesisUtterance(text); u.lang = "ko-KR"; if (v) u.voice = v; u.rate = rate(); u.pitch = 1.06;
+        u.onend = u.onerror = function () { done(); };
+        try { SS.speak(u); } catch (e) { done(); }
+        return;
+      }
+      if (!TTS || ttsDead) return done();
+      try { TTS.speak(text, { voice: id, language: "ko", rate: Math.max(0.7, Math.min(1.5, rate())) }).then(done, done); } catch (e) { done(); }
+    },
+    choose: function (id) {
+      if (/^device:/.test(id)) { ST.pref("vname", id.slice(7)); pickVoice(); ST.pref("vkind", "device"); }
+      else ST.pref("vkind", id);
+      if (!voOn()) ST.pref("tts9", true);
+    },
+    compare: function () { openCompare(); }
   };
+  var VC_TEXT = "3,000만 원 주식이 0원 됐는데, 나는 살았음. 풋옵션은 주식에 들어 두는 보험이야.";
+  var SFX_KO = { boom: "쿵 (반전)", dudung: "두둥", swish: "휙 (첫 컷)", whoosh: "슉 (컷 전환)", pop: "뽁", tick: "틱 (자막)", ding: "띵 (개념 한마디)", cash: "차칭 (돈)", scratch: "끽 (비교)", riser: "상승음 (그래프)", shutter: "찰칵", tada: "짜잔 (공식)", boing: "띠용", buzz: "오답", heart: "하트", sub: "알림" };
+  function openCompare() {
+    var old = D.querySelector(".tgvc"); if (old) old.remove();
+    var box = D.createElement("div"); box.className = "tgvc";
+    var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+    var paint = function () {
+      var vs = ST.voice.list();
+      var rows = vs.map(function (v, i) {
+        return '<div class="tgvc-row' + (v.on ? " on" : "") + '"><div class="tgvc-n"><b>' + esc(v.label) + "</b><span>" + esc(v.sub) + '</span></div><button type="button" class="tgvc-play" data-i="' + i + '">들어보기</button><button type="button" class="tgvc-use" data-i="' + i + '">' + (v.on ? "사용 중" : "이 목소리 쓰기") + "</button></div>";
+      }).join("") || '<p class="tgvc-none">이 기기에서 쓸 수 있는 목소리가 없어요. 컴퓨터의 Chrome에서 열면 Claude 목소리와 기기 목소리가 나와요.</p>';
+      var names = ST.sfxNames ? ST.sfxNames() : [];
+      var fx = names.map(function (n) { return '<button type="button" class="tgvc-fx" data-n="' + n + '">' + esc(SFX_KO[n] || n) + "</button>"; }).join("");
+      box.innerHTML = '<div class="tgvc-sheet" role="dialog" aria-label="목소리 비교"><div class="tgvc-h"><b>목소리 비교</b><button type="button" class="tgvc-x" aria-label="닫기">닫기</button></div>' +
+        '<p class="tgvc-s">같은 문장을 목소리마다 들어 보고 고르세요.</p><p class="tgvc-t">“' + esc(VC_TEXT) + '”</p>' + rows +
+        (fx ? '<div class="tgvc-h2"><b>효과음</b></div><div class="tgvc-fxs">' + fx + "</div>" : "") + "</div>";
+      box._vs = vs;
+    };
+    paint();
+    box.addEventListener("click", function (e) {
+      var t = e.target;
+      if (t === box || t.classList.contains("tgvc-x")) { try { if (SS) SS.cancel(); } catch (x) {} try { if (TTS) TTS.stop(); } catch (x) {} box.remove(); return; }
+      var v = t.dataset && t.dataset.i != null ? box._vs[+t.dataset.i] : null;
+      if (t.classList.contains("tgvc-play") && v) { [].forEach.call(box.querySelectorAll(".tgvc-play"), function (b) { b.classList.remove("ing"); b.textContent = "들어보기"; }); t.classList.add("ing"); t.textContent = "재생 중"; ST.voice.sample(v.id, null, function () { t.classList.remove("ing"); t.textContent = "들어보기"; }); }
+      else if (t.classList.contains("tgvc-use") && v) { ST.voice.choose(v.id); paint(); }
+      else if (t.classList.contains("tgvc-fx")) { if (ST.sfx) ST.sfx(t.dataset.n); }
+    });
+    D.body.appendChild(box);
+    if (SS && !(SS.getVoices() || []).length) setTimeout(function () { if (box.isConnected) paint(); }, 600);
+  }
   W.addEventListener("pagehide", function () { stopPlay(); try { SS && SS.cancel(); } catch (e) {} });
   D.addEventListener("visibilitychange", function () {
     if (D.hidden) { var was = PL && PL.info; stopPlay(); try { SS && SS.cancel(); } catch (e) {} if (was) D.addEventListener("visibilitychange", function back() { if (D.hidden) return; D.removeEventListener("visibilitychange", back); if (cur === was && !PL) startPlay(was); }); }
@@ -357,6 +417,7 @@
     var S = sh._short, sc = S.scene;
     var P = PL = { info: info, sh: sh, clock: new Clock(), dead: false, tts: false, step: 0, shown: 0, total: 0 };
     var first = !S.sn || S.sn[0] === 1;
+    if (from == null) { var vt = sc.v && (sc.v.type || sc.v.t), CUT = { term: "ding", receipt: "cash", vs: "scratch", bars: "riser", line: "riser", gauge: "riser", donut: "riser", stamp: "boom", quote: "shutter", cast: "shutter", eq: "tada" }; sfxPlay(first ? "swish" : CUT[vt] || "whoosh"); }
     var voice = voOn() && canSpeak();
     P.steps = [];
     if (first && voice) P.steps.push({ say: sayable([S.hook, S.title].filter(Boolean).join(". ")), ph: [] });
@@ -391,7 +452,11 @@
       var hot = ph.tone === "red" || ph.tone === "big";
       var inn = P.sh.querySelector(".rd-in");
       if (inn) { P.beat = ph.si === P.zsi ? (P.beat || 0) + 1 : 0; P.zsi = ph.si; inn.style.setProperty("--pzz", hot ? "1.1" : P.beat ? String(Math.min(1.08, 1 + P.beat * 0.04)) : P.shown > 1 ? "1.03" : "1"); }
-      if (hot) sfxPlay("dudung"); else if (P.shown > 1 && P.beat === 0) sfxPlay("pop");
+      /* 12/11 owner: the stock sounds of shorts, quiet. One hit per decisive line (the first of a scene is the deep
+         boom), a soft pop when a new story line starts, a typing tick on the phrases in between */
+      if (hot) { sfxPlay(P.hits ? "dudung" : "boom"); P.hits = (P.hits || 0) + 1; }
+      else if (P.shown > 1 && P.beat === 0) sfxPlay("pop");
+      else if (P.shown > 1) sfxPlay("tick");
     };
     var end = function () {
       if (!live()) return;

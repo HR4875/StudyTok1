@@ -36,6 +36,9 @@
     if (AC.state === "suspended") { try { AC.resume(); } catch (e) {} }
     return AC;
   }
+  /* 12/11 owner: "볼륨 많이 낮춰서": every effect goes through one quiet bus, under the voice */
+  var BUS = null, SFX_VOL = 0.3;
+  function bus(a) { if (!BUS) { BUS = a.createGain(); BUS.gain.value = SFX_VOL; BUS.connect(a.destination); } return BUS; }
   var unlocked = false;
   function unlock() { if (unlocked) return; unlocked = true; ac(); }
   ["pointerdown", "keydown", "touchstart"].forEach(function (ev) { D.addEventListener(ev, unlock, { capture: true, passive: true, once: true }); });
@@ -44,7 +47,7 @@
     var t = a.currentTime + (at || 0), o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+    o.connect(g); g.connect(bus(a)); o.start(t); o.stop(t + dur + 0.02);
   }
   function noise(dur, vol, f0, f1, at) {
     var a = ac(); if (!a) return;
@@ -53,7 +56,7 @@
     var s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
     s.buffer = b; f.type = "bandpass"; f.Q.value = 0.9; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(a.destination); s.start(t); s.stop(t + dur + 0.02);
+    s.connect(f); f.connect(g); g.connect(bus(a)); s.start(t); s.stop(t + dur + 0.02);
   }
   var SND = {
     whoosh: function () { noise(0.22, 0.05, 600, 3200); },
@@ -63,7 +66,17 @@
     buzz: function () { tone("square", 150, 120, 0.32, 0.07); tone("square", 110, 95, 0.36, 0.06, 0.05); },
     pop: function () { tone("sine", 520, 1180, 0.07, 0.12); },
     heart: function () { tone("triangle", 880, 1320, 0.1, 0.14); tone("triangle", 1320, 1760, 0.14, 0.1, 0.08); },
-    sub: function () { tone("sine", 660, 660, 0.08, 0.14); tone("sine", 990, 990, 0.18, 0.12, 0.08); }
+    sub: function () { tone("sine", 660, 660, 0.08, 0.14); tone("sine", 990, 990, 0.18, 0.12, 0.08); },
+    /* 12/11 the stock sounds of shorts editing, synthesized (no files): the deep reveal hit, cut swish, typing tick,
+       camera shutter, record scratch, riser, cash register, ta-da */
+    boom: function () { tone("sine", 160, 36, 0.75, 0.95); tone("sine", 80, 30, 0.9, 0.6, 0.02); noise(0.06, 0.25, 220, 60); },
+    swish: function () { noise(0.16, 0.09, 3200, 500); },
+    tick: function () { tone("square", 1900, 1500, 0.025, 0.05); },
+    shutter: function () { noise(0.035, 0.16, 5200, 2600); noise(0.06, 0.12, 3000, 1400, 0.07); },
+    scratch: function () { noise(0.1, 0.14, 700, 2600); noise(0.12, 0.12, 2600, 600, 0.09); },
+    riser: function () { tone("sawtooth", 180, 1100, 0.55, 0.045); noise(0.55, 0.05, 500, 5200); },
+    cash: function () { noise(0.03, 0.12, 4200, 3000); tone("sine", 1318, 1318, 0.12, 0.16, 0.03); tone("sine", 1760, 1760, 0.14, 0.15, 0.09); tone("sine", 2637, 2637, 0.4, 0.13, 0.15); },
+    tada: function () { tone("triangle", 523, 523, 0.1, 0.14); tone("triangle", 659, 659, 0.1, 0.14, 0.09); tone("triangle", 784, 784, 0.1, 0.14, 0.18); tone("triangle", 1046, 1046, 0.42, 0.16, 0.27); }
   };
   function play(name) { if (!sfxOn() || !unlocked) return; try { var f = SND[name]; if (f) f(); } catch (e) {} }
   /* tg-fun's caption sfx ("띠용?", "두둥", quiz pops) call this */
@@ -75,6 +88,7 @@
     else if (/\bno\b/.test(cls || "")) play("buzz");
   };
   ST.sfx = play;
+  ST.sfxNames = function () { return Object.keys(SND); };
 
   var cur = null;
   function keyOf(i) { return i ? [i.sid, i.k, i.kind, i.ci].join(":") : ""; }
