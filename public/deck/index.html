@@ -258,7 +258,7 @@ body:hover #nav{opacity:1}
 .sc .sl{margin:0 0 6px!important;font-size:22px!important;font-weight:800!important;letter-spacing:.3px;opacity:.75}
 .sc p{margin:0;font-size:31px;font-weight:700;line-height:1.3}
 .sa{background:var(--gray);color:var(--body);border-radius:24px;padding:24px 30px;position:relative;height:200px}
-.sa.x p:not(.sl){text-decoration:line-through;text-decoration-color:var(--coral);text-decoration-thickness:3px}
+.sa.x p:not(.sl){display:inline;background:linear-gradient(var(--coral),var(--coral)) 0 56%/0% 3px no-repeat;transition:background-size .9s ease .5s}.sc.on .sa.x p:not(.sl){background-size:100% 3px}
 .sq{background:#fff;border:3px solid var(--ink);border-radius:24px;padding:20px 30px;color:var(--ink);height:150px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left}
 .so2{background:var(--blue);color:#fff;border-radius:24px;padding:24px 30px;height:150px;box-shadow:0 18px 40px -18px rgba(10,95,196,.6)}
 .sdn{height:36px;display:flex;justify-content:center}
@@ -271,7 +271,7 @@ body:hover #nav{opacity:1}
 .bal{font-size:28px;font-weight:700;color:var(--mute);text-align:center;margin:8px 0 0}
 .uxl{display:flex;flex-direction:column;gap:18px;flex:1}
 .uxl div{display:flex;align-items:center;gap:20px;font-size:32px;font-weight:700;background:var(--gray);border-radius:24px;padding:20px 28px}
-.uxl s{color:var(--mute);font-weight:600;text-decoration-color:var(--coral);text-decoration-thickness:3px;font-size:26px}
+.uxl s{color:var(--mute);font-weight:600;font-size:26px;text-decoration:none;background:linear-gradient(var(--coral),var(--coral)) 0 56%/0% 3px no-repeat;transition:background-size .6s ease .45s}.uxl div.on s{background-size:100% 3px}@media (prefers-reduced-motion:reduce){.sa.x p:not(.sl),.uxl s{transition:none}}
 .uxl b{color:var(--ink)}
 .uxl i{font-style:normal;color:var(--blue);font-weight:900}
 /* 레드팀 */
@@ -344,7 +344,7 @@ td b{font-weight:800}
       <circle id="clk" class="arc" cx="100" cy="100" r="86" fill="none" stroke="#F04452" stroke-width="22" stroke-linecap="round" stroke-dasharray="540.35" stroke-dashoffset="495.3"/></svg>
       <div class="ct"><p style="font-size:34px;font-weight:700;color:var(--body)" id="clkL">“딱 5분만”</p><p class="big" style="color:var(--coral);font-size:160px;line-height:1.12"><span id="clkN">5</span><span style="font-size:80px">분</span></p><p style="font-size:22px;font-weight:700;color:var(--mute)">한 바퀴 = 60분</p></div>
     </div>
-    <div class="col" style="gap:30px;flex:1">
+    <div class="col" style="gap:30px;flex:1;padding-left:150px">
       <div data-f="1"><p class="lab" style="font-size:44px;color:var(--ink);font-weight:800">“5분만” → <span style="color:var(--coral)">평균 21분</span></p><p class="lab" style="font-size:28px;margin-top:8px">“5분만 보고 공부하자”가 지켜지지 않는다</p></div>
       <div data-f="2" class="card" style="flex-direction:row;align-items:center;gap:40px;padding:34px 70px 34px 44px;width:fit-content">
         <svg width="190" height="190" viewBox="0 0 42 42" style="flex:none;transform:rotate(-90deg)"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#E5E8EB" stroke-width="6"/><circle class="arc donut" cx="21" cy="21" r="15.9" fill="none" stroke="#0A5FC4" stroke-width="6" stroke-dasharray="100" stroke-dashoffset="100" data-v="67"/></svg>
