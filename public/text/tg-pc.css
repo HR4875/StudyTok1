@@ -104,3 +104,14 @@
   html:not(.pcweb) #phone .sbar, html:not(.pcweb) #phone .hbar { display: none !important; }
   html:not(.pcweb) .pcsw { display: none; }
 }
+
+/* ---------- 12/11 모바일: 원본 PDF 쪽이 화면 위쪽에 (tg-pc.js renderTop) ---------- */
+.film .wcol > .tgtop { position: absolute; left: 0; right: 0; top: 0; z-index: 24; height: 0; overflow: hidden; background: #fff; border-bottom: 1px solid rgba(0, 0, 0, .28); cursor: zoom-in; -webkit-tap-highlight-color: transparent; }
+.film .wcol > .tgtop .tgtop-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .38s cubic-bezier(.2, .8, .2, 1); opacity: 0; }
+.film .wcol > .tgtop.on .tgtop-in { opacity: 1; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .18s linear; }
+.film .wcol > .tgtop img { display: block; width: 100%; height: 100%; max-width: none; user-select: none; -webkit-user-drag: none; }
+.film .wcol > .tgtop .tgtop-mk { position: absolute; border-radius: 3px; background: rgba(255, 214, 10, .34); box-shadow: 0 0 0 2px rgba(255, 196, 0, .55); pointer-events: none; }
+.film .wcol > .tgtop .tgtop-p { position: absolute; right: 8px; bottom: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(17, 19, 24, .72); color: #fff; font: 700 11px/1 system-ui, sans-serif; pointer-events: none; }
+.film .wcol > .tgtop:focus-visible { outline: 3px solid #4C9AFF; outline-offset: -3px; }
+.film .wcol.tgmemo-open > .tgtop { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .film .wcol > .tgtop .tgtop-in { transition: none !important; } }

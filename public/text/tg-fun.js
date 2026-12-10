@@ -263,9 +263,10 @@
   function sfxPlay(n) { try { if (ST.sfx) ST.sfx(n); } catch (e) {} }
 
   /* pausable timers: everything the player waits for goes through here, so a held finger freezes the whole scene */
-  function Clock() { this.list = []; this.paused = false; }
+  function Clock() { this.list = []; this.paused = false; this.k = 1; }
+  Clock.prototype.scale = function (k) { var was = this.paused; this.pause(); this.list.forEach(function (t) { t.left *= k; }); this.k *= k; if (!was) this.resume(); };
   Clock.prototype.after = function (ms, fn) {
-    var me = this, t = { left: Math.max(0, ms), fn: fn, t0: Date.now(), id: 0 };
+    var me = this, t = { left: Math.max(0, ms * me.k), fn: fn, t0: Date.now(), id: 0 };
     t.run = function () { var i = me.list.indexOf(t); if (i >= 0) me.list.splice(i, 1); fn(); };
     if (!me.paused) t.id = setTimeout(t.run, t.left);
     me.list.push(t); return t;
@@ -329,7 +330,8 @@
   var PL = null;
   function stopPlay() {
     if (!PL) return;
-    var p = PL; PL = null; p.dead = true; p.clock.clear();
+    var p = PL; PL = null; p.dead = true; p.clock.clear(); speedMul = 1;
+    if (p.sh) p.sh.classList.remove("rd-fast");
     try { if (SS) SS.cancel(); } catch (e) {}
     try { if (TTS && p.tts) TTS.stop(); } catch (e) {}
     if (p.sh) p.sh.classList.remove("rd-paused");
@@ -349,7 +351,7 @@
     (sc.lines || []).forEach(function (l) { var ph = phrasesOf(l); if (ph.length) P.steps.push({ say: ph.map(function (x) { return x.say; }).join(" "), ph: ph }); });
     P.total = P.steps.reduce(function (a, s) { return a + s.ph.length; }, 0);
     var r = rate();
-    var est = function (ph) { return voice ? 90 + ph.len * 185 / r : 750 + ph.len * 85; };
+    var est = function (ph) { return voice ? 90 + ph.len * 185 / r : 600 + ph.len * 70; };
     /* the scene's own timeline (estimated): where each story line starts, for the ±5 s jumps */
     var tAcc = voice && first ? 1800 : 0;
     P.steps.forEach(function (s, i) { s.t0 = i === 0 && !s.ph.length ? 0 : tAcc; s.ph.forEach(function (x) { x.t0 = tAcc; x.si = i; tAcc += est(x); }); });
@@ -372,7 +374,12 @@
       now.classList.remove("in"); void now.offsetWidth; now.classList.add("in");
       P.shown++; pip(P.sh, P.total ? P.shown / P.total : 1);
       P.now = ph.t0 || 0; P.si = ph.si || 0;
-      if (ph.tone === "red" || ph.tone === "big") sfxPlay("pop");
+      /* the reference short's edit: the picture jumps a little closer when a caption beat starts and holds there;
+         the decisive line jumps further, with a hit */
+      var hot = ph.tone === "red" || ph.tone === "big";
+      var inn = P.sh.querySelector(".rd-in");
+      if (inn) { P.beat = ph.si === P.zsi ? (P.beat || 0) + 1 : 0; P.zsi = ph.si; inn.style.setProperty("--pzz", hot ? "1.1" : P.beat ? String(Math.min(1.08, 1 + P.beat * 0.04)) : P.shown > 1 ? "1.03" : "1"); }
+      if (hot) sfxPlay("dudung"); else if (P.shown > 1 && P.beat === 0) sfxPlay("pop");
     };
     var end = function () {
       if (!live()) return;
@@ -400,7 +407,7 @@
       if (i >= P.steps.length) return end();
       if (!SS) return silent(i);
       var s = P.steps[i], u = new SpeechSynthesisUtterance(s.say), started = false, done = false, byWord = false, at = -1;
-      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = r; u.pitch = 1.04;
+      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = Math.min(3, r * speedMul); u.pitch = 1.04;
       var offs = [], o = 0; s.ph.forEach(function (x) { offs.push(o); o += x.say.length + 1; });
       var begin = function () { if (started || !live()) return; started = true; P.clock.drop(guard); if (s.ph.length) caps(s, 0, null); at = 0; };
       var next = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); if (!started && s.ph.length) show(s.ph[s.ph.length - 1]); device(i + 1); };
@@ -499,14 +506,26 @@
     else { P.clock.resume(); try { if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
     P.held = !!on;
   }
+  /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
+  var speedMul = 1;
+  function fastPlay(on) {
+    var P = PL; if (!P || P.dead || (speedMul === 2) === !!on) return;
+    speedMul = on ? 2 : 1;
+    P.sh.classList.toggle("rd-fast", !!on);
+    P.clock.scale(on ? 0.5 : 2);
+    try { if (P.tts && TTS && TTS.setRate) TTS.setRate(Math.max(0.7, Math.min(1.5, rate() * (on ? 1.2 : 1)))); } catch (e) {}
+    P.fast = !!on;
+  }
   /* hold to pause, like a short: a finger (or the mouse) resting on the scene for a moment freezes it until it lifts */
   var holdT = 0;
   D.addEventListener("pointerdown", function (e) {
     clearTimeout(holdT);
     if (!PL || !cur || !cur.el || !e.target.closest || !cur.el.contains(e.target) || e.target.closest("button, a, [role=button], .tgrail")) return;
-    holdT = setTimeout(function () { pausePlay(true); }, 320);
+    var bx = cur.el.getBoundingClientRect(), fx = (e.clientX - bx.left) / bx.width, fy = (e.clientY - bx.top) / bx.height;
+    var fast = fx > 0.62 && (fy < 0.3 || fy > 0.7);
+    holdT = setTimeout(function () { if (fast) fastPlay(true); else pausePlay(true); }, 320);
   }, { capture: true, passive: true });
-  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); }, { capture: true, passive: true }); });
+  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul === 2) { if (PL) fastPlay(false); else speedMul = 1; } }, { capture: true, passive: true }); });
   /* a page whose scene is still being written: it starts playing when the scene lands */
   var waitT = 0;
   function watchScene(info) {

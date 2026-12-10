@@ -185,6 +185,8 @@
       /* 12/10 owner ("맨 위 하얀색 배경이 보이는게 어색해"): edge to edge, the card starts right under the header bar as
          it really is (its height changes with the window and the zoom), so no strip of the box shows between them */
       if (g.full) { try { var fb = el.closest(".watch") && el.closest(".watch").querySelector(".fbar"); if (fb && fb.offsetHeight) { var gap = fb.getBoundingClientRect().bottom - el.getBoundingClientRect().top; if (gap > 0 && gap < 140) g.pt = Math.round(gap); } } catch (e) {} }
+      /* 12/11 모바일: the original PDF page sits under the header (tg-pc.js); the card works in the room below it */
+      if (g.full && ST.topH > 0) g.pt += ST.topH;
       box.style.left = g.left.toFixed(1) + "px"; box.style.top = g.top.toFixed(1) + "px";
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
       box.classList.toggle("full", !!g.full);
@@ -193,7 +195,8 @@
          (--ch, 480~860 instead of a fixed 640), then scaled by --u. A tall phone gets a taller card, not empty bands;
          a square screen a squatter one. Past those limits the card is centred in its box (--cx, --cy). */
       var aw = g.w, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
-      if (ch < 480) { ch = 480; u = ah / 480; } else if (ch > 860) ch = 860;
+      var chMin = g.full && ST.topH > 0 ? 420 : 480;   /* under the original page the card may be a little squatter before it narrows */
+      if (ch < chMin) { ch = chMin; u = ah / chMin; } else if (ch > 860) ch = 860;
       root.style.setProperty("--ue", u.toFixed(4));
       root.style.setProperty("--u", Math.min(aw / 360, ah / 640).toFixed(4));   /* the app's own cards keep their 360 x 640 rule */
       root.style.setProperty("--ch", ch.toFixed(1) + "px");
@@ -216,7 +219,7 @@
     function onPref(e) {
       var d = e.detail || {};
       if (d.k === "tsize") { root.classList.remove("ts-s", "ts-m", "ts-l"); root.classList.add("ts-" + d.v); layout(); }
-      if (d.k === "memo") layout();
+      if (d.k === "memo" || d.k === "toph") layout();
     }
     W.addEventListener("st-pref", onPref);
     /* 12/10 쓰는 대로 채우기: this deck's story is still being written. When a scene arrives the card of this page is read

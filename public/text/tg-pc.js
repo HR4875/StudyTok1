@@ -17,6 +17,7 @@
     D.documentElement.classList.toggle("pcweb", on);
     sw && Array.prototype.forEach.call(sw.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-m") === mode)); });
     if (on) { ensurePane(); render(cur, true); }
+    try { if (typeof renderTop === "function") renderTop(cur); } catch (e) {}
     /* the 모바일/PC 웹 switch sits in the source pane's header in PC 웹 (one window), and floats bottom-left otherwise */
     if (sw) { var host = on && head ? head : D.body; if (sw.parentNode !== host) host.appendChild(sw); sw.classList.toggle("in-h", !!(on && head)); }
   }
@@ -106,6 +107,89 @@
   }
   D.addEventListener("wheel", function (e) { if (body && body.contains(e.target)) onWheel(e); }, { passive: false });
   if (W.matchMedia) { var mq = W.matchMedia("(min-width: 1100px)"); (mq.addEventListener ? mq.addEventListener.bind(mq, "change") : mq.addListener.bind(mq))(apply); }
+
+  /* ---------- 12/11 모바일: the original PDF page stays at the top of the screen (owner: "모바일 화면에서는 화면 상단에
+     원본 pdf가 보여지면 좋겠어. 교재가 수직으로 긴 실제 책 같은 비율이면, ppt 비율로 잘라서 지금 설명하고 있는 개념에
+     맞게"). A slide (wide page) is shown whole. A book page (tall) is cut to a 16:9 window, a little enlarged, placed on
+     the sentence the scene on screen came from; the window glides when the next scene quotes another part of the page.
+     The short is laid out in the room under it (tg-feed.js reads ST.topH). Tap the strip to open the whole page. */
+  var top = null, topKey = "", topTok = 0, topImg = null;
+  function topOn() { return !D.documentElement.classList.contains("pcweb") && (!ST.pref || ST.pref("topsrc") !== false); }
+  function setTopH(px) {
+    px = Math.max(0, Math.round(px || 0));
+    if (ST.topH === px) return;
+    ST.topH = px;
+    try { W.dispatchEvent(new CustomEvent("st-pref", { detail: { k: "toph", v: px } })); } catch (e) {}
+  }
+  function hideTop() { topKey = ""; topTok++; if (top) { top.remove(); top = null; } topImg = null; setTopH(0); }
+  function srcOf(info) {
+    var c = info && info.card, t = (c && c.tge) || {};
+    var p = c ? (c.p != null ? c.p : t.src && t.src.p != null ? t.src.p : ((info.deck && info.deck.pages) || [])[0]) : info && info.quiz && info.quiz.p;
+    var q = c ? String((t.src && t.src.q) || c.quote || "").replace(/==|\*\*/g, "") : "";
+    return { p: p, q: q };
+  }
+  function placeTop(box) {
+    if (!top || !topImg || !topImg.naturalWidth) return;
+    var wcol = top.parentNode; if (!wcol) return;
+    var Wd = wcol.clientWidth, Hd = wcol.clientHeight, a = topImg.naturalWidth / topImg.naturalHeight;
+    var maxH = Math.round(Hd * 0.34), wide = a >= 1.15;
+    var Hs = Math.min(maxH, Math.round(wide ? Wd / a : (Wd * 9) / 16));
+    var z = wide ? Math.min(1, (Hs * a) / Wd) : 1.3;            /* a slide: whole page; a book page: a little closer */
+    var iw = Wd * z, ih = iw / a;
+    var cx = box && !wide ? (box[0] + box[2]) / 2 : 0.5, cy = box ? (box[1] + box[3]) / 2 : wide ? 0.5 : 0.22;
+    var x = Math.min(0, Math.max(Wd - iw, Wd / 2 - cx * iw)), y = Math.min(0, Math.max(Hs - ih, Hs / 2 - cy * ih));
+    if (iw <= Wd) x = (Wd - iw) / 2;
+    if (ih <= Hs) y = (Hs - ih) / 2;
+    var inn = top.querySelector(".tgtop-in");
+    inn.style.width = iw.toFixed(1) + "px"; inn.style.height = ih.toFixed(1) + "px";
+    inn.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)";
+    var mk = top.querySelector(".tgtop-mk");
+    if (box) { mk.hidden = false; mk.style.left = (box[0] * 100).toFixed(2) + "%"; mk.style.top = (box[1] * 100).toFixed(2) + "%"; mk.style.width = ((box[2] - box[0]) * 100).toFixed(2) + "%"; mk.style.height = ((box[3] - box[1]) * 100).toFixed(2) + "%"; }
+    else mk.hidden = true;
+    top.style.height = Hs + "px";
+    setTopH(Hs);
+  }
+  function renderTop(info) {
+    if (!topOn() || !info || !info.el || !(info.kind === "card" || info.kind === "quiz") || !ST.pageImage) { hideTop(); return; }
+    var wcol = info.el.closest(".wcol"), doc = info.doc || (ST.docOf && info.sid ? ST.docOf(info.sid) : "") || "";
+    var s = srcOf(info);
+    /* edge-to-edge phones only: a card floating in a wide window already has the original beside it or a tap away */
+    var g = wcol && ST.feedGeom ? ST.feedGeom(wcol.clientWidth, wcol.clientHeight) : null;
+    if (!wcol || !doc || s.p == null || (info.deck && info.deck.ex) || !g || !g.full) { hideTop(); return; }
+    if (!top || top.parentNode !== wcol) {
+      if (top) top.remove();
+      top = D.createElement("div"); top.className = "tgtop"; top.setAttribute("role", "button"); top.setAttribute("tabindex", "0");
+      top.innerHTML = '<div class="tgtop-in"><img alt=""><i class="tgtop-mk" hidden aria-hidden="true"></i></div><span class="tgtop-p"></span>';
+      var openSrc = function (e) { e.stopPropagation(); var b = wcol.querySelector('.tgr-b[data-act="src"]'); if (b) b.click(); };
+      top.addEventListener("click", openSrc);
+      top.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSrc(e); } });
+      ["pointerdown", "pointerup", "touchstart"].forEach(function (ev) { top.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
+      wcol.appendChild(top); topKey = ""; topImg = null;
+    }
+    try { var fb = wcol.closest(".watch") && wcol.closest(".watch").querySelector(".fbar"); var gap = fb ? fb.getBoundingClientRect().bottom - wcol.getBoundingClientRect().top : 0; top.style.top = (gap > 0 && gap < 140 ? Math.round(gap) : 0) + "px"; } catch (e) {}
+    top.setAttribute("aria-label", "원문 " + s.p + "쪽 크게 보기");
+    top.querySelector(".tgtop-p").textContent = "원문 p." + s.p;
+    var key = doc + ":" + s.p, my = ++topTok;
+    var find = function () {
+      if (!s.q || !ST.findBox) { placeTop(null); return; }
+      Promise.resolve(ST.findBox(doc, s.p, s.q)).then(function (r) { if (my === topTok) placeTop(r && r.box ? r.box : null); }, function () { if (my === topTok) placeTop(null); });
+    };
+    if (key === topKey && topImg) { find(); return; }
+    topKey = key;
+    /* room is kept at once (16:9 of the width), so the short does not jump when the picture arrives */
+    if (!ST.topH) { var h0 = Math.min(Math.round(wcol.clientHeight * 0.34), Math.round((wcol.clientWidth * 9) / 16)); top.style.height = h0 + "px"; setTopH(h0); }
+    Promise.resolve(ST.pageImage(doc, s.p)).then(function (img) {
+      if (my !== topTok || !top) return;
+      if (!img || !img.url) { hideTop(); return; }
+      var im = top.querySelector("img");
+      topImg = im;
+      var go = function () { if (my === topTok) { top.classList.add("on"); find(); } };
+      im.onload = go; im.src = img.url; if (im.complete && im.naturalWidth) go();
+    }, function () { if (my === topTok) hideTop(); });
+  }
+  W.addEventListener("st-feed-page", function (e) { try { renderTop(e.detail || null); } catch (x) { hideTop(); } });
+  W.addEventListener("resize", function () { if (top && cur) try { renderTop(cur); } catch (x) {} });
+  W.addEventListener("st-pref", function (e) { if (e.detail && e.detail.k === "topsrc") try { renderTop(cur); } catch (x) {} });
   function boot() { mountSwitch(); apply(); }
   /* a PDF opened in the app: redraw the empty pane so page 1 shows up right away */
   setInterval(function () { if (pane && last.indexOf("empty:") === 0 && last !== "empty:" + ((ST.curDoc && ST.curDoc()) || "")) render(cur); }, 1200);

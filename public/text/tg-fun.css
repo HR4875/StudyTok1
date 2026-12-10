@@ -90,3 +90,8 @@
 .tge .short.rd-short .tgseek { position: absolute; top: 44%; z-index: 31; padding: 10px 16px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 15px/1 system-ui, sans-serif; pointer-events: none; animation: tgseek .65s ease-out both; }
 .tge .short.rd-short .tgseek.fw { right: 9%; } .tge .short.rd-short .tgseek.bk { left: 9%; }
 @keyframes tgseek { 0% { opacity: 0; transform: scale(.8); } 20% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+/* play mode zoom: driven by the caption beats (tg-fun.js), not by the card's own entrance clock */
+.tge .short.rd-short.rd-play .rd-in, .tge .short.rd-short.rd-play.play .rd-in.punch, .tge .short.rd-short.rd-play.done .rd-in.punch { animation: none; transform: scale(var(--pzz, 1)); transition: transform 110ms cubic-bezier(.2, .9, .3, 1); }
+.tge .short.rd-short.rd-play.fit .rd-in { transform: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .tge .short.rd-short.rd-play .rd-in { transform: none !important; } }
+.tge .short.rd-short.rd-fast .card::after { content: "2배속 ▶▶"; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 13px/1 system-ui, sans-serif; pointer-events: none; }
