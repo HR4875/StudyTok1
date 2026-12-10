@@ -108,8 +108,8 @@
     /* a file that is being read (no series yet) and a file that waits its turn: they are channels already */
     var pend = [];
     if (making && !seenFile[making]) pend.push({ soon: "read", name: making });
-    try { var q = ST.uploadQueued ? ST.uploadQueued() : ""; if (q) pend.push({ soon: "wait", name: q }); } catch (e) {}
-    pend.reverse().forEach(function (x) { out.unshift({ sid: "", soon: x.soon, name: x.name.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim().slice(0, 30), units: [], total: 0, wait: 0, mine: true, file: x.name, pal: PN[hashN(x.name) % PN.length] }); });
+    try { (ST.uploadQueue ? ST.uploadQueue() : []).forEach(function (q) { pend.push({ soon: "wait", name: q }); }); } catch (e) {}
+    pend.slice().reverse().forEach(function (x) { out.unshift({ sid: "", soon: x.soon, name: x.name.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim().slice(0, 30), units: [], total: 0, wait: 0, mine: true, file: x.name, pal: PN[hashN(x.name) % PN.length] }); });
     try {
       (ST.exampleSeries ? ST.exampleSeries() : []).forEach(function (s) {
         var nm = String(s.kicker || "예시").replace(/^예시\s*·\s*/, "").trim() || "예시";

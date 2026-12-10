@@ -493,8 +493,10 @@
     } catch (e) {}
   }
   ST.ttsWarm = function () { Promise.resolve(ttsProbe()).then(function (ok) { if (ok) ttsFetch(["준비됐어요"]); }); };
+  var pendFrac = null;   /* a drag of the bar that ended in another scene: {i: that scene, f: how far into it} */
   var pendSeek = null;   /* a ±5 s jump that crossed into the next or the previous scene: where that scene starts */
   function startPlay(info, from) {
+    var frac = null; if (from && typeof from === "object") { frac = from.f; from = 1; }   /* a place on the bar, as a share of the scene */
     stopPlay(); spk++;
     try { if (SS) SS.cancel(); } catch (e) {}
     var sh = shortOf(info);
@@ -529,6 +531,7 @@
       requestAnimationFrame(glide);
     };
     requestAnimationFrame(glide);
+    if (frac != null) from = Math.max(1, frac * P.len);
     var i0 = 0;
     if (typeof from === "number") {
       var tt = from < 0 ? Math.max(0, P.len + from) : from;
@@ -808,7 +811,7 @@
       P.drag = false;
       var d = sc.k - sc.i;
       if (!d) { startPlay(P.info, Math.max(0, sc.within * P.len)); return; }
-      pendSeek = null;
+      pendSeek = null; pendFrac = { i: sc.k, f: sc.within };
       var step = function (left) { if (!left || !ST.feedStep) return; if (ST.feedStep(d > 0 ? 1 : -1) === false) return; if (left > 1) setTimeout(function () { step(left - 1); }, 30); };
       step(Math.abs(d));
     }, { capture: true });
@@ -839,7 +842,7 @@
       var scene = info.kind === "card" && info.card && info.card.k !== "quiz" && info.card.k !== "hook" && info.card.k !== "recap";
       if (scene) {
         /* the card may mount a beat after the page event */
-        var tries = 0, kick = function () { if (cur !== info) return; dressAround(info); var ps = pendSeek; if (startPlay(info, ps == null ? undefined : ps)) { pendSeek = null; return; } if (tries++ < 10) setTimeout(kick, 120); else if (voOn()) speak(scriptOf(info)); };
+        var tries = 0, kick = function () { if (cur !== info) return; dressAround(info); var ps = pendSeek; if (ps == null && pendFrac) { var s0 = shortOf(info), n0 = s0 && s0._short && s0._short.sn ? s0._short.sn[0] : 1; if (n0 === pendFrac.i) ps = { f: pendFrac.f }; } if (startPlay(info, ps == null ? undefined : ps)) { pendSeek = null; if (ps && typeof ps === "object") pendFrac = null; return; } if (tries++ < 10) setTimeout(kick, 120); else if (voOn()) speak(scriptOf(info)); };
         speak(""); kick(); watchScene(info);
       }
       /* 12/11 owner: "문제 파트에서는 목소리 ㄴㄴ": a question is read in silence */
@@ -885,21 +888,21 @@
      so the second file was dropped without a word and the first material's screen came back. Now a finished screen is
      closed first, and a file picked while another is still being made waits its turn: the learner is told, and it
      starts by itself when the first one is done. A running job is never stopped for it. */
-  var ST = W.StudyTok = W.StudyTok || {}, flying = 0, lastGen = 0, queued = null;
+  var ST = W.StudyTok = W.StudyTok || {}, flying = 0, lastGen = 0, queued = [];   /* files waiting their turn, in the order they were picked */
   ["startTextGeneration", "generateEpisode"].forEach(function (k) {
     var f = ST[k]; if (typeof f !== "function" || f._tgq) return;
     var g = function () { flying++; lastGen = Date.now(); var done = function () { flying = Math.max(0, flying - 1); lastGen = Date.now(); }; var r; try { r = f.apply(this, arguments); } catch (e) { done(); throw e; } Promise.resolve(r).then(done, done); return r; };
     g._tgq = 1; ST[k] = g;
   });
   ST.genBusy = function () { return flying > 0 || Date.now() - lastGen < 6000; };
-  ST.uploadQueued = function () { return queued ? queued.name : ""; };
+  ST.uploadQueued = function () { return queued.length ? queued[0].name : ""; };
+  ST.uploadQueue = function () { return queued.map(function (q) { return q.name; }); };
   var nowName = "", nowAt = 0;
   /* the file being made right now (the 채널 tab shows it and leads back to its screen) */
   ST.makingName = function () { return nowName && (busy || ST.genBusy() || Date.now() - nowAt < 8000) ? nowName : ""; };
   function say(t) { try { if (ST.toast) ST.toast(t); } catch (e) {} }
-  function hold(dt, name) {
-    queued = { dt: dt, name: name };
-    say("지금 다른 자료를 만드는 중이에요. 끝나면 ‘" + name + "’을 바로 만들게요");
+  function hold(dt, name, front) {
+    if (front) queued.unshift({ dt: dt, name: name }); else { queued.push({ dt: dt, name: name }); say(queued.length > 1 ? "‘" + name + "’은 " + queued.length + "번째로 기다려요. 차례가 되면 바로 만들게요" : "지금 다른 자료를 만드는 중이에요. 끝나면 ‘" + name + "’을 바로 만들게요"); }
     try { W.dispatchEvent(new CustomEvent("st-upload-queue", { detail: { name: name } })); } catch (e) {}
     if (/^#make/.test(location.hash)) location.hash = "#shorts";
   }
@@ -907,7 +910,7 @@
     if (!files || !files.length || busy) return;
     var dt = again || new DataTransfer(); if (!again) Array.prototype.forEach.call(files, function (f) { dt.items.add(f); });
     var name = (dt.files[0] && dt.files[0].name) || "새 자료";
-    if (ST.genBusy()) return hold(dt, name);
+    if (ST.genBusy()) return hold(dt, name, !!again);
     busy = true;
     nowName = name; nowAt = Date.now();
     location.hash = "#make";
@@ -923,7 +926,7 @@
       }
       return null;
     }, 6000).then(function (inp) {
-      if (inp === "running" || !inp) { busy = false; if (inp === "running") hold(dt, name); else say("만들기 화면을 열지 못했어요. 한 번 더 올려 주세요"); return; }
+      if (inp === "running" || !inp) { busy = false; if (inp === "running") hold(dt, name, !!again); else say("만들기 화면을 열지 못했어요. 한 번 더 올려 주세요"); return; }
       inp.files = dt.files;
       inp.dispatchEvent(new Event("change", { bubbles: true }));
       return wait(function () {
@@ -935,9 +938,9 @@
   ST.uploadFiles = function (files) { startWith(files); };
   /* the waiting file starts when the material before it is done and the learner is not in the middle of a short */
   setInterval(function () {
-    if (!queued || busy || ST.genBusy()) return;
+    if (!queued.length || busy || ST.genBusy()) return;
     if (/^#(w-|r-)/.test(location.hash)) return;
-    var q2 = queued; queued = null;
+    var q2 = queued.shift();
     say("‘" + q2.name + "’을 만들기 시작해요");
     startWith(q2.dt.files, q2.dt);
   }, 2500);
