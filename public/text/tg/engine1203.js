@@ -2927,6 +2927,8 @@
           /* a contents page is known the moment its first key starts: no story, no scenes to send */
           if (K.toc != null || pj.at === 'toc') { if (!given) tell('toc', { toc: true }); return; }
           if (typeof K.name === 'string' && K.name.trim() && !given) tell('name', { name: clampR(plainR(K.name), 24) });
+          /* 12/10 round 9: what the page teaches is listed before the story is chosen (an answer in the older order has its quiz first: no note then) */
+          if (Array.isArray(K.facts) && K.facts.length && !K.quiz && !given) tell('facts', { note: '배울 것 ' + K.facts.length + '가지를 뽑았어요 · 확인 문제를 내는 중' });
           if (K.quiz && typeof K.quiz === 'object' && !given) tell('quiz', { note: '확인 문제를 냈어요 · 썰을 고르는 중' });
           if (Array.isArray(K.ideas) && K.ideas.length && !given) tell('ideas', { note: '썰 후보 ' + K.ideas.length + '개 중에서 골랐어요 · 썰을 짜는 중' });   /* 12/10 round 8: three candidate stories, one picked */
           if (typeof K.plot === 'string' && K.plot.trim() && !given) tell('plot', { note: '썰을 짰어요 · 제목을 뽑는 중' });
@@ -3355,8 +3357,19 @@
   }
 
   /* fit: title type scale, then the visual zone. Nothing may clip; no text under 12px. */
+  /* 12/10: a scene measured before its web font arrived keeps a size that no longer fits once the font swaps in
+     (a big number ran off the frame). Measuring starts the font load, so: if fonts are still loading after a fit,
+     fit once more when they are in. */
+  function refitOnFonts(el) {
+    try {
+      const F = document.fonts;
+      if (!F || !F.ready || typeof F.ready.then !== 'function' || el._fontFit || F.status !== 'loading') return;
+      el._fontFit = 1;
+      F.ready.then(() => { el._fontFit = 0; if (el.isConnected) { try { fit(el); } catch (e) {} } });
+    } catch (e) {}
+  }
   function fit(el) {
-    if (el.classList.contains('rd-short')) { fitRead(el); return; }
+    if (el.classList.contains('rd-short')) { fitRead(el); refitOnFonts(el); return; }
     const card = el.querySelector('.card');
     if (!card || !card.offsetHeight) return;
     const sh = el._short || {};
