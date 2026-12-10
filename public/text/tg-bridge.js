@@ -2203,6 +2203,17 @@
     if (exMemo) return exMemo;
     exMemo = EXS.map(function (s) {
       var decks = s.eps.map(function (ep) {
+        /* 12/11: an example kept in today's story form (the page writer's own answer: open + scenes + quiz), so a
+           tested story can be saved as example material exactly as the app drew it */
+        if (ep.read) {
+          var raw = ep.read, rd = null;
+          try { rd = E.cleanPage(Object.assign({}, raw, { scenes: [raw.open].concat(raw.scenes || []).filter(Boolean) }), ep.pages[0], ep.text || ""); } catch (e) { console.warn("[tg example]", e && (e.message || e.code)); }
+          if (rd && rd.scenes && rd.scenes.length) {
+            var dk = readDeck({ nums: [ep.pages[0]], done: {}, seed: s.seed || 1, title: s.series, meta: null }, ep.pages[0], rd, ep.pages);
+            if (ep.title) dk.title = clip(ep.title, 40);
+            return ST.normalizeDeck(Object.assign(dk, { ex: true }), ep.pages);
+          }
+        }
         var plan = ep.plan || { title: s.series, design: { world: "" }, concepts: ep.concepts };
         var shorts = E.validate(ep.shorts).deck.shorts;
         var deck = toDeck(shorts, ep.concepts, plan, ep.pages, { ex: true, hookTitle: ep.hookTitle, next: ep.next, band: ep.band, board: s.board || "" });
@@ -2222,6 +2233,16 @@
     return exMemo;
   }
   ST.exampleSeries = buildExamples;
+  /* a page (a test artifact) can add its own example: {id: "tgx5", kicker, series, after, pdf?, slide?, eps: [{title, pages, read, text}]} */
+  TG.addExample = function (spec, first) {
+    if (!spec || !/^tgx\d$/.test(spec.id || "") || !Array.isArray(spec.eps)) return false;
+    EXS = EXS.filter(function (x) { return x.id !== spec.id; });
+    if (first) EXS.unshift(spec); else EXS.push(spec);
+    exMemo = null;
+    if (spec.pdf && ST.exPdf) ST.exPdf[spec.id] = spec.pdf;
+    if (spec.slide && ST.heroSlides) { ST.heroSlides = ST.heroSlides.filter(function (x) { return x.src !== spec.id; }); if (first) ST.heroSlides.unshift(spec.slide); else ST.heroSlides.push(spec.slide); }
+    return true;
+  };
   ST.exampleDeck = function (id) {
     var m = /^(tgx\d)(?:-(\d+))?$/.exec(String(id || ""));
     if (!m) return null;

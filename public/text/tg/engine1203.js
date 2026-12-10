@@ -2927,7 +2927,9 @@
     const { pg, img, text, blank } = await pageGiven(o, sample);
     if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
     /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
-    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
+    /* 12/11 시각자료 테스트 아티팩트: window.TG_TEST.storyModel lets one page hand the story and its pictures to another model (Opus 5.5) */
+    const sm = typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.storyModel;
+    const po = { meter, signal: o.signal, model: sm || LIGHT_MODEL, modelTier: sm ? 'complex' : 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
     const given = o.given && Array.isArray(o.given.scenes) && o.given.scenes.length ? { head: o.given.head || {}, scenes: o.given.scenes.slice(0, 8), slots: o.given.slots | 0 } : null;
     if (o.fresh || o.fix || given) po.cache = false;
     if (img) po.images = [img];

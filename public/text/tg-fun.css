@@ -83,7 +83,7 @@
 @keyframes tg-now { from { opacity: 0; transform: translateY(6px) scale(.94); } to { opacity: 1; transform: none; } }
 @keyframes tg-now-x { 0% { opacity: 0; transform: scale(1.35); } 60% { opacity: 1; transform: scale(.96); } 100% { opacity: 1; transform: none; } }
 /* the scene's own pip fills while it plays */
-.tge .short.rd-short.rd-play .rd-pg i.on { background: linear-gradient(90deg, var(--r-hl) calc(var(--pf, 1) * 100%), color-mix(in srgb, var(--r-ink) 22%, transparent) 0); }
+.tge .short.rd-short.rd-play .rd-pg i.on { background: linear-gradient(90deg, #fff calc(var(--pf, 1) * 100%), color-mix(in srgb, var(--r-ink) 22%, transparent) 0); }
 /* held: paused */
 .tge .short.rd-short.rd-paused .card::after { content: "❚❚"; position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 30; width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .55); color: #fff; font-size: 22px; letter-spacing: 2px; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .tge .short.rd-short.rd-play .rd-text .rd-now.in { animation: none !important; } }
@@ -95,3 +95,4 @@
 .tge .short.rd-short.rd-play.fit .rd-in { transform: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .tge .short.rd-short.rd-play .rd-in { transform: none !important; } }
 .tge .short.rd-short.rd-fast .card::after { content: "2배속 ▶▶"; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 13px/1 system-ui, sans-serif; pointer-events: none; }
+.tge .short.rd-short.rd-slow .card::after { content: "0.5배속"; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 13px/1 system-ui, sans-serif; pointer-events: none; }

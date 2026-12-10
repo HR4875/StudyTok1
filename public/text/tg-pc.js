@@ -150,12 +150,13 @@
     setTopH(Hs);
   }
   function renderTop(info) {
-    if (!topOn() || !info || !info.el || !(info.kind === "card" || info.kind === "quiz") || !ST.pageImage) { hideTop(); return; }
+    if (!topOn() || !info || !info.el || !(info.kind === "card" || info.kind === "quiz")) { hideTop(); return; }
     var wcol = info.el.closest(".wcol"), doc = info.doc || (ST.docOf && info.sid ? ST.docOf(info.sid) : "") || "";
     var s = srcOf(info);
     /* edge-to-edge phones only: a card floating in a wide window already has the original beside it or a tap away */
     var g = wcol && ST.feedGeom ? ST.feedGeom(wcol.clientWidth, wcol.clientHeight) : null;
-    if (!wcol || !doc || s.p == null || (info.deck && info.deck.ex) || !g || !g.full) { hideTop(); return; }
+    var ex = !!(info.deck && info.deck.ex), exP = ex && ST.exPageOf ? ST.exPageOf(info, s.p, "") : null;   /* an example from a real textbook shows that textbook's page */
+    if (!wcol || s.p == null || !g || !g.full || (ex ? !exP : !doc || !ST.pageImage)) { hideTop(); return; }
     if (!top || top.parentNode !== wcol) {
       if (top) top.remove();
       top = D.createElement("div"); top.className = "tgtop"; top.setAttribute("role", "button"); top.setAttribute("tabindex", "0");
@@ -169,8 +170,9 @@
     try { var fb = wcol.closest(".watch") && wcol.closest(".watch").querySelector(".fbar"); var gap = fb ? fb.getBoundingClientRect().bottom - wcol.getBoundingClientRect().top : 0; top.style.top = (gap > 0 && gap < 140 ? Math.round(gap) : 0) + "px"; } catch (e) {}
     top.setAttribute("aria-label", "원문 " + s.p + "쪽 크게 보기");
     top.querySelector(".tgtop-p").textContent = "원문 p." + s.p;
-    var key = doc + ":" + s.p, my = ++topTok;
+    var key = (ex ? "ex:" + info.sid : doc) + ":" + s.p, my = ++topTok;
     var find = function () {
+      if (ex) { if (!s.q) { placeTop(null); return; } Promise.resolve(ST.exPageOf(info, s.p, s.q)).then(function (r) { if (my === topTok) placeTop(r && r.box ? r.box : null); }, function () { if (my === topTok) placeTop(null); }); return; }
       if (!s.q || !ST.findBox) { placeTop(null); return; }
       Promise.resolve(ST.findBox(doc, s.p, s.q)).then(function (r) { if (my === topTok) placeTop(r && r.box ? r.box : null); }, function () { if (my === topTok) placeTop(null); });
     };
@@ -178,7 +180,7 @@
     topKey = key;
     /* room is kept at once (16:9 of the width), so the short does not jump when the picture arrives */
     if (!ST.topH) { var h0 = Math.min(Math.round(wcol.clientHeight * 0.34), Math.round((wcol.clientWidth * 9) / 16)); top.style.height = h0 + "px"; setTopH(h0); }
-    Promise.resolve(ST.pageImage(doc, s.p)).then(function (img) {
+    Promise.resolve(ex ? exP : ST.pageImage(doc, s.p)).then(function (img) {
       if (my !== topTok || !top) return;
       if (!img || !img.url) { hideTop(); return; }
       var im = top.querySelector("img");

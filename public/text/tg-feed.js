@@ -529,6 +529,12 @@
   /* example decks that come from a real textbook: render that PDF's page here (pdf.js), mark the quoted line */
   var D = document, EXPDF = { tgx4: "test/deriv.pdf" };
   var exDocs = {}, exImgs = {};
+  ST.exPdf = EXPDF;
+  /* the example's own PDF page as a picture, with the box of a quoted line (the strip at the top of the phone uses it) */
+  ST.exPageOf = function (info, p, quote) {
+    var exm = info && info.deck && info.deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(info.deck.sid || ""));
+    return exm && EXPDF[exm[0]] && p != null ? exPage(EXPDF[exm[0]], p, quote || "") : null;
+  };
   function exDoc(url) {
     if (!exDocs[url]) exDocs[url] = import(new URL("pdfjs/pdf.min.mjs", D.baseURI).href).then(function (lib) {
       lib.GlobalWorkerOptions.workerSrc = new URL("pdfjs/pdf.worker.min.mjs", D.baseURI).href;

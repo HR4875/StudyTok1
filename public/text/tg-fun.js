@@ -277,32 +277,44 @@
   Clock.prototype.resume = function () { if (!this.paused) return; this.paused = false; var n = Date.now(); this.list.forEach(function (t) { t.t0 = n; t.id = setTimeout(t.run, t.left); }); };
 
   /* one story line → short caption phrases (about 6–14 letters, never cut inside a word), highlights kept */
-  var CAP_MAX = 14;
+  var CAP_MAX = 13;
   function phrasesOf(line) {
     var raw = String((line && line.t) || line || ""), tone = (line && line.tone) || "";
-    raw = raw.replace(/^\((.+)\)$/, "$1").replace(/\*\*/g, "").replace(/\$/g, "");
-    var words = [], re = /==(.+?)==/g, last = 0, m;
-    function push(txt, hl) { txt.split(/\s+/).forEach(function (w) { if (w) words.push({ w: w, hl: hl }); }); }
-    while ((m = re.exec(raw))) { push(raw.slice(last, m.index), false); push(m[1], true); last = re.lastIndex; }
-    push(raw.slice(last).replace(/==/g, ""), false);
+    raw = raw.replace(/^\((.+)\)$/, "$1").replace(/\*\*/g, "").replace(/\$/g, "").trim();
+    /* words keep what is glued to them: "주식(==기초자산==)이" is one word with a highlighted middle */
+    var words = [], cur = [], hl = false, buf = "";
+    function seg() { if (buf) { cur.push({ t: buf, hl: hl }); buf = ""; } }
+    function word() { seg(); if (cur.length) words.push(cur); cur = []; }
+    for (var i = 0; i < raw.length; i++) {
+      if (raw[i] === "=" && raw[i + 1] === "=") { seg(); hl = !hl; i++; }
+      else if (/\s/.test(raw[i])) word();
+      else buf += raw[i];
+    }
+    word();
     if (!words.length) return [];
-    var total = words.reduce(function (a, x) { return a + x.w.length; }, 0) + words.length - 1;
-    var n = Math.max(1, Math.ceil(total / CAP_MAX)), target = total / n, out = [], curW = [], len = 0;
-    words.forEach(function (x) {
-      var add = (curW.length ? 1 : 0) + x.w.length;
-      if (curW.length && out.length < n - 1 && (len + add > CAP_MAX || len + add / 2 > target)) { out.push(curW); curW = []; len = 0; add = x.w.length; }
-      curW.push(x); len += add;
-    });
-    if (curW.length) out.push(curW);
-    return out.map(function (ws) {
-      var html = "", open = false, text = ws.map(function (x) { return x.w; }).join(" ");
-      ws.forEach(function (x, i) {
-        if (x.hl && !open) { html += (i ? " " : "") + '<mark class="hl">'; open = true; }
-        else if (!x.hl && open) { html += "</mark>" + (i ? " " : ""); open = false; }
-        else if (i) html += " ";
-        html += esc(x.w);
+    var L = words.map(function (w) { return w.reduce(function (a, x) { return a + x.t.length; }, 0); });
+    var total = L.reduce(function (a, x) { return a + x; }, 0) + words.length - 1;
+    var n = Math.min(words.length, Math.max(1, Math.ceil(total / CAP_MAX)));
+    /* the cuts that make the phrases most even (no two-letter leftovers): cost = sum of (length - target)^2 */
+    var W = words.length, target = total / n, best = [], INF = 1e9;
+    var len = function (a, b) { var t = b - a - 1; for (var q = a; q < b; q++) t += L[q]; return t; };
+    for (var k = 0; k <= n; k++) { best.push([]); for (var e = 0; e <= W; e++) best[k].push({ c: INF, p: -1 }); }
+    best[0][0].c = 0;
+    for (k = 1; k <= n; k++) for (e = k; e <= W; e++) for (var st = k - 1; st < e; st++) {
+      if (best[k - 1][st].c >= INF) continue;
+      var d = len(st, e) - target, c = best[k - 1][st].c + d * d + (len(st, e) < 4 ? 30 : 0);
+      if (c < best[k][e].c) best[k][e] = { c: c, p: st };
+    }
+    var cuts = [], e2 = W; for (k = n; k > 0; k--) { cuts.unshift([best[k][e2].p, e2]); e2 = best[k][e2].p; }
+    return cuts.map(function (ab) {
+      var ws = words.slice(ab[0], ab[1]), html = "", text = "";
+      ws.forEach(function (w, wi) {
+        var prevHl = wi > 0 && ws[wi - 1][ws[wi - 1].length - 1].hl, gap = wi ? " " : "";
+        /* a highlight that runs over a space stays one mark */
+        if (wi && prevHl && w[0].hl) html = html.replace(/<\/mark>$/, "") + " " + esc(w[0].t) + "</mark>" + w.slice(1).map(function (x) { return x.hl ? '<mark class="hl">' + esc(x.t) + "</mark>" : esc(x.t); }).join("");
+        else html += gap + w.map(function (x) { return x.hl ? '<mark class="hl">' + esc(x.t) + "</mark>" : esc(x.t); }).join("");
+        text += gap + w.map(function (x) { return x.t; }).join("");
       });
-      if (open) html += "</mark>";
       return { html: html, text: text, len: text.replace(/\s/g, "").length, tone: tone, say: sayable(text) };
     });
   }
@@ -331,7 +343,7 @@
   function stopPlay() {
     if (!PL) return;
     var p = PL; PL = null; p.dead = true; p.clock.clear(); speedMul = 1;
-    if (p.sh) p.sh.classList.remove("rd-fast");
+    if (p.sh) p.sh.classList.remove("rd-fast", "rd-slow");
     try { if (SS) SS.cancel(); } catch (e) {}
     try { if (TTS && p.tts) TTS.stop(); } catch (e) {}
     if (p.sh) p.sh.classList.remove("rd-paused");
@@ -407,7 +419,7 @@
       if (i >= P.steps.length) return end();
       if (!SS) return silent(i);
       var s = P.steps[i], u = new SpeechSynthesisUtterance(s.say), started = false, done = false, byWord = false, at = -1;
-      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = Math.min(3, r * speedMul); u.pitch = 1.04;
+      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = Math.max(0.5, Math.min(3, r * speedMul)); u.pitch = 1.04;
       var offs = [], o = 0; s.ph.forEach(function (x) { offs.push(o); o += x.say.length + 1; });
       var begin = function () { if (started || !live()) return; started = true; P.clock.drop(guard); if (s.ph.length) caps(s, 0, null); at = 0; };
       var next = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); if (!started && s.ph.length) show(s.ph[s.ph.length - 1]); device(i + 1); };
@@ -509,13 +521,13 @@
   }
   /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
   var speedMul = 1;
-  function fastPlay(on) {
-    var P = PL; if (!P || P.dead || (speedMul === 2) === !!on) return;
-    speedMul = on ? 2 : 1;
-    P.sh.classList.toggle("rd-fast", !!on);
-    P.clock.scale(on ? 0.5 : 2);
-    try { if (P.tts && TTS && TTS.setRate) TTS.setRate(Math.max(0.7, Math.min(1.5, rate() * (on ? 1.2 : 1)))); } catch (e) {}
-    P.fast = !!on;
+  function fastPlay(k) {
+    k = k === 2 || k === 0.5 ? k : 1;
+    var P = PL; if (!P || P.dead || speedMul === k) return;
+    P.clock.scale(speedMul / k);
+    speedMul = k;
+    P.sh.classList.toggle("rd-fast", k === 2); P.sh.classList.toggle("rd-slow", k === 0.5);
+    try { if (P.tts && TTS && TTS.setRate) TTS.setRate(Math.max(0.7, Math.min(1.5, rate() * (k === 2 ? 1.2 : k === 0.5 ? 0.6 : 1)))); } catch (e) {}
   }
   /* hold to pause, like a short: a finger (or the mouse) resting on the scene for a moment freezes it until it lifts */
   var holdT = 0;
@@ -523,10 +535,11 @@
     clearTimeout(holdT);
     if (!PL || !cur || !cur.el || !e.target.closest || !cur.el.contains(e.target) || e.target.closest("button, a, [role=button], .tgrail")) return;
     var bx = cur.el.getBoundingClientRect(), fx = (e.clientX - bx.left) / bx.width, fy = (e.clientY - bx.top) / bx.height;
-    var fast = fx > 0.62 && (fy < 0.3 || fy > 0.7);
-    holdT = setTimeout(function () { if (fast) fastPlay(true); else pausePlay(true); }, 320);
+    /* planning lead 12/3 (Reels 식): 오른쪽 아래 꾹 = 빨리, 왼쪽 아래 꾹 = 느리게. owner 12/9: 오른쪽 위도 2배속 */
+    var sp = fx > 0.62 && (fy < 0.3 || fy > 0.7) ? 2 : fx < 0.38 && fy > 0.7 ? 0.5 : 1;
+    holdT = setTimeout(function () { if (sp !== 1) fastPlay(sp); else pausePlay(true); }, 320);
   }, { capture: true, passive: true });
-  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul === 2) { if (PL) fastPlay(false); else speedMul = 1; } }, { capture: true, passive: true }); });
+  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
   /* a page whose scene is still being written: it starts playing when the scene lands */
   var waitT = 0;
   function watchScene(info) {
