@@ -193,7 +193,7 @@
     root.addEventListener("tg-next", function () { var pg = pagerOf(); if (pg) pg.next(); });
     function pagerOf() { var sc = el.closest(".fscroll"); return sc && sc.__pager; }
     layout();
-    var first0 = !reached(sid, k, ci);
+    var first0 = true /* 12/10 owner: the pop-in plays every time a card is opened, not only the first time */;
     if (ext && ext.prepare) ext.prepare(first0);
     else if (first0 && !reduce()) allOff(); else allOn(true);
     var ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(layout) : null;
@@ -223,7 +223,7 @@
         if (fresh) ST.speak(b.text, 1);
       } else {
         if (fresh) unReach(sid, k, ci);
-        var f0 = !reached(sid, k, ci);
+        var f0 = true /* 12/10 owner: the pop-in plays every time a card is opened, not only the first time */;
         if (ext && ext.prepare) ext.prepare(f0);
         else if (f0 && !reduce()) allOff(); else allOn(true);
       }
@@ -256,7 +256,7 @@
       activate: function () {
         if (!alive || active) return;
         active = true; wasActive = true;
-        var first = !reached(sid, k, ci);
+        var first = true /* 12/10 owner: the pop-in plays every time a card is opened, not only the first time */;
         markReach(sid, k, ci);
         layout();
         if (ext && ext.activate) ext.activate(first);
