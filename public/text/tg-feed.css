@@ -384,3 +384,15 @@ html[data-theme="dark"] .tgmap-sheet { background: #17171C; color: #E4E4E5; } ht
 .tgpv-p.none { display: none; }
 body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
 .film .watch.feed .fitem:has(.tsheet-wrap) { z-index: 9 !important; }
+
+/* 12/11 쇼츠맵: the concept words of the material, one per row (finger → opens it, full height like the PDF) */
+.tgmemo.tgm-map, .tgmemo.tgm-map .tgm-body { background: #fff; }
+.tgmemo.tgm-map .tgm-body { padding: 4px 0 32px; }
+.tgmemo.tgm-map .tgm-in { font-size: 16px; }
+.tgmp { list-style: none; margin: 0; padding: 0; }
+.tgmp button { width: 100%; display: flex; align-items: center; gap: 14px; border: 0; background: none; text-align: left; padding: 15px 20px; cursor: pointer; color: #191F28; min-height: 56px; }
+.tgmp i { flex: none; width: 26px; font: 600 13px/1 "Pretendard Variable", Pretendard, sans-serif; font-style: normal; color: #B0B8C1; font-variant-numeric: tabular-nums; text-align: right; }
+.tgmp b { flex: 1; min-width: 0; font: 700 18px/1.35 "Pretendard Variable", Pretendard, sans-serif; word-break: keep-all; }
+.tgmp li.done b { color: #8B95A1; font-weight: 600; }
+.tgmp li.here button { background: #F2F7FF; } .tgmp li.here b { color: #1B64DA; } .tgmp li.here i { color: #1B64DA; }
+.tgmp button:focus-visible { outline: 2px solid #3182F6; outline-offset: -2px; }

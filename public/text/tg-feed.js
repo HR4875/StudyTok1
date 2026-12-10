@@ -22,7 +22,7 @@
   var qs = (function () { try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(""); } })();
 
   /* finger direction → which note. The coach mark reads '← 원문 · 왜? →' (arrows = finger direction). */
-  var MEMO_SIDES = { right: "why", left: "src" };
+  var MEMO_SIDES = { right: "map", left: "src" };   /* 12/11 owner: "오른쪽으로 슬라이드 하면 … 수직 창 … 개념맵" */
   ST.MEMO_SIDES = MEMO_SIDES;
 
   /* ---------------- helpers ---------------- */
@@ -59,7 +59,7 @@
   function expGet() { var e = ls(EXK) || {}; return { src: e.src || { swipe: 0, btn: 0, key: 0 }, why: e.why || { swipe: 0, btn: 0, key: 0 }, pages: e.pages || 0 }; }
   function expAdd(kind, how) {
     var e = expGet();
-    if (kind === "pages") e.pages++; else { e[kind][how] = (e[kind][how] || 0) + 1; }
+    if (kind === "pages") e.pages++; else { e[kind] = e[kind] || {}; e[kind][how] = (e[kind][how] || 0) + 1; }
     ls(EXK, e); emit("st-exp", e);
   }
   ST.expStats = expGet;
@@ -764,14 +764,23 @@
       bg = h("div", "tgmemo-bg"); bg.setAttribute("aria-hidden", "true");
       el = h("div", "tgmemo tgm-" + kd + " from-" + side);
       el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
-      var tab = kd === "why" ? "왜?" : "원문" + (info.p != null ? " p." + info.p : "");
+      var tab = kd === "why" ? "왜?" : kd === "map" ? "쇼츠맵" : "원문" + (info.p != null ? " p." + info.p : "");
       var file = kd === "src" && ST.fileOf ? ST.fileOf(info.sid) : "";
       var w = kd === "why" ? whyHTML(info) : null;
-      el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : "원문 노트");
+      el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : kd === "map" ? "쇼츠맵" : "원문 노트");
       el.innerHTML = '<div class="tgm-tab">' + esc(tab) + '</div><div class="tgm-head"><button type="button" class="tgm-x" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (side === "l" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg></button><div class="tgm-ht"><b>' + esc(kd === "why" ? "왜?" : "원문 노트") + "</b>" + (kd === "why" && w.title ? "<h3>" + esc(w.title) + "</h3>" : file ? '<span class="tgm-file">' + esc(file) + "</span>" : "") + '</div></div><div class="tgm-body"><div class="tgm-in"></div></div>';
       var inner = el.querySelector(".tgm-in");
       var liveFn = function () { return myAlive === alive && !!el; };
       if (kd === "why") inner.innerHTML = w.html || '<p class="tgm-lock">이 장은 더 볼 설명이 없어요.</p>';
+      else if (kd === "map") {
+        /* 12/11 owner: "확인 퀴즈는 왜 넣은거야.. 개념 단어만 좌르륵 깔끔하고 간단하게". One word per row, nothing else. */
+        el.classList.add("tgm-pdf", "tgm-map");
+        var hb0 = el.querySelector(".tgm-ht b"); if (hb0) hb0.textContent = "쇼츠맵";
+        var rows = pager.mapRows ? pager.mapRows() : [];
+        inner.innerHTML = rows.length ? '<ol class="tgmp">' + rows.map(function (r, i) { return '<li class="' + (r.here ? "here" : r.done ? "done" : "") + '"><button type="button" data-j="' + r.j + '"' + (r.here ? ' aria-current="true"' : "") + "><i>" + (i + 1) + "</i><b>" + esc(r.name) + "</b></button></li>"; }).join("") + "</ol>" : '<p class="tgm-lock">아직 볼 수 있는 개념이 없어요.</p>';
+        inner.addEventListener("click", function (e) { var b = e.target.closest("button[data-j]"); if (!b) return; var j = +b.dataset.j; close(); setTimeout(function () { pager.to(j); }, 60); });
+        setTimeout(function () { var n = inner.querySelector("li.here"); if (n && n.scrollIntoView) n.scrollIntoView({ block: "center" }); }, 40);
+      }
       else {
         var hd = el.querySelector(".tgm-ht"), chip = h("span", "tgpv-n"), zb = h("button", "tgpv-z", "크게"); zb.type = "button"; zb.setAttribute("aria-label", "크게 보기");
         var okPdf = false;
@@ -981,7 +990,7 @@
       feed && feed.setAttribute("data-tgrail", g.rail ? "1" : "0");
       if (!info || !memoAllowed(info) || !g.rail) { rail.hidden = true; return g; }
       rail.hidden = false;
-      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "개념맵", "개념맵 열기");
+      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
       if (info.kind === "card") {
         var sv = isSaved(info.sid, info.k, info.ci);
         html += railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유");
@@ -1032,7 +1041,7 @@
         var cap = info.el && info.el.querySelector(".rd-stage + .rd-cap");
         if (cap) { var cy = cap.getBoundingClientRect().top - wcol.getBoundingClientRect().top; if (cy > g.top + 120 && cy < g.top + g.h - 150) tabY = cy; }
       } catch (e) {}
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">맵</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
       html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 멈춤 · ← 밀면 원본 PDF · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
@@ -1371,7 +1380,7 @@
       var bt = e.target.closest(".tgr-b"); if (!bt) return;
       var info = pageInfo(cur()); if (!info) return;
       var act = bt.getAttribute("data-act");
-      if (act === "src" || act === "why") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
+      if (act === "src" || act === "why" || act === "map") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
       if (act === "save" && info.kind === "card") {
         var on = toggleSaved(info);
         rail._html = ""; renderRail(info);
@@ -1407,6 +1416,20 @@
         } else if (d.kind === "quiz" && ep.quiz < 0) ep.quiz = j;
       });
       return eps;
+    }
+    /* the concept words of the series on screen, in order, each once */
+    function mapRows() {
+      var here = cur(), hi = pageInfo(here), out = [], seen = {};
+      mapData().forEach(function (ep) {
+        if (hi && hi.sid && ep.key.split(":")[0] !== hi.sid) return;
+        ep.cs.forEach(function (c) {
+          var nm = plain(c.name), k = nm.replace(/\s+/g, ""); if (!k || seen[k]) return; seen[k] = 1;
+          out.push({ name: nm, j: ep.at[c.id] != null ? ep.at[c.id] : ep.j });
+        });
+      });
+      var at = 0; out.forEach(function (r, i) { if (r.j <= here) at = i; });
+      out.forEach(function (r, i) { r.here = i === at; r.done = i < at; });
+      return out;
     }
     function openMap(from) {
       var old = wcol.querySelector(".tgmap"); if (old) { old.remove(); return; }
@@ -1471,7 +1494,7 @@
 
     function api() {
       return {
-        to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur, scrollStep: scrollStep,
+        mapRows: mapRows, to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur, scrollStep: scrollStep,
         info: function () { return pageInfo(cur()); },
         openMemo: function (kd, how, op) { var inf = pageInfo(cur()); if (memoAllowed(inf)) memo.open(kd, inf, how === "chip" ? "btn" : how, op); },
         closeMemo: function () { memo.close(); },

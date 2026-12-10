@@ -2557,7 +2557,8 @@
     const partial = !!(opt && opt.partial);   /* 12/10: an answer still being written (its first scenes are shown at once) */
     raw = withOpen(raw);
     const scenes = arr(raw.scenes).slice(0, card ? 9 : 8).map(fixScene).filter(Boolean);
-    if (!card && scenes.length < 2) { const toc = tocOf(raw), b = toc ? briefPage(raw, toc) : null; if (b) return b; }
+    /* 12/11 owner: "목차랑 표지는 아예 만들지 말자". A contents page is skipped like a cover (no brief card). */
+    if (!card && scenes.length < 2 && tocOf(raw)) return { skip: '목차' };
     if (raw.skip && scenes.length < 2) return { skip: clampR(plainR(typeof raw.skip === 'string' ? raw.skip : '배울 내용이 없는 쪽'), 16) || '배울 내용이 없는 쪽' };
     if (scenes.length < (partial ? 1 : 3)) throw { code: 'invalid_json', message: '장면이 부족해요' };
     /* 12/10: the writer notes a scene's new terms on the scene itself ("w"), so a footnote is there the moment the scene is */

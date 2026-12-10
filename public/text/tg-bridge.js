@@ -1424,7 +1424,7 @@
     }
     if (R.cold && !R.realOut && !(r && r.early)) {
       if (r.skip && hit && hit.i > 0) await holdFor(R, "real", SKIP_HOLD);
-      else if (r.data && r.data.brief && !R.sceneOut) { say("목차 정리 끝 · 첫 썰의 첫 장면과 함께 보여 드려요"); await holdFor(R, "scene", BRIEF_HOLD); }
+      else if (r.data && r.data.brief && !R.sceneOut) { say("첫 썰의 첫 장면을 준비하는 중"); await holdFor(R, "scene", BRIEF_HOLD); }
     }
     var deck;
     if (r && r.early) {

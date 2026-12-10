@@ -202,25 +202,40 @@
     var on = voOn();
     voBtn.hidden = !canSpeak();
     voBtn.setAttribute("aria-pressed", on ? "true" : "false");
-    voBtn.setAttribute("aria-label", on ? "썰 목소리 끄기" : "썰 목소리 켜기");
+    voBtn.setAttribute("aria-label", "목소리 고르기");
     voBtn.innerHTML = '<span class="tgr-c"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" class="f"/>' + (on ? '<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" class="w"/>' : '<path d="M16.5 9.5l5 5M21.5 9.5l-5 5" class="w"/>') + '</svg></span><span class="tgr-l">' + "목소리" + "</span>";
   }
   function mountVo(info) {
-    var col = info && info.el && info.el.closest(".wcol"); if (!col || (!SS && !TTS)) return;
+    var col = info && info.el && info.el.closest(".wcol"); if (!col) return;
+    mountVol(col);
     var rail = col.querySelector(".tgrail"); if (!rail || rail.hidden) return;
     if (voBtn && rail.contains(voBtn)) { paintVo(); return; }
     if (!voBtn) {
       voBtn = D.createElement("button"); voBtn.type = "button"; voBtn.className = "tgr-b tgvo";
       voBtn.addEventListener("click", function (e) {
         e.stopPropagation();
-        ST.pref("tts9", !voOn());
-        paintVo();
-        if (PL || (cur && shortOf(cur) && shortOf(cur)._short && shortOf(cur)._short.scene)) { startPlay(cur); return; }   /* a scene starts over, with or without the voice */
-        if (voOn()) speak(scriptOf(cur)); else speak("");   /* first speak inside the tap: iOS needs the gesture */
+        /* 12/11 owner: "목소리 버튼을 누르면 목소리를 선택할 수 있게 … 설정 내에서 목소리 on off" */
+        stopPlay(); openCompare();
       });
       ["pointerdown", "pointerup", "touchstart"].forEach(function (ev) { voBtn.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
     }
     rail.insertBefore(voBtn, rail.children[2] || null); paintVo();
+  }
+  /* 12/11 owner: "볼륨은 오른쪽 위에". One round button; a tap opens a short slider under it. */
+  var volEl = null;
+  function volIcon(v) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/>' + (v <= 0 ? '<path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' : '<path d="M16 8.500a5 5 0 0 1 0 7' + (v > 0.5 ? "M18.500 6a8.500 8.500 0 0 1 0 12" : "") + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>') + "</svg>"; }
+  function mountVol(col) {
+    if (volEl && col.contains(volEl)) return;
+    if (!volEl) {
+      volEl = D.createElement("div"); volEl.className = "tgvol";
+      volEl.innerHTML = '<button type="button" class="tgvol-b" aria-label="볼륨" aria-expanded="false">' + volIcon(vol()) + '</button><div class="tgvol-p" hidden><input type="range" min="0" max="100" step="5" aria-label="볼륨" value="' + Math.round(vol() * 100) + '"></div>';
+      var b = volEl.querySelector("button"), pn = volEl.querySelector(".tgvol-p"), inp = volEl.querySelector("input");
+      b.addEventListener("click", function (e) { e.stopPropagation(); pn.hidden = !pn.hidden; b.setAttribute("aria-expanded", pn.hidden ? "false" : "true"); });
+      inp.addEventListener("input", function () { var v = +inp.value / 100; ST.pref("vvol", v); b.innerHTML = volIcon(v); if (PL && PL.audio) try { PL.audio.volume = v; } catch (e) {} });
+      ["pointerdown", "pointerup", "pointermove", "touchstart", "touchmove", "touchend", "click"].forEach(function (ev) { volEl.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
+      D.addEventListener("pointerdown", function (e) { if (!pn.hidden && !volEl.contains(e.target)) { pn.hidden = true; b.setAttribute("aria-expanded", "false"); } }, true);
+    }
+    col.appendChild(volEl);
   }
   W.addEventListener("st-pref", function (e) {
     var d = e.detail || {};
@@ -233,37 +248,43 @@
     /* the voices this device can use right now (debug panel) */
     kinds: function () {
       var k = vkind(), out = [];
-      if (TTS && !ttsDead) CL_VOICES.forEach(function (x) { out.push({ v: x[0], l: x[1], on: k === x[0] }); });
+      out.push({ v: "server", l: "남자1", on: k === "server" });
       if (SS) out.push({ v: "device", l: "기기 목소리" + (koVoice ? " (" + koVoice.name.replace(/\s*\(.*$/, "").slice(0, 18) + ")" : ""), on: k === "device" });
       return out;
     },
     test: function () { if (!voOn()) ST.pref("tts9", true); },
     /* 12/11 owner: "한국어 목소리 비교 해서 선택할 수 있게": every voice this device can use, one row each */
     list: function () {
-      var k = vkind(), out = [];
+      var k = vkind(), out = [{ id: "server", label: "남자1", sub: "기본 목소리", on: k === "server" }];
       if (SS) (SS.getVoices() || []).filter(function (v) { return /^ko/i.test(v.lang); }).forEach(function (v) {
-        out.push({ id: "device:" + v.name, label: v.name.replace(/\s*\(.*$/, ""), sub: "기기 목소리 · 한국어 · Vercel에서도 같음" + (v.localService === false ? " · 온라인" : ""), on: k === "device" && koVoice && koVoice.name === v.name });
+        out.push({ id: "device:" + v.name, label: v.name.replace(/^Microsoft\s+/, "").replace(/\s*(Online|\(.*)$/, "").replace(/\s*-\s*Korean.*$/, ""), sub: "이 기기의 목소리", on: k === "device" && koVoice && koVoice.name === v.name });
       });
-      if (TTS && !ttsDead) CL_VOICES.forEach(function (x) { out.push({ id: x[0], label: x[1], sub: "아티팩트 전용 · Vercel 사이트에서는 안 나옴", on: k === x[0] }); });
       return out;
     },
     sample: function (id, text, done) {
-      stopPlay(); try { if (SS) SS.cancel(); } catch (e) {} try { if (TTS) TTS.stop(); } catch (e) {}
+      stopPlay(); try { if (SS) SS.cancel(); } catch (e) {} try { if (smp) smp.pause(); } catch (e) {}
       text = text || VC_TEXT; done = done || function () {};
       if (/^device:/.test(id)) {
         if (!SS) return done();
         var nm = id.slice(7), v = (SS.getVoices() || []).filter(function (x) { return x.name === nm; })[0];
-        var u = new SpeechSynthesisUtterance(text); u.lang = "ko-KR"; if (v) u.voice = v; u.rate = rate(); u.pitch = 1.06;
+        var u = new SpeechSynthesisUtterance(text); u.lang = "ko-KR"; if (v) u.voice = v; u.rate = rate(); u.pitch = 1.06; u.volume = vol();
         u.onend = u.onerror = function () { done(); };
         try { SS.speak(u); } catch (e) { done(); }
         return;
       }
-      if (!TTS || ttsDead) return done();
-      try { TTS.speak(text, { voice: id, language: "ko", rate: Math.max(0.7, Math.min(1.5, rate())) }).then(done, done); } catch (e) { done(); }
+      var play = function () {
+        var c = clipOf(text); if (!c) { done(false); return; }
+        smp = new Audio(c.u); smp.volume = vol(); smp.onended = function () { done(true); }; smp.onerror = function () { done(false); };
+        try { var pr = smp.play(); if (pr && pr.catch) pr.catch(function () { done(false); }); } catch (e) { done(false); }
+      };
+      if (clipOf(text)) return play();
+      ttsFetch([text]); var w = ttsReq[h32(text)];
+      if (w && w.then) w.then(play, play); else done(false);
     },
+    stopSample: function () { try { if (SS) SS.cancel(); } catch (e) {} try { if (smp) smp.pause(); } catch (e) {} },
     choose: function (id) {
       if (/^device:/.test(id)) { ST.pref("vname", id.slice(7)); pickVoice(); ST.pref("vkind", "device"); }
-      else ST.pref("vkind", id);
+      else ST.pref("vkind", "server");
       if (!voOn()) ST.pref("tts9", true);
     },
     compare: function () { openCompare(); },
@@ -271,6 +292,7 @@
     lines: function (el) { var sh = el && el.querySelector ? (el.matches && el.matches(".rd-short") ? el : el.querySelector(".rd-short")) : null; if (!sh || !sh._short || !sh._short.scene) return []; var S = sh._short; return stepsOf(S, !S.sn || S.sn[0] === 1).map(function (x) { return x.say; }); },
     hash: h32
   };
+  var smp = null;
   var VC_TEXT = "3,000만 원 주식이 0원 됐는데, 나는 살았음. 풋옵션은 주식에 들어 두는 보험이야.";
   var SFX_KO = { boom: "쿵 (반전)", dudung: "두둥", swish: "휙 (첫 컷)", whoosh: "슉 (컷 전환)", pop: "뽁", tick: "틱 (자막)", ding: "띵 (개념 한마디)", cash: "차칭 (돈)", scratch: "끽 (비교)", riser: "상승음 (그래프)", shutter: "찰칵", tada: "짜잔 (공식)", boing: "띠용", buzz: "오답", heart: "하트", sub: "알림" };
   function openCompare() {
@@ -278,25 +300,20 @@
     var box = D.createElement("div"); box.className = "tgvc";
     var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
     var paint = function () {
-      var vs = ST.voice.list();
+      var vs = ST.voice.list(), off = !voOn();
       var rows = vs.map(function (v, i) {
-        return '<div class="tgvc-row' + (v.on ? " on" : "") + '"><div class="tgvc-n"><b>' + esc(v.label) + "</b><span>" + esc(v.sub) + '</span></div><button type="button" class="tgvc-play" data-i="' + i + '">들어보기</button><button type="button" class="tgvc-use" data-i="' + i + '">' + (v.on ? "사용 중" : "이 목소리 쓰기") + "</button></div>";
-      }).join("") || '<p class="tgvc-none">이 기기에서 쓸 수 있는 목소리가 없어요. 컴퓨터의 Chrome에서 열면 Claude 목소리와 기기 목소리가 나와요.</p>';
-      var names = ST.sfxNames ? ST.sfxNames() : [];
-      var fx = names.map(function (n) { return '<button type="button" class="tgvc-fx" data-n="' + n + '">' + esc(SFX_KO[n] || n) + "</button>"; }).join("");
-      box.innerHTML = '<div class="tgvc-sheet" role="dialog" aria-label="목소리 비교"><div class="tgvc-h"><b>목소리 비교</b><button type="button" class="tgvc-x" aria-label="닫기">닫기</button></div>' +
-        '<p class="tgvc-s">같은 문장을 목소리마다 들어 보고 고르세요.</p><p class="tgvc-t">“' + esc(VC_TEXT) + '”</p>' + rows +
-        (fx ? '<div class="tgvc-h2"><b>효과음</b></div><div class="tgvc-fxs">' + fx + "</div>" : "") + "</div>";
+        var on = v.on && !off;
+        return '<button type="button" class="tgvc-row' + (on ? " on" : "") + '" data-i="' + i + '" aria-pressed="' + (on ? "true" : "false") + '"><span class="tgvc-n"><b>' + esc(v.label) + "</b><span>" + esc(v.sub) + '</span></span><span class="tgvc-ck" aria-hidden="true">' + (on ? "사용 중" : "듣고 고르기") + "</span></button>";
+      }).join("");
+      box.innerHTML = '<div class="tgvc-sheet" role="dialog" aria-label="목소리 고르기"><div class="tgvc-h"><b>목소리</b><button type="button" class="tgvc-x" aria-label="닫기">닫기</button></div>' + rows + '<p class="tgvc-s">누르면 한 문장을 들려주고 그 목소리로 바꿔요. 끄기는 보기 설정에 있어요.</p></div>';
       box._vs = vs;
     };
     paint();
     box.addEventListener("click", function (e) {
       var t = e.target;
-      if (t === box || t.classList.contains("tgvc-x")) { try { if (SS) SS.cancel(); } catch (x) {} try { if (TTS) TTS.stop(); } catch (x) {} box.remove(); return; }
-      var v = t.dataset && t.dataset.i != null ? box._vs[+t.dataset.i] : null;
-      if (t.classList.contains("tgvc-play") && v) { [].forEach.call(box.querySelectorAll(".tgvc-play"), function (b) { b.classList.remove("ing"); b.textContent = "들어보기"; }); t.classList.add("ing"); t.textContent = "재생 중"; ST.voice.sample(v.id, null, function () { t.classList.remove("ing"); t.textContent = "들어보기"; }); }
-      else if (t.classList.contains("tgvc-use") && v) { ST.voice.choose(v.id); paint(); }
-      else if (t.classList.contains("tgvc-fx")) { if (ST.sfx) ST.sfx(t.dataset.n); }
+      if (t === box || t.closest(".tgvc-x")) { ST.voice.stopSample(); box.remove(); if (cur && shortOf(cur) && shortOf(cur)._short && shortOf(cur)._short.scene) startPlay(cur); return; }
+      var row = t.closest(".tgvc-row"), v = row ? box._vs[+row.dataset.i] : null;
+      if (v) { ST.voice.choose(v.id); paint(); ST.voice.sample(v.id, null, function (ok) { if (ok === false && v.id === "server" && box.isConnected) { var n = box.querySelector('.tgvc-row[data-i="0"] .tgvc-n span'); if (n) n.textContent = "지금은 불러올 수 없어요 · 배포된 사이트에서 나와요"; } }); }
     });
     D.body.appendChild(box);
     if (SS && !(SS.getVoices() || []).length) setTimeout(function () { if (box.isConnected) paint(); }, 600);
@@ -315,17 +332,13 @@
   var TTS = null, ttsDead = false;
   try { if (W.claude && W.claude.use) W.claude.use("tts").then(function (t) { TTS = t || null; if (TTS) { paintVo(); if (cur) mountVo(cur); } }, function () {}); } catch (e) {}
   var CL_VOICES = [["buttery", "Claude 부드러운"], ["airy", "Claude 가벼운"], ["glassy", "Claude 또렷한"], ["rounded", "Claude 둥근"]];
-  function vkind() {
-    var k = pref("vkind");
-    /* 12/11 owner: the goal is the Vercel site, where Claude's voices do not exist. The default is the voice that
-       sounds the same there (the device's Korean voice); a Claude voice only when it was picked by hand, or when the
-       device has no Korean voice at all */
-    var cl = TTS && !ttsDead;
-    if (cl && CL_VOICES.some(function (x) { return x[0] === k; })) return k;
-    if (SS && (koVoice || !cl)) return "device";
-    return cl ? "buttery" : "device";
-  }
-  function canSpeak() { return !!(clips() || (TTS && !ttsDead) || (SS && (koVoice || !(SS.getVoices() || []).length))); }
+  /* 12/11 owner: "Claude 아티팩트 내부에서만 들을 수 있는 목소리 사용 안돼". Two kinds only, both of which sound the
+     same on the Vercel site: the site's own voice (남자1, the default) and a Korean voice of the device, when picked. */
+  function vkind() { return pref("vkind") === "device" && SS ? "device" : "server"; }
+  function vol() { var v = pref("vvol"); return typeof v === "number" && v >= 0 && v <= 1 ? v : 1; }
+  var toldMute = false;
+  function tellMute() { if (toldMute) return; toldMute = true; try { if (ST.toast) ST.toast("목소리를 불러오지 못해 자막만 보여요 · 목소리 버튼에서 다른 목소리를 고를 수 있어요"); } catch (e) {} }
+  function canSpeak() { return true; }
   function autoOn() { return pref("auto") !== false; }
   function sfxPlay(n) { try { if (ST.sfx) ST.sfx(n); } catch (e) {} }
 
@@ -566,9 +579,11 @@
       if (!live()) return;
       if (i >= P.steps.length) return end();
       var s = P.steps[i];
-      if (clipOf(s.say) || (ttsReq[h32(s.say)] && !s.waited)) return clip(i);
-      if (P.noDev || !SS) return caps(s, 0, function () { run(i + 1); });
-      device(i);
+      var dev = vkind() === "device";
+      if (!dev && (clipOf(s.say) || (ttsReq[h32(s.say)] && !s.waited))) return clip(i);
+      if (dev && SS && !P.noDev) return device(i);
+      if (!dev) tellMute();
+      caps(s, 0, function () { run(i + 1); });
     };
     /* (a) no voice: reading pace */
     var silent = function (i) {
@@ -582,7 +597,7 @@
       if (i >= P.steps.length) return end();
       if (!SS) return silent(i);
       var s = P.steps[i], u = new SpeechSynthesisUtterance(s.say), started = false, done = false, byWord = false, at = -1;
-      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = Math.max(0.5, Math.min(3, r * speedMul)); u.pitch = 1.04;
+      u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = Math.max(0.5, Math.min(3, r * speedMul)); u.pitch = 1.04; u.volume = vol();
       var offs = [], o = 0; s.ph.forEach(function (x) { offs.push(o); o += x.say.length + 1; });
       var begin = function () { if (started || !live()) return; started = true; P.clock.drop(guard); if (s.ph.length) caps(s, 0, null); at = 0; };
       var next = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); if (!started && s.ph.length) show(s.ph[s.ph.length - 1]); run(i + 1); };
@@ -615,7 +630,7 @@
         s.waited = 1; return run(i);
       }
       var a = new Audio(c.u), base = Math.max(0.6, Math.min(1.6, r / c.rate)), started = false, done = false;
-      a._base = base; a.playbackRate = base * speedMul; try { a.preservesPitch = true; } catch (e) {}
+      a._base = base; a.volume = vol(); a.playbackRate = base * speedMul; try { a.preservesPitch = true; } catch (e) {}
       P.audio = a;
       /* 12/11 owner: "목소리로는 들리는데 자막에서는 3천만원이 안 보인다. 이런 오류가 생기면 안 돼". The captions used to
          run on timers beside the clip, so a clip that started late, stalled or ended early could leave its last phrase
@@ -644,7 +659,7 @@
         if (hold > 30) P.clock.after(hold, function () { if (live()) fin(function () { run(i + 1); }); });
         else fin(function () { run(i + 1); });
       };
-      var fail = function () { if (done || !live()) { stopTick(); return; } var st = started; try { a.pause(); } catch (e) {} if (st) next(); else fin(function () { device(i); }); };
+      var fail = function () { if (done || !live()) { stopTick(); return; } var st = started; try { a.pause(); } catch (e) {} if (st) next(); else { delete (ST.voiceClips && ST.voiceClips.d || {})[h32(s.say)]; s.waited = 1; fin(function () { run(i); }); } };
       a.onplaying = function () {
         if (!live()) return;
         if (!started) { started = true; sync(false); }
@@ -696,9 +711,7 @@
       if (!live()) return;
       if (!P.steps.length) { P.clock.after(2600, end); return; }
       if (!voice) return silent(i0);
-      if (clipOf(P.steps[i0].say) || ttsReq[h32(P.steps[i0].say)] || (P.steps[i0 + 1] && clipOf(P.steps[i0 + 1].say))) return run(i0);
-      if (TTS && !ttsDead && vkind() !== "device") return claude();
-      device(i0);
+      run(i0);
     };
     /* the first scene opens on its headline card: with no voice the captions wait for the picture */
     P.clock.after(i0 ? 60 : voice ? 200 : first ? 1250 : 320, go);
