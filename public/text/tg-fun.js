@@ -430,6 +430,48 @@
   function h32(s) { var h = 2166136261; s = String(s || ""); for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function clips() { var c = ST.voiceClips; return c && c.d ? c : null; }
   function clipOf(say) { var c = clips(); if (!c) return null; var k = h32(say), d = c.d[k]; return d ? { u: c.a && c.a[k] ? "data:audio/mpeg;base64," + c.a[k] : c.base + k + ".mp3", d: d, rate: c.rate || 1.25 } : null; }
+  /* 12/11 owner: "처음 접속한 사람들도 부드럽게, 알아서 남자1 목소리" · "학생들이 본인들 pdf도 넣고 할텐데". A short made
+     just now has no ready clips, so its lines are sent to the site's own voice function (api/tts.py, the same M1 voice)
+     and the clips come back in a second or two; nothing is downloaded to the device. Where that function does not exist
+     (the test artifact, a static copy) the probe fails once and the device's voice reads, as before. */
+  var ttsReq = {}, ttsOn = null, ttsQ = Promise.resolve(), ttsUrl = function () { return ST.ttsUrl || "api/tts"; };
+  function ttsProbe() {
+    if (ttsOn !== null) return ttsOn;
+    ttsOn = fetch(ttsUrl(), { method: "GET" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return !!(j && j.voice); }, function () { return false; });
+    return ttsOn;
+  }
+  function ttsFetch(says) {
+    var c0 = clips(), need = [];
+    says.forEach(function (t) { var k = h32(t); if (t && !(c0 && c0.d[k]) && !ttsReq[k] && need.indexOf(t) < 0) need.push(t); });
+    if (!need.length) return;
+    for (var b = 0, sz = 3; b < need.length; b += sz, sz = 6) (function (part) {
+      /* one request at a time, in the order asked: the scene on screen is never behind the scenes after it */
+      var pr = ttsQ = ttsQ.then(function () { return ttsProbe(); }).then(function (ok) {
+        if (!ok) return false;
+        return fetch(ttsUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: part, speed: 1.25 }) }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          if (!j || !Array.isArray(j.clips)) return false;
+          var c = ST.voiceClips = ST.voiceClips && ST.voiceClips.d ? ST.voiceClips : { base: "", rate: 1.25, d: {}, a: {} };
+          c.a = c.a || {};
+          j.clips.forEach(function (x, i) { if (x && x.a && x.ms > 0 && part[i]) { var k = h32(part[i]); c.d[k] = x.ms; c.a[k] = x.a; } });
+          return true;
+        });
+      }).catch(function () { return false; });
+      part.forEach(function (t) { ttsReq[h32(t)] = pr; });
+      pr.then(function (ok) { if (!ok) part.forEach(function (t) { ttsReq[h32(t)] = false; }); });
+    })(need.slice(b, b + sz));
+  }
+  /* every line of the story this page belongs to (this scene first), asked for once */
+  function ttsStory(info) {
+    try {
+      if (!voOn() || !info || !info.deck) return;
+      var cards = info.deck.cards || [], at = cards.indexOf(info.card), says = [];
+      var add = function (c) { var t = c && c.tge; if (!t || !t.scene) return; stepsOf(t, !t.sn || t.sn[0] === 1).forEach(function (s) { says.push(s.say); }); };
+      add(info.card);
+      cards.forEach(function (c, i) { if (i > at && i <= at + 12) add(c); });
+      if (says.length) ttsFetch(says);
+    } catch (e) {}
+  }
+  ST.ttsWarm = function () { Promise.resolve(ttsProbe()).then(function (ok) { if (ok) ttsFetch(["준비됐어요"]); }); };
   var pendSeek = null;   /* a ±5 s jump that crossed into the next or the previous scene: where that scene starts */
   function startPlay(info, from) {
     stopPlay(); spk++;
@@ -442,6 +484,7 @@
     if (from == null) { var vt = sc.v && (sc.v.type || sc.v.t), CUT = { term: "ding", receipt: "cash", vs: "scratch", bars: "riser", line: "riser", gauge: "riser", donut: "riser", stamp: "boom", quote: "shutter", cast: "shutter", eq: "tada" }; sfxPlay(first ? "swish" : CUT[vt] || "whoosh"); }
     var voice = voOn() && canSpeak();
     P.steps = stepsOf(S, first && voice);
+    if (voice) { ttsFetch(P.steps.map(function (x) { return x.say; })); ttsStory(info); }
     P.total = P.steps.reduce(function (a, s) { return a + s.ph.length; }, 0);
     var r = rate();
     var est = function (ph) { return voice ? 90 + ph.len * 185 / r : 600 + ph.len * 70; };
@@ -492,6 +535,16 @@
       capT = P.clock.after(est(s.ph[k]), function () { if (k + 1 < s.ph.length || done) caps(s, k + 1, done); });
     };
 
+    /* each story line picks its own reader: a ready (or coming) clip of the fixed voice, else the device's voice, else
+       captions at reading pace when the device has no voice either */
+    var run = function (i) {
+      if (!live()) return;
+      if (i >= P.steps.length) return end();
+      var s = P.steps[i];
+      if (clipOf(s.say) || (ttsReq[h32(s.say)] && !s.waited)) return clip(i);
+      if (P.noDev || !SS) return caps(s, 0, function () { run(i + 1); });
+      device(i);
+    };
     /* (a) no voice: reading pace */
     var silent = function (i) {
       if (!live()) return;
@@ -507,7 +560,7 @@
       u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = Math.max(0.5, Math.min(3, r * speedMul)); u.pitch = 1.04;
       var offs = [], o = 0; s.ph.forEach(function (x) { offs.push(o); o += x.say.length + 1; });
       var begin = function () { if (started || !live()) return; started = true; P.clock.drop(guard); if (s.ph.length) caps(s, 0, null); at = 0; };
-      var next = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); if (!started && s.ph.length) show(s.ph[s.ph.length - 1]); device(i + 1); };
+      var next = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); if (!started && s.ph.length) show(s.ph[s.ph.length - 1]); run(i + 1); };
       u.onstart = begin;
       u.onboundary = function (e) {
         if (!live() || done || typeof e.charIndex !== "number") return;
@@ -517,7 +570,7 @@
       };
       /* a voice that fails, or "ends" at once without having spoken (no voice installed, speech blocked until a tap):
          the scene must not race through its lines, so it goes on at reading pace */
-      var tU = Date.now(), mute = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); try { SS.cancel(); } catch (x) {} voice = false; silent(i); };
+      var tU = Date.now(), mute = function () { if (done || !live()) return; done = true; P.clock.drop(capT); P.clock.drop(guard); P.clock.drop(cap2); try { SS.cancel(); } catch (x) {} P.noDev = true; run(i); };
       u.onend = function () { if (!started && Date.now() - tU < Math.min(600, need * 0.3)) mute(); else next(); };
       u.onerror = function (e) { if (e && (e.error === "interrupted" || e.error === "canceled")) return; mute(); };
       var need = s.ph.reduce(function (a, x) { return a + est(x); }, 0) || (s.say.length * 185 / r);
@@ -530,7 +583,12 @@
       if (!live()) return;
       if (i >= P.steps.length) return end();
       var s = P.steps[i], c = clipOf(s.say);
-      if (!c) return device(i);
+      if (!c) {
+        /* its clip is on the way (a short made a moment ago): a short wait beats changing voices in mid-story */
+        var wt = ttsReq[h32(s.say)];
+        if (wt && !s.waited) { s.waited = 1; var doneW = false, goW = function () { if (doneW) return; doneW = true; if (live()) run(i); }; wt.then(goW, goW); P.clock.after(5000, goW); return; }
+        s.waited = 1; return run(i);
+      }
       var a = new Audio(c.u), base = Math.max(0.6, Math.min(1.6, r / c.rate)), started = false, done = false;
       a._base = base; a.playbackRate = base * speedMul; try { a.preservesPitch = true; } catch (e) {}
       P.audio = a;
@@ -558,8 +616,8 @@
         sync(true);
         var seen = Date.now() - lastAt, hold = s.ph.length ? Math.max(0, 480 - seen) : 0;
         stopTick();
-        if (hold > 30) P.clock.after(hold, function () { if (live()) fin(function () { clip(i + 1); }); });
-        else fin(function () { clip(i + 1); });
+        if (hold > 30) P.clock.after(hold, function () { if (live()) fin(function () { run(i + 1); }); });
+        else fin(function () { run(i + 1); });
       };
       var fail = function () { if (done || !live()) { stopTick(); return; } var st = started; try { a.pause(); } catch (e) {} if (st) next(); else fin(function () { device(i); }); };
       a.onplaying = function () {
@@ -613,7 +671,7 @@
       if (!live()) return;
       if (!P.steps.length) { P.clock.after(2600, end); return; }
       if (!voice) return silent(i0);
-      if (clipOf(P.steps[i0].say) || (P.steps[i0 + 1] && clipOf(P.steps[i0 + 1].say))) return clip(i0);
+      if (clipOf(P.steps[i0].say) || ttsReq[h32(P.steps[i0].say)] || (P.steps[i0 + 1] && clipOf(P.steps[i0 + 1].say))) return run(i0);
       if (TTS && !ttsDead && vkind() !== "device") return claude();
       device(i0);
     };
