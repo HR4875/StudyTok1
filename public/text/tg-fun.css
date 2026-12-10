@@ -113,3 +113,14 @@
 .tgvc-none { color: #a9adb8; padding: 10px 0; }
 .tgvc button:focus-visible { outline: 2px solid #8fb0ff; outline-offset: 2px; }
 .tgvc-open { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 60; border: 0; border-radius: 999px; padding: 10px 14px; background: #17181d; color: #fff; font: 600 13px/1 Pretendard, system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); cursor: pointer; }
+
+/* 12/11 owner: one tap = stop. The sign in the middle of the picture */
+.tge .short.rd-short .card > .tgpp { position: absolute; left: 50%; top: 44%; z-index: 8; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%; background: rgba(0, 0, 0, .46); pointer-events: none; animation: tgpp-in .16s ease-out both; }
+.tge .short.rd-short .card > .tgpp::before { content: ""; position: absolute; left: 50%; top: 50%; }
+.tge .short.rd-short .card > .tgpp.ps::before { width: 8px; height: 28px; margin: -14px 0 0 -13px; border-left: 9px solid #fff; border-right: 9px solid #fff; box-sizing: content-box; }
+.tge .short.rd-short .card > .tgpp.pl::before { margin: -15px 0 0 -9px; border-style: solid; border-width: 15px 0 15px 24px; border-color: transparent transparent transparent #fff; }
+.tge .short.rd-short .card > .tgpp.pl { animation: tgpp-out .5s ease-out both; }
+@keyframes tgpp-in { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+@keyframes tgpp-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.35); } }
+.tgvc-open { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+body:has(.watch.feed) .tgvc-open { display: none; }

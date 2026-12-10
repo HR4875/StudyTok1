@@ -114,7 +114,7 @@
      the sentence the scene on screen came from; the window glides when the next scene quotes another part of the page.
      The short is laid out in the room under it (tg-feed.js reads ST.topH). Tap the strip to open the whole page. */
   var top = null, topKey = "", topTok = 0, topImg = null;
-  function topOn() { return !D.documentElement.classList.contains("pcweb") && (!ST.pref || ST.pref("topsrc") !== false); }
+  function topOn() { return !D.documentElement.classList.contains("pcweb") && (!!ST.pref && ST.pref("topsrc") === true); }   /* 12/11 owner: the strip is gone, the original opens with a left swipe */
   function setTopH(px) {
     px = Math.max(0, Math.round(px || 0));
     if (ST.topH === px) return;

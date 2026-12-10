@@ -671,6 +671,83 @@
     body.addEventListener("drop", function (e) { if (!body.querySelector(".tgm-reat")) return; e.preventDefault(); body.classList.remove("tgm-drop"); take(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
   }
 
+  /* 12/11 owner: "왼쪽 슬라이드하면 원본 pdf가 나오는데, 말 그대로 pdf를 그냥 볼 수 있게 … 그 개념이 있는 쪽이 바로 보이게 하되
+     앞뒤 쪽들 등 스크롤하면서 쭉 훑어볼 수 있게 … 닫았다가 다시 돌아오면 그 개념이 있는 쪽으로". The phone's source note is a
+     plain PDF reader: every page under the other, opened on the page of this concept, the other pages drawn as they come
+     near. Nothing of ours is added to it. Without the PDF on this device the old note (which asks for the file) is used. */
+  function buildPdf(body, info, alive, ui) {
+    var card = info.card || null, deck = info.deck || {}, q = info.quiz || null, tge = card && card.tge || {};
+    var p = card ? (card.p != null ? card.p : tge.src && tge.src.p != null ? tge.src.p : (deck.pages || [])[0]) : q && q.p;
+    var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
+    var exm = deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(deck.sid || ""));
+    var url = exm && EXPDF[exm[0]], getImg, getN;
+    p = Math.max(1, parseInt(p, 10) || 1);
+    if (url) { getImg = function (n) { return exPage(url, n, ""); }; getN = exDoc(url).then(function (pdf) { return pdf.numPages; }); }
+    else if (doc && !deck.ex && ST.pageImage) {
+      getImg = function (n) { return Promise.resolve(ST.pageImage(doc, n)); };
+      var saved = ST.getText ? ST.getText(doc) : null, mx = p;
+      if (saved && saved.pages) Object.keys(saved.pages).forEach(function (k) { if (+k > mx) mx = +k; });
+      (deck.pages || []).forEach(function (k) { if (+k > mx) mx = +k; });
+      getN = Promise.resolve(-mx);   /* at least this many: more are looked for at the end */
+    }
+    else return false;
+    var sc = body.closest(".tgm-body") || body;
+    body.innerHTML = '<div class="tgpv"><div class="tgpv-p cur loading" data-p="' + p + '"><span>p.' + p + "</span></div></div>";
+    var list = body.firstChild, ar = 0, total = 0, open = true, io = null;
+    function slot(n) { var d = h("div", "tgpv-p" + (n === p ? " cur" : "")); d.dataset.p = n; d.innerHTML = "<span>p." + n + "</span>"; if (ar) d.style.aspectRatio = String(ar); return d; }
+    function fill(d) {
+      if (d._ld) return Promise.resolve(); d._ld = 1;
+      var n = +d.dataset.p;
+      return getImg(n).then(function (img) {
+        if (!alive()) return;
+        if (!img || !img.url) { d._ld = 0; d.classList.add("none"); throw new Error("no page"); }
+        var im = new Image(); im.alt = "원본 " + n + "쪽"; im.decoding = "async";
+        im.onload = function () { if (!ar && im.naturalWidth) { ar = im.naturalWidth / im.naturalHeight; Array.prototype.forEach.call(list.children, function (x) { if (!x.querySelector("img")) x.style.aspectRatio = String(ar); }); } };
+        im.src = img.url; d.classList.remove("loading"); d.style.aspectRatio = ""; d.appendChild(im);
+      });
+    }
+    function here() {   /* the page under the middle of the window, for the "p.3 / 12" chip */
+      var mid = sc.scrollTop + sc.clientHeight / 2, best = p;
+      Array.prototype.forEach.call(list.children, function (x) { if (x.offsetTop <= mid) best = +x.dataset.p; });
+      if (ui && ui.page) ui.page(best, total);
+    }
+    function watch() {
+      if (!("IntersectionObserver" in W)) { Array.prototype.forEach.call(list.children, function (x) { fill(x).catch(function () {}); }); return; }
+      io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) {
+          if (!e.isIntersecting || !alive()) return;
+          var d = e.target; io.unobserve(d);
+          fill(d).then(function () {
+            /* a file whose length is not known: one more page is tried after the last */
+            if (open && +d.dataset.p === total && total < 600) { var nx = slot(total + 1); nx.classList.add("probe"); list.appendChild(nx); total++; io.observe(nx); }
+          }, function () { if (d.classList.contains("probe")) { d.remove(); total--; open = false; here(); } });
+        });
+      }, { root: sc, rootMargin: "700px 0px" });
+      Array.prototype.forEach.call(list.children, function (x) { if (!x._ld) io.observe(x); });
+    }
+    var first = list.firstChild;
+    fill(first).then(function () {
+      return getN;
+    }).then(function (n) {
+      if (!alive()) return;
+      open = n < 0; total = Math.max(Math.abs(n), p);
+      var im = first.querySelector("img");
+      var lay = function () {
+        if (!alive()) return;
+        if (im && im.naturalWidth) ar = im.naturalWidth / im.naturalHeight;
+        var fr = D.createDocumentFragment();
+        for (var k = 1; k < p; k++) fr.appendChild(slot(k));
+        list.insertBefore(fr, first);
+        for (k = p + 1; k <= total; k++) list.appendChild(slot(k));
+        sc.scrollTop = Math.max(0, first.offsetTop - 8);
+        here(); watch();
+        sc.addEventListener("scroll", here, { passive: true });
+      };
+      if (im && !im.naturalWidth) { im.addEventListener("load", lay, { once: true }); im.addEventListener("error", lay, { once: true }); } else lay();
+    }).catch(function () { if (alive()) { body.closest(".tgmemo") && body.closest(".tgmemo").classList.remove("tgm-pdf"); buildSrc(body, info, alive); } });
+    return true;
+  }
+
   /* 12/9 PC 웹: the big source pane beside the phone (tg-pc.js) draws the same 원문 view as the left note */
   ST.renderSrc = function (body, info) {
     var tok = {}; body.__srcTok = tok;
@@ -693,8 +770,26 @@
       el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : "원문 노트");
       el.innerHTML = '<div class="tgm-tab">' + esc(tab) + '</div><div class="tgm-head"><button type="button" class="tgm-x" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (side === "l" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg></button><div class="tgm-ht"><b>' + esc(kd === "why" ? "왜?" : "원문 노트") + "</b>" + (kd === "why" && w.title ? "<h3>" + esc(w.title) + "</h3>" : file ? '<span class="tgm-file">' + esc(file) + "</span>" : "") + '</div></div><div class="tgm-body"><div class="tgm-in"></div></div>';
       var inner = el.querySelector(".tgm-in");
+      var liveFn = function () { return myAlive === alive && !!el; };
       if (kd === "why") inner.innerHTML = w.html || '<p class="tgm-lock">이 장은 더 볼 설명이 없어요.</p>';
-      else buildSrc(inner, info, function () { return myAlive === alive && !!el; });
+      else {
+        var hd = el.querySelector(".tgm-ht"), chip = h("span", "tgpv-n"), zb = h("button", "tgpv-z", "크게"); zb.type = "button"; zb.setAttribute("aria-label", "크게 보기");
+        var okPdf = false;
+        try { okPdf = buildPdf(inner, info, liveFn, { page: function (n, t) { chip.textContent = "p." + n + (t ? " / " + t : ""); } }); } catch (x) { okPdf = false; }
+        if (okPdf) {
+          el.classList.add("tgm-pdf");
+          var hb = hd && hd.querySelector("b"); if (hb) hb.textContent = "원본 PDF";
+          if (hd) { hd.appendChild(chip); hd.parentNode.appendChild(zb); }
+          var zs = [1, 1.6, 2.3], zi = 0;
+          zb.addEventListener("click", function () {
+            var scb = el.querySelector(".tgm-body"), fy = scb.scrollHeight ? (scb.scrollTop + scb.clientHeight / 2) / scb.scrollHeight : 0;
+            zi = (zi + 1) % zs.length; var pv = inner.querySelector(".tgpv"); if (!pv) return;
+            pv.style.width = (zs[zi] * 100) + "%"; el.classList.toggle("zoomed", zi > 0); zb.textContent = zi === zs.length - 1 ? "원래대로" : zi ? "더 크게" : "크게";
+            scb.scrollTop = Math.max(0, fy * scb.scrollHeight - scb.clientHeight / 2); if (zi) scb.scrollLeft = (scb.scrollWidth - scb.clientWidth) / 2; else scb.scrollLeft = 0;
+          });
+        }
+        else buildSrc(inner, info, liveFn);
+      }
       el.querySelector(".tgm-x").addEventListener("click", function () { close(); });
       inner.addEventListener("click", function (e) {
         var hb = e.target.closest(".tgm-hintbtn");
@@ -713,7 +808,7 @@
       if (reduce()) return "none";
       var sgn = side === "l" ? -1 : 1;
       var x = (sgn * 104 * (1 - p)).toFixed(2) + "%";
-      var r = settle ? sgn * 1.5 : sgn * (4 - 2.5 * p);
+      var r = el && el.classList.contains("tgm-pdf") ? 0 : settle ? sgn * 1.5 : sgn * (4 - 2.5 * p);
       return "translateX(" + x + ") rotate(" + r.toFixed(2) + "deg)";
     }
     function setP(p, anim, dur, ease, settle) {
@@ -794,6 +889,7 @@
       var d = null;
       node.addEventListener("pointerdown", function (e) {
         if (state !== "open" || e.button > 0) return;
+        if (el && el.classList.contains("zoomed") && node === el) return;   /* a zoomed page is dragged sideways to read it */
         d = { x0: e.clientX, y0: e.clientY, t: e.timeStamp, ax: null, lx: e.clientX, lt: e.timeStamp, vx: 0, id: e.pointerId };
         node._drag = false;
       });
@@ -936,9 +1032,9 @@
         var cap = info.el && info.el.querySelector(".rd-stage + .rd-cap");
         if (cap) { var cy = cap.getBoundingClientRect().top - wcol.getBoundingClientRect().top; if (cy > g.top + 120 && cy < g.top + g.h - 150) tabY = cy; }
       } catch (e) {}
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 다음 장 · <b>↑</b> 넘기면 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
+      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 멈춤 · ← 밀면 원본 PDF · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
@@ -1199,8 +1295,12 @@
         /* 12/11 owner: on a playing scene two quick taps on one side jump 5 s (left back, right ahead), so one tap waits
            a moment to see whether a second one follows. Anywhere else a tap turns at once, as before. */
         if (tscene && ST.playing && ST.playing() && ST.playSeek) {
-          if (tapT && tapD === dir0) { clearTimeout(tapT); tapT = 0; tapD = 0; ST.playSeek(dir0 * 5); return; }
-          clearTimeout(tapT); tapD = dir0; tapT = setTimeout(turn, 260);
+          /* 12/11 owner: "탭 한번 하면 정지". One tap stops the scene where it is and the next tap goes on, like a video.
+             The second of two quick taps on one side undoes that and jumps 5 s. A scene that has finished turns. */
+          if (tapT && tapD === dir0) { clearTimeout(tapT); tapT = 0; tapD = 0; if (ST.playToggle) ST.playToggle(true); ST.playSeek(dir0 * 5); return; }
+          clearTimeout(tapT);
+          if (ST.playToggle && ST.playToggle()) { tapD = dir0; tapT = setTimeout(function () { tapT = 0; tapD = 0; }, 260); return; }
+          turn();
           return;
         }
         turn();
@@ -1349,7 +1449,7 @@
         sw.addEventListener("click", function (e) {
           var b = e.target.closest("button[data-m]"); if (!b) return;
           setScrollMode(b.getAttribute("data-m"));
-          ST.toast && ST.toast(scrollMode() === "concept" ? "스크롤하면 다음 개념 · 장면은 좌우 탭으로 넘겨요" : "스크롤하거나 탭하면 다음 장면으로 넘어가요");
+          ST.toast && ST.toast(scrollMode() === "concept" ? "스크롤하면 다음 개념 · 탭하면 멈춰요" : "스크롤하거나 탭하면 다음 장면으로 넘어가요");
         });
         wcol.appendChild(sw);
       }

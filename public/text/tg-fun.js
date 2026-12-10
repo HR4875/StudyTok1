@@ -109,7 +109,7 @@
     var big = esc(t).replace(/\{\{(.+?)\}\}/g, "<b>$1</b>").replace(/(\d[\d,.]*\s*(?:원|%|배))/g, "<b>$1</b>");
     var n = D.createElement("div"); n.className = "tgnext";
     n.innerHTML = '<p class="tgnext-k">다음 편 예고</p><p class="tgnext-t">' + big + '</p><p class="tgnext-s">↑ 올리면 바로 이어져요</p>';
-    if (float) { n.classList.add("float"); (host(info) || el).appendChild(n); if (voOn()) speak(sayable("다음 편 예고. " + t)); return; }
+    if (float) { n.classList.add("float"); (host(info) || el).appendChild(n); return; }
     var slot = el.querySelector(".tgrslot, .tfin, .fend");
     if (slot && slot.parentNode) slot.parentNode.insertBefore(n, slot); else (el.firstElementChild || el).appendChild(n);
   }
@@ -480,7 +480,7 @@
     };
     var end = function () {
       if (!live()) return;
-      pip(P.sh, 1);
+      pip(P.sh, 1); P.ended = true;
       if (autoOn()) P.clock.after(voice ? 420 : 260, function () { if (live() && ST.feedStep) ST.feedStep(1); });
     };
     /* captions of one step by the clock: used with no voice, and under a voice that reports no word positions */
@@ -534,12 +534,38 @@
       var a = new Audio(c.u), base = Math.max(0.6, Math.min(1.6, r / c.rate)), started = false, done = false;
       a._base = base; a.playbackRate = base * speedMul; try { a.preservesPitch = true; } catch (e) {}
       P.audio = a;
-      var next = function () { if (done || !live()) return; done = true; P.clock.drop(g2); if (P.audio === a) P.audio = null; clip(i + 1); };
-      var fail = function () { if (done || !live()) return; done = true; P.clock.drop(g2); if (P.audio === a) P.audio = null; try { a.pause(); } catch (e) {} if (started) clip(i + 1); else device(i); };
+      /* 12/11 owner: "목소리로는 들리는데 자막에서는 3천만원이 안 보인다. 이런 오류가 생기면 안 돼". The captions used to
+         run on timers beside the clip, so a clip that started late, stalled or ended early could leave its last phrase
+         unseen. Now the clip itself is the clock: each phrase has a start inside the clip (by how long it takes to SAY,
+         not how many letters it shows: "3,000만 원" is short to read and long to hear), the caption follows
+         audio.currentTime, and a line never ends before its last phrase has been on screen for a moment. */
+      var wts = s.ph.map(function (x) { return String(x.say || x.text || "").replace(/\s/g, "").length + 1; });
+      var tot = wts.reduce(function (n, x) { return n + x; }, 0) || 1, th = [], acc = 0;
+      wts.forEach(function (w) { th.push(c.d * acc / tot); acc += w; });
+      var at = -1, lastAt = 0, tick = 0;
+      var sync = function (all) {
+        if (done || !live()) return;
+        var ms = all ? 1e9 : a.currentTime * 1000, k = at;
+        while (k + 1 < s.ph.length && ms >= th[k + 1] - 40) k++;
+        if (k < 0 && s.ph.length) k = 0;
+        if (all && k > at + 1) at = k - 1;                 /* a clip cut short: the last phrase is still shown */
+        while (at < k) { at++; show(s.ph[at]); lastAt = Date.now(); }
+      };
+      var stopTick = function () { clearInterval(tick); tick = 0; };
+      var fin = function (f) { if (done) return; done = true; stopTick(); P.clock.drop(g2); if (P.audio === a) P.audio = null; f(); };
+      var next = function () {
+        if (done || !live()) { stopTick(); return; }
+        sync(true);
+        var seen = Date.now() - lastAt, hold = s.ph.length ? Math.max(0, 480 - seen) : 0;
+        stopTick();
+        if (hold > 30) P.clock.after(hold, function () { if (live()) fin(function () { clip(i + 1); }); });
+        else fin(function () { clip(i + 1); });
+      };
+      var fail = function () { if (done || !live()) { stopTick(); return; } var st = started; try { a.pause(); } catch (e) {} if (st) next(); else fin(function () { device(i); }); };
       a.onplaying = function () {
-        if (started || !live()) return; started = true;
-        var tot = s.ph.reduce(function (n, x) { return n + x.len + 1; }, 0) || 1, dur = c.d / base, acc = 0;
-        s.ph.forEach(function (x, k) { var at = dur * acc / tot; acc += x.len + 1; if (!k) show(x); else P.clock.after(at, function () { if (!done && live()) show(x); }); });
+        if (!live()) return;
+        if (!started) { started = true; sync(false); }
+        if (!tick) tick = setInterval(function () { if (done || !live()) return stopTick(); sync(false); }, 40);
       };
       a.onended = next; a.onerror = fail;
       var g2 = P.clock.after(c.d / base * 2 + 6000, next);
@@ -622,9 +648,20 @@
   function pausePlay(on) {
     var P = PL; if (!P || P.dead) return;
     if (on) { P.clock.pause(); try { if (P.audio) P.audio.pause(); else if (P.tts && TTS) TTS.pause(); else if (SS) SS.pause(); } catch (e) {} P.sh.classList.add("rd-paused"); }
-    else { P.clock.resume(); try { if (P.audio) { var pr = P.audio.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
+    else { P.tog = false; var pp = P.sh && P.sh.querySelector(".tgpp.ps"); if (pp) pp.remove(); P.clock.resume(); try { if (P.audio) { var pr = P.audio.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (P.tts && TTS) TTS.resume(); else if (SS) SS.resume(); } catch (e) {} P.sh.classList.remove("rd-paused"); }
     P.held = !!on;
   }
+  /* 12/11 owner: one tap = stop, the next tap = go on. undo: the tap turned out to be the first of a double tap */
+  ST.playToggle = function (undo) {
+    var P = PL; if (!P || P.dead || P.ended) return false;
+    if (undo) { if (P.tapAt && Date.now() - P.tapAt < 400) { var was = P.tog; P.tog = !was; pausePlay(!was); P.held = false; } return true; }
+    P.tapAt = Date.now();
+    if (P.tog) { P.tog = false; pausePlay(false); }
+    else { pausePlay(true); P.tog = true; P.held = false; }
+    var c = P.sh && P.sh.querySelector(".card");
+    if (c) { var o = c.querySelector(".tgpp"); if (o) o.remove(); o = D.createElement("div"); o.className = "tgpp " + (P.tog ? "ps" : "pl"); o.setAttribute("aria-hidden", "true"); c.appendChild(o); if (!P.tog) setTimeout(function () { o.remove(); }, 500); }
+    return true;
+  };
   /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
   var speedMul = 1;
   function fastPlay(k) {
@@ -644,7 +681,7 @@
     var bx = cur.el.getBoundingClientRect(), fx = (e.clientX - bx.left) / bx.width, fy = (e.clientY - bx.top) / bx.height;
     /* planning lead 12/3 (Reels 식): 오른쪽 아래 꾹 = 빨리, 왼쪽 아래 꾹 = 느리게. owner 12/9: 오른쪽 위도 2배속 */
     var sp = fx > 0.62 && (fy < 0.3 || fy > 0.7) ? 2 : fx < 0.38 && fy > 0.7 ? 0.5 : 1;
-    holdT = setTimeout(function () { if (sp !== 1) fastPlay(sp); else pausePlay(true); }, 320);
+    holdT = setTimeout(function () { if (!PL || PL.tog) return; if (sp !== 1) fastPlay(sp); else pausePlay(true); }, 320);
   }, { capture: true, passive: true });
   ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
   /* a page whose scene is still being written: it starts playing when the scene lands */
@@ -675,7 +712,8 @@
         var tries = 0, kick = function () { if (cur !== info) return; dressAround(info); var ps = pendSeek; if (startPlay(info, ps == null ? undefined : ps)) { pendSeek = null; return; } if (tries++ < 10) setTimeout(kick, 120); else if (voOn()) speak(scriptOf(info)); };
         speak(""); kick(); watchScene(info);
       }
-      else if (voOn()) setTimeout(function () { if (cur === info) speak(scriptOf(info)); }, 350);
+      /* 12/11 owner: "문제 파트에서는 목소리 ㄴㄴ": a question is read in silence */
+      else if (voOn() && info.kind !== "quiz" && !(info.card && info.card.k === "quiz")) setTimeout(function () { if (cur === info) speak(scriptOf(info)); }, 350);
       else speak("");
       if (info.kind === "card") onCard(info);
       else if (info.kind === "end") setTimeout(function () { if (cur === info) teaser(info); }, 80);
@@ -691,7 +729,6 @@
         var lines = ok ? ["ㅇㅈ 정답!", "천재 아님?", "이 맛에 공부함"] : ["아깝다 ㅠ", "함정에 걸림!", "괜찮아, 다음엔 맞힘"];
         var say = lines[Math.floor(Math.random() * lines.length)];
         sfx(cur, say, 0, ok ? "ok big" : "no big");
-        if (voOn()) speak(sayable(say));
       }
       if (cur && cur.kind === "quiz" && !teased[cur.sid + ":" + cur.k]) { var qi = cur; teased[qi.sid + ":" + qi.k] = 1; setTimeout(function () { if (cur === qi) teaser(qi, true); }, 1500); }
     } catch (e) {}

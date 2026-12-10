@@ -2138,7 +2138,8 @@
     const lines = sc.lines.map((l, k) => `<p class="ln${l.tone ? ' t-' + l.tone : ''}" data-a="${l.tone === 'red' || l.tone === 'big' ? 'slam' : 'cap'}" style="--d:${Math.round(tL + k * RD_STEP)}ms">${inline(l.t)}</p>`).join('');
     const tN = Math.max(tL + nL * RD_STEP, vis ? tV + 700 : 0) + 160;
     const notes = (sc.notes || []).slice(0, 3).map((g, k) => `<p class="nt" data-a="fade" style="--d:${Math.round(tN + k * 160)}ms"><b>${esc(g.w)}</b><span>${esc(g.t)}</span></p>`).join('');
-    const foot = notes ? `<div class="rd-notes" aria-label="낱말 풀이" data-a="fade" style="--d:${Math.round(tN - 60)}ms;--t:360ms">${notes}</div>` : '';
+    const foot = '';
+    const notesHTML = notes ? `<div class="rd-notes" aria-label="낱말 풀이" data-a="fade" style="--d:${Math.round(tN - 60)}ms;--t:360ms">${notes}</div>` : '';
     ctx.entranceEnd = Math.max(tL + nL * RD_STEP, vis ? tV + 1100 : 0, notes ? tN + 320 : 0) + 420;
     const pips = sh.sn && sh.sn[1] > 1 ? `<div class="rd-pg" aria-label="장면 ${sh.sn[0]} / ${sh.sn[1]}">${Array.from({ length: sh.sn[1] }, (_, k) => `<i class="${k + 1 === sh.sn[0] ? 'on' : k + 1 < sh.sn[0] ? 'did' : ''}"></i>`).join('')}</div>` : '';
     const pg = sh.src && sh.src.p ? 'p.' + sh.src.p : '';
@@ -2148,7 +2149,9 @@
     const stage = vis ? `<div class="rd-stage vt-${sc.v.type}${bare ? ' bare' : ''}">${introHTML}<div class="rd-in${pk >= 0 ? ' punch' : ''}"${pk >= 0 ? ` style="--pd:${Math.round(tL + pk * RD_STEP + 30)}ms"` : ''}>${vis}</div></div>` : '';
     const text = nL ? `<div class="rd-text n${Math.min(nL, 9)}">${lines}</div>` : '';
     /* the concept and its one-line meaning stay under the captions for the whole story */
-    const cx = sh.cname ? `<div class="rd-cx"><b>${esc(sh.cname)}</b><span>${sh.ceasy ? '= ' + esc(sh.ceasy) : ''}</span>${pg ? `<i>${pg}</i>` : ''}</div>` : '';
+    /* 12/11 owner: "아래쪽 빈 공간에 개념 초간단 정리 하자": the concept, its one-line meaning and this scene's words in one
+       block at the foot of the full-screen short */
+    const cx = sh.cname || notesHTML ? `<div class="rd-sum"><p class="rd-sum-k"><span>개념 초간단 정리</span>${pg ? `<i>${pg}</i>` : ''}</p>${sh.cname ? `<p class="rd-sum-h"><b>${esc(sh.cname)}</b>${sh.ceasy ? `<span>${esc(sh.ceasy)}</span>` : ''}</p>` : ''}${notesHTML}</div>` : '';
     return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}">${stage}<div class="rd-mid rd-cap">${text}${foot}</div>${cx}${pips}</div>`;
   }
   /* one scene = one full card in three bands: the story's two-line headline (the same on every scene, like a Shorts title),
