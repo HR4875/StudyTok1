@@ -84,6 +84,12 @@
   html.pcweb #phone { transform: none !important; margin: 0 !important; top: auto !important; left: auto !important; }
 }
 
+/* 12/10 owner: "PC 웹 쇼츠 부분은 아이폰 비율이 고정되게". The shorts phone is always 390:844 (an iPhone 14 screen),
+   sized from the window height, centred in its column; the window width no longer stretches it. */
+@media (min-width: 1100px) {
+  html.pcweb #phone { flex: none; align-self: center; height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); width: calc((100dvh - 32px) * 390 / 844); min-width: 0; max-width: 100%; }
+}
+
 /* 12/10 owner: "쇼츠가 아이폰 내부를 꽉 채우게". In the PC phone the screen's own children span the whole screen width,
    so no inner column is left narrower than the phone (the white strip at the right and the 21px side margins). */
 @media (min-width: 1100px) {
