@@ -136,3 +136,8 @@ html[data-theme="dark"] .tgsc-av.emo { background: #2C2C35; }
 @media (hover: hover) { .tghch-i:hover { background: var(--t-bg, #F2F4F6); } }
 .tghch-i:active { background: var(--t-bg, #F2F4F6); }
 .tghch-i:focus-visible { outline: 3px solid #0A5FC4; outline-offset: -2px; }
+/* the home needs a definite height so the list (and not the page) gives way on short screens */
+.thome.fresh:has(> .tghch) { max-height: 100vh; max-height: 100dvh; }
+.thome.fresh:has(> .tghch) > .tghch { flex-shrink: 1; }
+.thome.fresh:has(> .tghch) > .thvid { flex-shrink: 1; }
+.film > .wrap:has(> .thome.fresh > .tghch) { height: 100%; min-height: 0; }
