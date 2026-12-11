@@ -105,3 +105,7 @@ html[data-theme="dark"] .toss .film .tpill.tgsc-cur a.tgsc-a { background: #2C2C
 html[data-theme="dark"] .toss .film .tpill.tgsc-cur2 a.tgsc-a2 { background: #2C2C35; }
 html[data-theme="dark"] .tgsc-wr { background: #1E1E24; border-color: #2C2C35; } html[data-theme="dark"] .tgsc-live { background: #17263B; color: #E4E4E5; } html[data-theme="dark"] .tgsc-live span { color: #B0B8C1; }
 .tgsc .tgsc-up { margin-bottom: 22px; }
+/* 12/11 과목 이모티콘 프로필: a soft round plate, the emoji fills it */
+.tgsc-av.emo { background: #fff; box-shadow: inset 0 0 0 1px #E5E8EB; color: inherit; font: 400 25px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.tgsc-av.emo.big { font-size: 46px; }
+html[data-theme="dark"] .tgsc-av.emo { background: #2C2C35; }

@@ -127,7 +127,31 @@
     return '<button type="button" class="tgsc-th' + (s.wait ? " wait" : "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + ";--ci:" + c[3] + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
       '<span class="tgsc-tx"><b>' + esc(nm) + "</b></span>" + (s.wait ? '<span class="tgsc-tn">만드는 중</span>' : "") + "</button>";
   }
-  function avatar(ch, big) { var c = PAL[ch.pal] || PAL.midnight; return '<span class="tgsc-av' + (big ? " big" : "") + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + '" aria-hidden="true">' + esc(Array.from(ch.name.replace(/^[^가-힣A-Za-z0-9]+/, ""))[0] || "S") + "</span>"; }
+  /* 12/11 owner: "채널 아이콘을 글자 말고 해당 과목과 가장 근접한 이모티콘으로". The subject is read from the channel's
+     name, its file name and its first concept words; the first rule that fits wins, most specific first. */
+  var EMO = [
+    [/파생|옵션|선물|헤지|스왑|derivativ/i, "📈"], [/회계|재무제표|분개|결산|원가|accounting|\bais\b/i, "🧾"], [/재무|투자|증권|금융|자본|채권|주식|financ|invest/i, "💹"],
+    [/세법|세무|조세|\btax/i, "💰"], [/품질|식스시그마|quality/i, "✅"], [/공급사슬|물류|scm|재고|운영관리|생산|operations|logistic/i, "🚚"],
+    [/인적자원|인사|조직|리더십|\bhrm?\b|human resource/i, "🧑‍🤝‍🧑"], [/마케팅|소비자|브랜드|광고|marketing/i, "📣"], [/경영전략|전략|strategy/i, "♟️"], [/경영|비즈니스|business|management/i, "💼"],
+    [/미시|거시|경제|economics/i, "🏦"], [/민법|형법|헌법|상법|행정법|법학|법률|판례|\blaw\b/i, "⚖️"], [/통계|확률|회귀|statistic|probabil/i, "📊"],
+    [/미적분|선형대수|대수|해석학|수학|calculus|algebra|\bmath/i, "📐"], [/자료구조|알고리즘|프로그래밍|코딩|파이썬|자바|컴퓨터|소프트웨어|운영체제|algorithm|programming|python|java|computer/i, "💻"],
+    [/데이터베이스|데이터|머신러닝|인공지능|딥러닝|\bai\b|machine learning|database|data/i, "🤖"], [/네트워크|보안|통신|network|security/i, "🌐"],
+    [/유기|무기|화학|chemistry/i, "🧪"], [/물리|역학|전자기|열역학|physics/i, "⚛️"], [/생물|생명|유전|세포|biology/i, "🧬"], [/해부|생리|약리|간호|의학|병리|임상|anatomy|medic|nursing/i, "🩺"],
+    [/지구과학|천문|지질|기상|astronom|geolog/i, "🌍"], [/전기|전자|회로|반도체|circuit|electr/i, "🔌"], [/기계|재료|유체|동역학|mechanic/i, "⚙️"], [/건축|토목|구조역학|도시|architect|civil/i, "🏗️"],
+    [/심리|상담|psycholog/i, "🧠"], [/교육|교수법|학습이론|pedagog|education/i, "🍎"], [/사회학|사회복지|정치|행정|외교|sociolog|politic/i, "🏛️"],
+    [/한국사|세계사|역사|histor/i, "🏺"], [/철학|윤리|논리|philosoph|ethic/i, "🤔"], [/국문|문학|소설|시론|글쓰기|작문|literature|writing/i, "✍️"],
+    [/영어|영문|토익|토플|english|toeic|toefl/i, "🔤"], [/일본어|중국어|스페인어|프랑스어|독일어|언어학|linguist/i, "🗣️"],
+    [/미술|디자인|색채|드로잉|\bart\b|design/i, "🎨"], [/음악|화성학|작곡|music/i, "🎵"], [/체육|운동|스포츠|sport/i, "🏃"], [/영양|식품|조리|food|nutrition/i, "🥗"], [/환경|생태|기후|environment|ecolog/i, "🌱"],
+    [/미디어|언론|방송|커뮤니케이션|media|communication/i, "🎬"], [/관광|호텔|여행|touris/i, "✈️"], [/자격증|기출|모의고사|시험|과목/i, "📝"]
+  ];
+  function emojiOf(ch) {
+    var words = []; (ch.units || []).forEach(function (u) { if (u.title) words.push(u.title); (u.items || []).slice(0, 12).forEach(function (it) { if (it.s && (it.s.name || it.s.title)) words.push(it.s.name || it.s.title); }); });
+    var tiers = [ch.name || "", ch.file || "", words.join(" ")];
+    for (var t = 0; t < tiers.length; t++) for (var i = 0; i < EMO.length; i++) if (EMO[i][0].test(tiers[t])) return EMO[i][1];
+    return "📘";
+  }
+  ST.channelEmoji = emojiOf;
+  function avatar(ch, big) { return '<span class="tgsc-av emo' + (big ? " big" : "") + '" aria-hidden="true">' + emojiOf(ch) + "</span>"; }
   function key(ch) { return /^[A-Za-z0-9-]+$/.test(ch.sid) ? ch.sid : null; }
   function stateLine(ch) {
     if (ch.soon === "read") return "자료를 읽고 있어요 · 눌러서 보기";
