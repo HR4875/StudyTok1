@@ -297,11 +297,12 @@
     if (!chs.length) { if (row) row.remove(); homeSig = ""; return; }
     var html = chs.map(function (ch) {
       var k = key(ch);
-      return '<a class="tghch-i" href="' + (k ? "#ch-" + k : "#make") + '" aria-label="' + esc(ch.name) + ' 채널">' + avatar(ch) + "<span>" + esc(short4(ch.name)) + "</span></a>";
+      return '<a class="tghch-i" href="' + (k ? "#ch-" + k : "#make") + '" aria-label="' + esc(ch.name) + ' 채널">' + avatar(ch) + '<span class="nm">' + esc(ch.name) + '</span><span class="st">' + esc(ch.soon ? (ch.soon === "read" ? "읽는 중" : "대기 중") : "쇼츠 " + ch.total + "개") + "</span></a>";
     }).join("");
     if (row && homeSig === html) return;
     if (!row) { row = D.createElement("nav"); row.className = "tghch"; row.setAttribute("aria-label", "채널 바로가기"); home.appendChild(row); }
     homeSig = html; row.innerHTML = html;
+    row.classList.toggle("more", row.scrollHeight > row.clientHeight + 2);
   }
   var mo = new MutationObserver(function () { paintTab(); paintHome(); if (route() && root && !root.isConnected) render(); });
   function boot() { mo.observe(D.body, { childList: true, subtree: true }); render(); }
