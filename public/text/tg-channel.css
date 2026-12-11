@@ -159,3 +159,8 @@ html[data-theme="dark"] .tghch-i .dd.on { background: rgba(49, 130, 246, .22); c
 .thome:not(.fresh):has(> .tghch) .tgdrop-in { min-height: 0 !important; height: auto !important; padding-top: 20px !important; padding-bottom: 20px !important; }
 .thome:not(.fresh):has(> .tghch) .tgdrop-in { aspect-ratio: auto !important; padding-top: 16px !important; padding-bottom: 16px !important; }
 .thome:not(.fresh):has(> .tghch) .tgdrop-ic { width: 48px; height: 48px; border-radius: 15px; margin-bottom: 2px; }
+/* 12/11 a channel takes more files (weekly handouts): a quiet second button under 처음부터 보기 */
+.tgsc .tgsc-up.tgsc-more { flex-direction: column; gap: 4px; height: auto; min-height: 56px; padding: 10px 16px; margin-top: 8px; margin-bottom: 14px; background: transparent !important; color: #0A5FC4 !important; box-shadow: inset 0 0 0 1.5px rgba(10, 95, 196, .45); }
+.tgsc .tgsc-up.tgsc-more small { font: 500 12px/1.2 var(--t-font, "Pretendard Variable", sans-serif); color: var(--t-sub, #6B7684); }
+html[data-theme="dark"] .tgsc .tgsc-up.tgsc-more { color: #6AA8FF !important; box-shadow: inset 0 0 0 1.5px rgba(106, 168, 255, .5); }
+.tgsc .tgsc-up.tgsc-more { width: calc(100% - 40px); margin-left: 20px; margin-right: 20px; box-sizing: border-box; }

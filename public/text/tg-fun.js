@@ -916,9 +916,10 @@
     location.hash = "#make";
     var closed = 0;
     wait(function () {
-      var inp = Array.prototype.filter.call(D.querySelectorAll('#app input[type=file]'), function (x) { return !x.closest('.tgdrop'); })[0];
+      var inp = Array.prototype.filter.call(D.querySelectorAll('#app input[type=file]'), function (x) { return !x.closest('.tgdrop') && !x.closest('.tgsc'); })[0];
       if (inp) return inp;
-      var x = D.querySelector("#app button.tib");
+      /* only the make screen's own X: on other screens .tib is the colour-setting button, and clicking that used up the tries */
+      var x = location.hash === "#make" ? D.querySelector("#app .twait button.tib") : null;
       if (x) {
         var lab = x.getAttribute("aria-label") || "";
         if (/그만/.test(lab)) return "running";                       /* still being made: never stopped for a new file */

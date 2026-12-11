@@ -62,6 +62,7 @@
     return out;
   }
   ST.unitAt = unitAt;
+  var JK = "st.tg.chjoin", JP = "st.tg.chjoin.pend";
   function planEps(s) {
     var out = [];
     String(s.planText || "").split("\n").forEach(function (l) {
@@ -76,39 +77,55 @@
     var making = ""; try { making = ST.makingName ? ST.makingName() : ""; } catch (e) {}
     var add = function (sid, name, eps, mine, file) {
       /* eps: [{k, deck, plan}] in order. A skipped page (cover, contents) has a deck with no short: it is left out. */
-      var um = mine ? unitMap(sid) : {}, groups = [], byKey = {}, total = 0, wait = 0;
+      var ums = {}, groups = [], byKey = {}, total = 0, wait = 0, joined = eps.some(function (e) { return e.sid && e.sid !== sid; });
+      var umOf = function (x) { if (!mine) return {}; if (!ums[x]) ums[x] = unitMap(x); return ums[x]; };
       eps.forEach(function (ep) {
         var sh = ep.deck ? shortsOf(ep.deck) : [];
         var p = ep.deck && ep.deck.pages && ep.deck.pages[0] != null ? ep.deck.pages[0] : ep.plan ? ep.plan.p : null;
         if (ep.deck && !sh.length) return;
         if (!ep.deck) { if (!ep.plan) return; sh = [{ at: 0, name: ep.plan.name || ep.plan.title, title: ep.plan.title, p: p, wait: true }]; wait++; }
         else total += sh.length;
-        var u = p != null ? um[p] : null, key = u ? u.n + u.w : "_";
-        var g = byKey[key]; if (!g) { g = byKey[key] = { key: key, label: u ? u.n + u.w : "", title: u ? u.t : "", items: [] }; groups.push(g); }
-        sh.forEach(function (x) { g.items.push({ k: ep.k, s: x }); });
+        var es = ep.sid || sid, u = p != null ? umOf(es)[p] : null, key = (joined ? es + ":" : "") + (u ? u.n + u.w : "_");
+        /* a channel that holds several files (자료 이어서 올리기): each file is its own block, named by the file */
+        var g = byKey[key]; if (!g) { g = byKey[key] = { key: key, label: u ? u.n + u.w : joined ? (ep.fname || "자료") : "", title: u ? (joined && ep.fname ? ep.fname + " · " : "") + u.t : "", items: [] }; groups.push(g); }
+        sh.forEach(function (x) { g.items.push({ sid: es, k: ep.k, s: x }); });
       });
       if (!groups.length && !mine) return;
       var first = null; groups.forEach(function (g) { g.items.forEach(function (it) { if (!first && !it.s.wait) first = it; }); });
       out.push({ sid: sid, name: names[sid] || name, units: groups, total: total, wait: wait, mine: mine, file: file || "", making: !!(mine && making && file === making),
         first: first, pal: (first && first.s.pal) || PN[hashN(sid) % PN.length] });
     };
-    var seenFile = {};
+    var seenFile = {}, join = ls(JK) || {}, jp = ls(JP) || {}, jdirty = false, liveIn = {};
     try {
-      var made = ls("film.made");
-      ((made && made.series) || []).slice().reverse().forEach(function (s) {
-        if (!s || typeof s.id !== "string") return;
-        var pe = planEps(s), eps = [];
-        pe.slice(0, 120).forEach(function (pl) { var d = null; try { d = ST.feedDeck ? ST.feedDeck(s.id, pl.k) : ST.deckOf ? ST.deckOf(s.id, pl.k) : null; } catch (e) {} eps.push({ k: pl.k, deck: d, plan: pl }); });
-        var file = String(s.file || (ST.fileOf && ST.fileOf(s.id)) || "");
-        var nm = file.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim() || "내 자료";
-        seenFile[file] = 1;
-        add(s.id, nm.slice(0, 30), eps, true, file);
+      var made = ls("film.made"), ser = ((made && made.series) || []).filter(function (x) { return x && x.id; }), ids = {};
+      var fileOf = function (x) { return String(x.file || (ST.fileOf && ST.fileOf(x.id)) || ""); };
+      var nice = function (f) { return f.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim(); };
+      ser.forEach(function (x) { ids[x.id] = 1; });
+      /* a file sent from inside a channel joins that channel as soon as its series exists */
+      ser.forEach(function (x) { var f = fileOf(x), par = jp[f]; if (par && !join[x.id] && par !== x.id && ids[par]) { join[x.id] = par; delete jp[f]; jdirty = true; } });
+      if (jdirty) { ls(JK, join); ls(JP, jp); }
+      var rootOf = function (id) { var n = 0; while (join[id] && ids[join[id]] && n++ < 20) id = join[id]; return id; };
+      var epsOf = function (x) {
+        var out = [], fn = nice(fileOf(x)).slice(0, 24);
+        planEps(x).slice(0, 120).forEach(function (pl) { var d = null; try { d = ST.feedDeck ? ST.feedDeck(x.id, pl.k) : ST.deckOf ? ST.deckOf(x.id, pl.k) : null; } catch (e) {} out.push({ sid: x.id, k: pl.k, deck: d, plan: pl, fname: fn }); });
+        return out;
+      };
+      ser.slice().reverse().forEach(function (x) {
+        var file = fileOf(x); seenFile[file] = 1;
+        if (rootOf(x.id) !== x.id) return;
+        var eps = epsOf(x), kids = ser.filter(function (y) { return y.id !== x.id && rootOf(y.id) === x.id; });
+        kids.forEach(function (y) { eps = eps.concat(epsOf(y)); if (making && fileOf(y) === making) liveIn[x.id] = 1; });
+        add(x.id, (nice(file) || "내 자료").slice(0, 30), eps, true, file);
+        out[out.length - 1].files = 1 + kids.length;
       });
+      /* a joined file that is still being read or waits its turn shows on its channel, not as a new one */
+      Object.keys(jp).forEach(function (f) { if (ids[jp[f]] && (f === making || (ST.uploadQueue ? ST.uploadQueue() : []).indexOf(f) >= 0)) { liveIn[jp[f]] = 1; seenFile[f] = 2; } });
+      out.forEach(function (c) { if (liveIn[c.sid]) c.making = true; });
     } catch (e) { console.warn("[tg-channel]", e); }
     /* a file that is being read (no series yet) and a file that waits its turn: they are channels already */
     var pend = [];
     if (making && !seenFile[making]) pend.push({ soon: "read", name: making });
-    try { (ST.uploadQueue ? ST.uploadQueue() : []).forEach(function (q) { pend.push({ soon: "wait", name: q }); }); } catch (e) {}
+    try { (ST.uploadQueue ? ST.uploadQueue() : []).forEach(function (q) { if (seenFile[q] !== 2) pend.push({ soon: "wait", name: q }); }); } catch (e) {}
     pend.slice().reverse().forEach(function (x) { out.unshift({ sid: "", soon: x.soon, name: x.name.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/[_]+/g, " ").trim().slice(0, 30), units: [], total: 0, wait: 0, mine: true, file: x.name, pal: PN[hashN(x.name) % PN.length] }); });
     try {
       (ST.exampleSeries ? ST.exampleSeries() : []).forEach(function (s) {
@@ -126,7 +143,7 @@
   function thumb(ch, it, i) {
     var s = it.s, nm = s.name || s.title || "쇼츠", hook = s.hook || "", tt = s.title || nm;
     if (hook === tt) hook = "";
-    return '<button type="button" class="tgsc-th cov' + (s.wait ? " wait" : "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
+    return '<button type="button" class="tgsc-th cov' + (s.wait ? " wait" : "") + '" data-sid="' + esc(it.sid || "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
       '<span class="tgsc-cv"><span class="bd"><span>📚</span><i>|</i>공부 썰 게시판<i>›</i></span><span class="tt">' + (hook ? esc(hook) + "<br>" : "") + esc(tt) + "</span></span>" +
       '<span class="tgsc-cn">' + esc(s.wait ? "만드는 중 · " + nm : nm) + "</span></button>";
   }
@@ -170,15 +187,15 @@
       return href ? '<a class="tgsc-row" href="' + esc(href) + '">' + inner + "</a>" : '<div class="tgsc-row off">' + inner + "</div>";
     };
     return '<header class="tgsc-top"><h1>채널</h1></header>' +
-      (mine.length ? mine.map(row).join("") : '<div class="tgsc-empty"><b>아직 내 채널이 없어요</b><span>강의자료를 올리면 그 과목의 채널이 생겨요</span></div>') +
-      '<label class="tgsc-up">자료 올리기<input type="file" accept="application/pdf,.pdf,.pptx,.ppt,.docx,.hwp,.hwpx,.txt,image/*" hidden></label>' +
+      (mine.length ? mine.map(row).join("") : '<div class="tgsc-empty"><b>아직 내 채널이 없어요</b><span>홈에서 강의자료를 올리면 그 과목의 채널이 생겨요</span></div>') +
       (ex.length ? '<h2 class="tgsc-h">예시 채널</h2>' + ex.map(row).join("") : "");
   }
   function chanHTML(ch, tab) {
     var head = '<div class="tgsc-bar"><a class="tgsc-back" href="#shorts" aria-label="채널 목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></div>' +
       '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p class="tgsc-meta"><span>쇼츠 ' + ch.total + "개</span>" + (ch.mine ? '<button type="button" class="tgsc-ren">이름 바꾸기</button>' : "<span>예시</span>") + "</p></div></header>" +
       (ch.making ? '<a class="tgsc-live" href="#make"><b>쇼츠를 만들고 있어요</b><span>' + ch.total + "개 완성 · 눌러서 만드는 화면 보기</span></a>" : "") +
-      (ch.first ? '<button type="button" class="tgsc-play">처음부터 보기</button>' : "");
+      (ch.first ? '<button type="button" class="tgsc-play">처음부터 보기</button>' : "") +
+      (ch.mine && key(ch) ? '<label class="tgsc-up tgsc-more">자료 이어서 올리기<small>다음 주차 자료를 올리면 이 채널에 이어 붙어요</small><input type="file" multiple accept="application/pdf,.pdf,.pptx,.ppt,.docx,.hwp,.hwpx,.txt,image/*" hidden></label>' : "");
     var many = ch.units.length > 1;
     return head +
       (many ? '<div class="tgsc-chips" role="group" aria-label="단원으로 이동"><button type="button" class="on" data-go="">전체</button>' + ch.units.map(function (u) { return '<button type="button" data-go="' + esc(u.key) + '">' + esc(u.label || "기타") + "</button>"; }).join("") + "</div>" : "") +
@@ -234,8 +251,8 @@
       root = D.createElement("div"); root.className = "tgsc"; root.setAttribute("role", "main"); root.setAttribute("aria-label", "쇼츠 채널");
       root.addEventListener("click", function (e) {
         var th = e.target.closest(".tgsc-th");
-        if (th && curCh) { open(curCh.sid, +th.dataset.k, +th.dataset.at); return; }
-        if (e.target.closest(".tgsc-play") && curCh && curCh.first) { open(curCh.sid, curCh.first.k, 0); return; }
+        if (th && curCh) { open(th.dataset.sid || curCh.sid, +th.dataset.k, +th.dataset.at); return; }
+        if (e.target.closest(".tgsc-play") && curCh && curCh.first) { open(curCh.first.sid || curCh.sid, curCh.first.k, 0); return; }
         if (e.target.closest(".tgsc-mng") && curCh) { passS = curCh.sid; location.hash = "#s-" + curCh.sid; return; }
         if (e.target.closest(".tgsc-ren") && curCh) { renameBox(curCh); return; }
         var cb = e.target.closest(".tgsc-chips button");
@@ -247,7 +264,12 @@
       });
       root.addEventListener("change", function (e) {
         var inp = e.target; if (!inp || inp.type !== "file" || !inp.files || !inp.files.length) return;
+        if (curCh && key(curCh) && inp.closest(".tgsc-more")) {
+          var jp = ls(JP) || {}; Array.prototype.forEach.call(inp.files, function (f) { jp[f.name] = curCh.sid; }); ls(JP, jp);
+          try { ST.toast && ST.toast("이 채널에 이어서 만들어요"); } catch (er) {}
+        }
         if (ST.uploadFiles) ST.uploadFiles(inp.files); inp.value = "";
+        setTimeout(function () { render(true); }, 400);
       });
     }
     if (root.parentNode !== host) host.appendChild(root);
