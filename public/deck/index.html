@@ -343,6 +343,10 @@ td b{font-weight:800}
 .appx .eb{color:var(--blue)}
 .appx h2{font-size:62px}
 .appx td{padding:20px 16px}#p13 td{padding:11px 16px}
+#p4 .tl p{margin:0 0 10px;font-size:24px;font-weight:700;color:var(--ink)}#p4 .tl p b{font-size:44px;font-weight:850;margin-right:10px;letter-spacing:-1px}
+#p4 .tl i{display:block;position:relative;height:26px;background:#fff;border-radius:13px;overflow:visible}#p4 .tl u{display:block;height:100%;border-radius:13px}
+#p4 .tl s{position:absolute;top:-8px;bottom:-8px;width:3px;background:var(--ink);border-radius:2px}
+#p4 .tls{display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:var(--mute);margin-top:-6px}
 </style>
 </head>
 <body>
@@ -436,10 +440,10 @@ td b{font-weight:800}
         <div class="waf" id="waf" style="grid-template-columns:repeat(10,1fr);gap:5px;width:180px;flex:none"></div>
         <div style="min-width:0"><p class="big cnt" data-to="91.7" data-dec="1" data-suf="%" style="font-size:88px;white-space:nowrap">0%</p><p class="lab" style="font-size:27px">동영상 이용자 중<br><b style="color:var(--ink)">숏폼을 보는 사람</b></p></div>
       </div>
-      <div class="card soft a" style="--d:3;flex:1;flex-direction:row;align-items:center;gap:0;padding:32px 36px">
-        <div style="flex:1"><p class="big" style="font-size:92px"><span class="cnt" data-to="49">0</span><span style="font-size:46px">분</span></p><p class="lab" style="font-size:25px;margin-top:8px">20대가 <b style="color:var(--ink)">하루에</b><br>보는 숏폼 (2026)</p></div>
-        <div style="width:2px;align-self:stretch;background:#C9DCF7;margin:0 30px"></div>
-        <div style="flex:1"><p class="big" style="font-size:92px;color:var(--coral)"><span class="cnt" data-to="21">0</span><span style="font-size:46px">분</span></p><p class="lab" style="font-size:25px;margin-top:8px"><b style="color:var(--ink)">한 번 켜면</b> 평균<br>“5분만”이 안 지켜진다</p></div>
+      <div class="card soft a" style="--d:3;flex:1;justify-content:center;gap:22px;padding:30px 40px">
+        <div class="tl"><p><b style="color:var(--blue)">49분</b> 20대 하루 숏폼</p><i><u style="width:81.7%;background:var(--blue)"></u></i></div>
+        <div class="tl"><p><b style="color:var(--coral)">21분</b> 한 번 켜면 평균 <span style="color:var(--mute)">(“5분만” → 21분)</span></p><i><u style="width:35%;background:var(--coral)"></u><s style="left:8.33%"></s></i></div>
+        <div class="tls"><span>0</span><span>30분</span><span>60분</span></div>
       </div>
     </div>
     <div class="fun">
