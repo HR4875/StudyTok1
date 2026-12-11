@@ -120,12 +120,15 @@
   }
 
   /* ---- views ---- */
-  /* 12/11 owner: "대표 개념만 제목에 하나 큼직하게 있으면 충분해": a thumbnail is the concept's name and nothing else */
+  /* 12/11 owner: "실제 쇼츠 첫부분(하얀 배경에 그 제목있는거)을 썸네일로 삼고, 핵심 간단 개념 하나를 왼쪽 하단 정렬로
+     유튜브 쇼츠 제목처럼": the thumbnail is the short's own opening card (white, board line, hook and title), and the
+     concept's name sits bottom left over a soft shade. */
   function thumb(ch, it, i) {
-    var s = it.s, pn = PAL[s.pal] ? s.pal : PN[(hashN(ch.sid) + i) % PN.length], c = PAL[pn];
-    var nm = s.name || s.title || "쇼츠";
-    return '<button type="button" class="tgsc-th' + (s.wait ? " wait" : "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" style="--c1:' + c[0] + ";--c2:" + c[1] + ";--ch:" + c[2] + ";--ci:" + c[3] + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
-      '<span class="tgsc-tx"><b>' + esc(nm) + "</b></span>" + (s.wait ? '<span class="tgsc-tn">만드는 중</span>' : "") + "</button>";
+    var s = it.s, nm = s.name || s.title || "쇼츠", hook = s.hook || "", tt = s.title || nm;
+    if (hook === tt) hook = "";
+    return '<button type="button" class="tgsc-th cov' + (s.wait ? " wait" : "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
+      '<span class="tgsc-cv"><span class="bd"><span>📚</span><i>|</i>공부 썰 게시판<i>›</i></span><span class="tt">' + (hook ? esc(hook) + "<br>" : "") + esc(tt) + "</span></span>" +
+      '<span class="tgsc-cn">' + esc(s.wait ? "만드는 중 · " + nm : nm) + "</span></button>";
   }
   /* 12/11 owner: "채널 아이콘을 글자 말고 해당 과목과 가장 근접한 이모티콘으로". The subject is read from the channel's
      name, its file name and its first concept words; the first rule that fits wins, most specific first. */

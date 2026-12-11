@@ -109,3 +109,13 @@ html[data-theme="dark"] .tgsc-wr { background: #1E1E24; border-color: #2C2C35; }
 .tgsc-av.emo { background: #fff; box-shadow: inset 0 0 0 1px #E5E8EB; color: inherit; font: 400 25px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .tgsc-av.emo.big { font-size: 46px; }
 html[data-theme="dark"] .tgsc-av.emo { background: #2C2C35; }
+
+/* 12/11 thumbnails are the short's opening card; the concept name reads like a shorts title, bottom left */
+.tgsc-th.cov { background: #FFFFFF !important; color: #1B1B1F !important; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); font-family: var(--t-font, "Pretendard Variable", sans-serif); }
+.tgsc-cv { position: absolute; left: 0; right: 0; top: 0; bottom: 22%; display: flex; flex-direction: column; justify-content: center; padding: 0 11px; }
+.tgsc-cv .bd { display: flex; align-items: center; gap: 3px; margin-bottom: 6px; font-size: 9px; line-height: 1.3; font-weight: 600; color: #2FA36B; white-space: nowrap; overflow: hidden; }
+.tgsc-cv .bd i { font-style: normal; color: #A5ABB3; }
+.tgsc-cv .tt { font-size: 13.5px; line-height: 1.45; font-weight: 500; letter-spacing: -.03em; color: #1B1B1F; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.tgsc-cn { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 9px 9px; background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, .62)); color: #fff; font-size: 13px; line-height: 1.3; font-weight: 700; letter-spacing: -.02em; text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, .35); word-break: keep-all; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tgsc-th.cov.wait { filter: none; }
+.tgsc-th.cov.wait .tgsc-cv { opacity: .4; }
