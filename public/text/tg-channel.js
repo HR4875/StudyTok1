@@ -289,21 +289,51 @@
      A row of round channel pictures at the foot of the home screen; it is appended (never put between the app's own
      nodes) and placed with CSS order. */
   function short4(n) { var a = Array.from(String(n || "").trim()); return a.length > 4 ? a.slice(0, 4).join("").trim() + ".." : a.join(""); }
-  var homeSig = "";
+  var homeSig = "", EK = "st.tg.exam";
+  /* 12/11 owner: "오른쪽 쇼츠 개수는 없애고 … 시험 날짜를 적게 할까?": the right end of a row is the exam date of that
+     channel. Empty it says 시험일 +, set it counts down (D-12). A real date input lies over the chip, so the
+     device's own date picker opens on a tap (showPicker is refused inside the artifact frame). */
+  function dday(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ""); if (!m) return "";
+    var t = new Date(), a = new Date(t.getFullYear(), t.getMonth(), t.getDate()), b = new Date(+m[1], +m[2] - 1, +m[3]);
+    var n = Math.round((b - a) / 864e5);
+    return n > 0 ? "D-" + n : n === 0 ? "D-DAY" : "시험 끝";
+  }
+  function fitHome(home, row) {
+    /* the list never runs under the tab bar: it is as tall as the room above the bar, and scrolls inside */
+    if (home.classList.contains("fresh")) { row.style.maxHeight = ""; return; }
+    var nav = D.querySelector(".tpill"), sc = D.scrollingElement || D.documentElement;
+    var top = row.getBoundingClientRect().top + (sc ? sc.scrollTop : 0), lim = nav ? nav.getBoundingClientRect().top : W.innerHeight;
+    var h = Math.max(112, Math.min(360, Math.round(lim - top - 14)));
+    if (row.style.maxHeight !== h + "px") row.style.maxHeight = h + "px";
+  }
   function paintHome() {
     var home = D.querySelector(".thome"); if (!home) { homeSig = ""; return; }
     var row = home.querySelector(":scope > .tghch"), chs = [];
     try { chs = channels(); } catch (e) {}
     if (!chs.length) { if (row) row.remove(); homeSig = ""; return; }
+    var ex = ls(EK) || {};
     var html = chs.map(function (ch) {
-      var k = key(ch);
-      return '<a class="tghch-i" href="' + (k ? "#ch-" + k : "#make") + '" aria-label="' + esc(ch.name) + ' 채널">' + avatar(ch) + '<span class="nm">' + esc(ch.name) + '</span><span class="st">' + esc(ch.soon ? (ch.soon === "read" ? "읽는 중" : "대기 중") : "쇼츠 " + ch.total + "개") + "</span></a>";
+      var k = key(ch), d = k ? dday(ex[k]) : "";
+      var end = !k ? '<span class="st">' + (ch.soon === "wait" ? "대기 중" : "읽는 중") + "</span>"
+        : '<label class="dd' + (d ? " on" : "") + (d === "시험 끝" ? " end" : "") + '"><span>' + (d || "시험일 +") + '</span><input type="date" data-sid="' + k + '" value="' + esc(ex[k] || "") + '" aria-label="' + esc(ch.name) + ' 시험 날짜"></label>';
+      return '<div class="tghch-i"><a class="go" href="' + (k ? "#ch-" + k : "#make") + '">' + avatar(ch) + '<span class="nm">' + esc(ch.name) + "</span></a>" + end + "</div>";
     }).join("");
-    if (row && homeSig === html) return;
-    if (!row) { row = D.createElement("nav"); row.className = "tghch"; row.setAttribute("aria-label", "채널 바로가기"); home.appendChild(row); }
-    homeSig = html; row.innerHTML = html;
-    row.classList.toggle("more", row.scrollHeight > row.clientHeight + 2);
+    if (!row) {
+      row = D.createElement("nav"); row.className = "tghch"; row.setAttribute("aria-label", "채널 바로가기"); home.appendChild(row); homeSig = "";
+      row.addEventListener("scroll", function () { row.classList.toggle("more", row.scrollTop + row.clientHeight < row.scrollHeight - 4); }, { passive: true });
+      row.addEventListener("change", function (e) {
+        var inp = e.target.closest("input[data-sid]"); if (!inp) return;
+        var m = ls(EK) || {}; if (inp.value) m[inp.dataset.sid] = inp.value; else delete m[inp.dataset.sid]; ls(EK, m);
+        try { inp.blur(); } catch (er) {}
+        homeSig = ""; setTimeout(paintHome, 0);
+      });
+    }
+    if (homeSig !== html && !(D.activeElement && row.contains(D.activeElement) && D.activeElement.tagName === "INPUT")) { homeSig = html; row.innerHTML = html; }
+    fitHome(home, row);
+    row.classList.toggle("more", row.scrollHeight > row.clientHeight + 2 && row.scrollTop + row.clientHeight < row.scrollHeight - 4);
   }
+  W.addEventListener("resize", function () { paintHome(); });
   var mo = new MutationObserver(function () { paintTab(); paintHome(); if (route() && root && !root.isConnected) render(); });
   function boot() { mo.observe(D.body, { childList: true, subtree: true }); render(); }
   W.addEventListener("hashchange", function () {
