@@ -21,6 +21,12 @@
   function hashN(s) { var h = 0; s = String(s); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
 
   /* ---- data: channels → chapters → shorts ---- */
+  /* 12/11 owner: "썸네일이 다 똑같은 흰색 배경이라 지루하다. 각 쇼츠의 하이라이트(주로 시각적인 파트)를 자동으로
+     썸네일로 … 비용이 발생 안 되게". No model is asked: the scenes are already in the browser, so a rule picks the
+     scene with the richest picture and that scene is drawn small with the engine's own renderer. */
+  var VW = { bars: 5, chart: 5, svg: 5, scene: 5, vs: 4, gauge: 4, table: 4, receipt: 4, eq: 4, flow: 4, steps: 3, timeline: 3, big: 3, formula: 3, term: 2, list: 1, chat: 1, stamp: 0, emoji: 0 };
+  function visW(c) { var t = (c && c.tge) || {}, v = (t.scene && t.scene.v) || t.v; if (!v || !v.type) return -1; return VW[v.type] != null ? VW[v.type] : 2; }
+  function hiOf(cards, at, n) { var best = -1, bw = 0; for (var i = at; i < Math.min(cards.length, at + Math.max(1, n)); i++) { var c = cards[i]; if (!c || c.pend) continue; var w = visW(c); if (w > bw) { bw = w; best = i; } } return best; }
   function shortsOf(deck) {
     var out = [];
     ((deck && deck.cards) || []).forEach(function (c, i) {
@@ -29,6 +35,7 @@
       if (t.scene) { if (!t.sn || t.sn[0] === 1) out.push({ at: i, hook: plain(t.hook), title: plain(t.title || c.title), name: plain(t.cname), pal: t.pal, p: c.p != null ? c.p : t.src && t.src.p, n: t.sn ? t.sn[1] : 1 }); }
       else if (c.k === "concept") out.push({ at: i, hook: plain(t.hook), title: plain(c.title || t.title), name: plain(t.keep || ""), pal: t.pal, p: c.p != null ? c.p : t.src && t.src.p, n: 1 });
     });
+    out.forEach(function (x) { x.hi = hiOf(deck.cards, x.at, x.n); });
     return out;
   }
   /* 12/11 owner: "내가 말한 1장 2장은 범위야. 단원이라고!! 당연히 쇼츠들을 묶어야지 해당 단원에 맞게."
@@ -144,6 +151,7 @@
     var s = it.s, nm = s.name || s.title || "쇼츠", hook = s.hook || "", tt = s.title || nm;
     if (hook === tt) hook = "";
     return '<button type="button" class="tgsc-th cov' + (s.wait ? " wait" : "") + '" data-sid="' + esc(it.sid || "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
+      (!s.wait && s.hi >= 0 ? '<span class="tgsc-mini" data-hi="' + s.hi + '" aria-hidden="true"></span>' : "") +
       '<span class="tgsc-cv"><span class="bd"><span>📚</span><i>|</i>공부 썰 게시판<i>›</i></span><span class="tt">' + (hook ? esc(hook) + "<br>" : "") + esc(tt) + "</span></span>" +
       '<span class="tgsc-cn">' + esc(s.wait ? "만드는 중 · " + nm : nm) + "</span></button>";
   }
@@ -239,6 +247,28 @@
     location.hash = "#w-" + sid + "-" + k;
   }
   var lastHTML = "", passS = "";
+  var miniIO = null;
+  function drawMini(m) {
+    if (m.dataset.done) return; m.dataset.done = "1";
+    try {
+      var E = W.TGE1203, th = m.closest(".tgsc-th"); if (!E || !E.renderShort || !th || !curCh) return;
+      var deck = ST.feedDeck(th.dataset.sid || curCh.sid, +th.dataset.k), card = deck && deck.cards && deck.cards[+m.dataset.hi]; if (!card || !card.tge) return;
+      var src = Object.assign({}, card.tge, { kind: card.tge.k, visual: card.tge.v, source: card.tge.src }); delete src.k; delete src.v; delete src.src;
+      var sh = E.validate([src]).deck.shorts[0]; if (!sh) return;
+      var sec = E.renderShort(sh, 0, { example: true }); sec.classList.remove("pre"); sec.classList.add("done");
+      var w = D.createElement("span"); w.className = "tge tgew"; w.style.transform = "scale(" + (th.clientWidth / 360).toFixed(4) + ")";
+      w.appendChild(sec); m.appendChild(w); th.classList.add("has-mini");
+      try { if (E.fit) E.fit(sec); } catch (e2) {}
+    } catch (e) { m.textContent = ""; }
+  }
+  function fillMinis() {
+    if (!root) return;
+    var list = root.querySelectorAll(".tgsc-mini:not([data-done])"); if (!list.length) return;
+    if (!("IntersectionObserver" in W)) { Array.prototype.forEach.call(list, drawMini); return; }
+    if (!miniIO) miniIO = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { miniIO.unobserve(e.target); drawMini(e.target); } }); }, { rootMargin: "300px" });
+    Array.prototype.forEach.call(list, function (m) { miniIO.observe(m); });
+  }
+  W.addEventListener("resize", function () { if (!root) return; Array.prototype.forEach.call(root.querySelectorAll(".tgsc-mini > .tge"), function (w) { var th = w.closest(".tgsc-th"); if (th) w.style.transform = "scale(" + (th.clientWidth / 360).toFixed(4) + ")"; }); });
   /* the same picture is not drawn twice (a refresh while something is being made must not reset a scroll or a chip) */
   function setHTML(html, keep) { if (keep && html === lastHTML && root.firstChild) return; var st = keep ? root.scrollTop : 0; lastHTML = html; root.innerHTML = html; root.scrollTop = st; }
   function render(keep) {
@@ -279,7 +309,7 @@
     if (r.v === "ch") {
       curCh = curList.filter(function (c) { return key(c) === r.id; })[0] || (/^i\d+$/.test(r.id) ? curList[+r.id.slice(1)] : null) || null;
       if (!curCh) { location.hash = "#shorts"; return; }
-      setHTML(chanHTML(curCh, curTab), keep && root.dataset.sid === curCh.sid); root.dataset.sid = curCh.sid;
+      setHTML(chanHTML(curCh, curTab), keep && root.dataset.sid === curCh.sid); root.dataset.sid = curCh.sid; fillMinis();
     } else { curCh = null; delete root.dataset.sid; setHTML(listHTML(curList), keep); }
     paintTab();
   }
