@@ -285,7 +285,25 @@
       nav.classList.toggle("tgsc-cur", on); a.classList.toggle("tgsc-a", true);
     });
   }
-  var mo = new MutationObserver(function () { paintTab(); if (route() && root && !root.isConnected) render(); });
+  /* 12/11 owner: "홈 화면 아래쪽 빈 공간에 채널들 프로필 사진만 둥글게 해서 선택할 수 있게. 채널명은 4글자 정도만 적고 .. 으로".
+     A row of round channel pictures at the foot of the home screen; it is appended (never put between the app's own
+     nodes) and placed with CSS order. */
+  function short4(n) { var a = Array.from(String(n || "").trim()); return a.length > 4 ? a.slice(0, 4).join("").trim() + ".." : a.join(""); }
+  var homeSig = "";
+  function paintHome() {
+    var home = D.querySelector(".thome"); if (!home) { homeSig = ""; return; }
+    var row = home.querySelector(":scope > .tghch"), chs = [];
+    try { chs = channels(); } catch (e) {}
+    if (!chs.length) { if (row) row.remove(); homeSig = ""; return; }
+    var html = chs.map(function (ch) {
+      var k = key(ch);
+      return '<a class="tghch-i" href="' + (k ? "#ch-" + k : "#make") + '" aria-label="' + esc(ch.name) + ' 채널">' + avatar(ch) + "<span>" + esc(short4(ch.name)) + "</span></a>";
+    }).join("");
+    if (row && homeSig === html) return;
+    if (!row) { row = D.createElement("nav"); row.className = "tghch"; row.setAttribute("aria-label", "채널 바로가기"); home.appendChild(row); }
+    homeSig = html; row.innerHTML = html;
+  }
+  var mo = new MutationObserver(function () { paintTab(); paintHome(); if (route() && root && !root.isConnected) render(); });
   function boot() { mo.observe(D.body, { childList: true, subtree: true }); render(); }
   W.addEventListener("hashchange", function () {
     /* the old series list ("내 시리즈", the long list page) is the channel now; only 채널 관리 still opens it */
@@ -301,4 +319,5 @@
   ST.channels = channels;
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", function () { setTimeout(boot, 0); }); else setTimeout(boot, 0);
   W.addEventListener("load", function () { setTimeout(render, 300); });
+  setInterval(function () { if (!D.hidden) paintHome(); }, 2500);
 })();
