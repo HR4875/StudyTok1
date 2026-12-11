@@ -1282,7 +1282,7 @@
       if (dd.ax === "h") { memo.dragEnd(dx, e.type === "pointercancel" ? 0 : dd.vx); return; }
       /* a tap: two taps within 300 ms, <= 12 px apart, not on a control → replay the card's entrance */
       if (dd.hOnly) return;
-      if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail")) { lastTap = null; return; }
+      if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail > *")) { lastTap = null; return; }   /* the empty strip above the side buttons is screen too (12/11: a double tap on the right edge did nothing) */
       /* 12/10 owner ("좌우 탭 하면 쇼츠 안에서 이전/다음"): on a text-type scene a tap turns the page, like stories.
          Right half → next scene, left half → the one before. A scene has no clock, so there is nothing to pause, and
          scrolling still turns the page too. A long press (reading with a finger down) turns nothing. */

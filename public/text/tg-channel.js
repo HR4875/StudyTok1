@@ -153,7 +153,7 @@
     return '<button type="button" class="tgsc-th cov' + (s.wait ? " wait" : "") + '" data-sid="' + esc(it.sid || "") + '" data-k="' + it.k + '" data-at="' + (s.at || 0) + '" aria-label="' + esc(nm) + (s.wait ? " · 아직 만드는 중" : " 쇼츠 보기") + '">' +
       (!s.wait && s.hi >= 0 ? '<span class="tgsc-mini" data-hi="' + s.hi + '" aria-hidden="true"></span>' : "") +
       '<span class="tgsc-cv"><span class="bd"><span>📚</span><i>|</i>공부 썰 게시판<i>›</i></span><span class="tt">' + (hook ? esc(hook) + "<br>" : "") + esc(tt) + "</span></span>" +
-      '<span class="tgsc-cn">' + esc(s.wait ? "만드는 중 · " + nm : nm) + "</span></button>";
+      '<span class="tgsc-cn">' + esc(s.wait ? (ch.making ? "만드는 중 · " : "아직 안 만듦 · ") + nm : nm) + "</span></button>";
   }
   /* 12/11 owner: "채널 아이콘을 글자 말고 해당 과목과 가장 근접한 이모티콘으로". The subject is read from the channel's
      name, its file name and its first concept words; the first rule that fits wins, most specific first. */
@@ -199,16 +199,26 @@
       (ex.length ? '<h2 class="tgsc-h">예시 채널</h2>' + ex.map(row).join("") : "");
   }
   function chanHTML(ch, tab) {
-    var head = '<div class="tgsc-bar"><a class="tgsc-back" href="#shorts" aria-label="채널 목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a></div>' +
-      '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p class="tgsc-meta"><span>쇼츠 ' + ch.total + "개</span>" + (ch.mine ? '<button type="button" class="tgsc-ren">이름 바꾸기</button>' : "<span>예시</span>") + "</p></div></header>" +
+    /* 12/11 owner: "채널 내에도 우측 상단 등 디데이 넣고", "만드는 중인 쇼츠 모두 한꺼번에 전체 만들기 버튼 … 00 크레딧 소모",
+       "단원 옆 버튼 하나 클릭하면 배울 개념들 리스트로 한눈에" */
+    var kk = key(ch), exd = kk ? (ls("st.tg.exam") || {})[kk] : "", dd = kk ? dday(exd) : "";
+    var waits = [], pgs = {}; ch.units.forEach(function (u) { u.items.forEach(function (it) { if (it.s.wait) { waits.push(it); pgs[(it.sid || ch.sid) + ":" + (it.s.p != null ? it.s.p : "k" + it.k)] = 1; } }); });
+    var credits = Object.keys(pgs).length;
+    var head = '<div class="tgsc-bar"><a class="tgsc-back" href="#shorts" aria-label="채널 목록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>' +
+"</div>" +
+      '<header class="tgsc-hd">' + avatar(ch, true) + '<div class="tgsc-ht"><h1>' + esc(ch.name) + '</h1><p class="tgsc-meta"><span>쇼츠 ' + ch.total + "개</span>" + (ch.mine ? '<button type="button" class="tgsc-ren">이름 바꾸기</button>' : "<span>예시</span>") + "</p></div>" +
+      (kk ? '<label class="dd tgsc-dd' + (dd ? " on" : "") + (dd === "시험 끝" ? " end" : "") + '"><span>' + (dd || "시험일 +") + '</span><input type="date" data-sid="' + kk + '" value="' + esc(exd || "") + '" aria-label="시험 날짜"></label>' : "") + "</header>" +
       (ch.making ? '<a class="tgsc-live" href="#make"><b>쇼츠를 만들고 있어요</b><span>' + ch.total + "개 완성 · 눌러서 만드는 화면 보기</span></a>" : "") +
       (ch.first ? '<button type="button" class="tgsc-play">처음부터 보기</button>' : "") +
+      (ch.mine && waits.length && !ch.making ? '<button type="button" class="tgsc-all">남은 쇼츠 ' + waits.length + '개 전체 만들기<small>' + credits + " 크레딧 사용 · 1쪽에 1크레딧</small></button>" : "") +
       (ch.mine && key(ch) ? '<label class="tgsc-up tgsc-more">자료 이어서 올리기<small>다음 주차 자료를 올리면 이 채널에 이어 붙어요</small><input type="file" multiple accept="application/pdf,.pdf,.pptx,.ppt,.docx,.hwp,.hwpx,.txt,image/*" hidden></label>' : "");
     var many = ch.units.length > 1;
     return head +
       (many ? '<div class="tgsc-chips" role="group" aria-label="단원으로 이동"><button type="button" class="on" data-go="">전체</button>' + ch.units.map(function (u) { return '<button type="button" data-go="' + esc(u.key) + '">' + esc(u.label || "기타") + "</button>"; }).join("") + "</div>" : "") +
       ch.units.map(function (u) {
-        return '<section class="tgsc-sec" data-u="' + esc(u.key) + '">' + (u.label ? "<h2><b>" + esc(u.label) + "</b><span>" + esc(u.title) + "</span></h2>" : many ? "<h2><b>기타</b></h2>" : "") + '<div class="tgsc-grid">' + u.items.map(function (it, i) { return thumb(ch, it, i); }).join("") + "</div></section>";
+        var cl = '<button type="button" class="tgsc-clb" aria-expanded="false">배울 개념 ' + u.items.length + "</button>";
+        var list = '<ol class="tgsc-cl" hidden>' + u.items.map(function (it) { return "<li" + (it.s.wait ? ' class="w"' : "") + '><button type="button" data-sid="' + esc(it.sid || "") + '" data-k="' + it.k + '" data-at="' + (it.s.at || 0) + '">' + esc(it.s.name || it.s.title || "쇼츠") + (it.s.wait ? "<i>아직 안 만듦</i>" : "") + "</button></li>"; }).join("") + "</ol>";
+        return '<section class="tgsc-sec" data-u="' + esc(u.key) + '">' + "<h2><b>" + esc(u.label || (many ? "기타" : "전체")) + "</b><span>" + esc(u.title || "") + "</span>" + cl + "</h2>" + list + '<div class="tgsc-grid">' + u.items.map(function (it, i) { return thumb(ch, it, i); }).join("") + "</div></section>";
       }).join("") +
       (!ch.units.length ? '<div class="tgsc-empty"><b>아직 쇼츠가 없어요</b><span>만들어지는 대로 여기에 떠요</span></div>' : "") +
       (ch.mine ? '<p class="tgsc-foot"><button type="button" class="tgsc-mng">채널 관리 · 지우기</button></p>' : "");
@@ -247,6 +257,23 @@
     location.hash = "#w-" + sid + "-" + k;
   }
   var lastHTML = "", passS = "";
+  /* "전체 만들기": the stories behind the first five may be written (TG.unlockAll), and the app's own "나머지 N개 이어서
+     만들기" on the making screen is pressed for the learner (the bundle owns the queue; nothing else can restart it). */
+  var allBusy = false;
+  function makeAll(ch) {
+    if (allBusy) return; allBusy = true;
+    var sids = {}; sids[ch.sid] = 1; ch.units.forEach(function (u) { u.items.forEach(function (it) { if (it.sid) sids[it.sid] = 1; }); });
+    try { Object.keys(sids).forEach(function (x) { if (W.TG && W.TG.unlockAll) W.TG.unlockAll(x); }); } catch (e) {}
+    var back = "#ch-" + ch.sid, t0 = Date.now();
+    location.hash = "#make";
+    (function tick() {
+      var tw = D.querySelector("#app .twait"), link = tw && tw.querySelector('a[href^="#s-"]'), sid = link ? link.getAttribute("href").slice(3) : "";
+      var btn = tw && sids[sid] ? Array.prototype.filter.call(tw.querySelectorAll("button"), function (b) { return /이어서 만들기|눌러서 만들기/.test(b.textContent); })[0] : null;
+      if (btn) { btn.click(); allBusy = false; try { ST.toast && ST.toast("남은 쇼츠를 모두 만들기 시작했어요"); } catch (e) {} setTimeout(function () { location.hash = back; }, 500); return; }
+      if (Date.now() - t0 > 4000) { allBusy = false; location.hash = back; try { ST.toast && ST.toast("지금은 한꺼번에 이어 만들 수 없어요. 쇼츠를 열면 그 쇼츠부터 만들어요"); } catch (e) {} return; }
+      setTimeout(tick, 150);
+    })();
+  }
   var miniIO = null;
   function drawMini(m) {
     if (m.dataset.done) return; m.dataset.done = "1";
@@ -285,6 +312,11 @@
         if (e.target.closest(".tgsc-play") && curCh && curCh.first) { open(curCh.first.sid || curCh.sid, curCh.first.k, 0); return; }
         if (e.target.closest(".tgsc-mng") && curCh) { passS = curCh.sid; location.hash = "#s-" + curCh.sid; return; }
         if (e.target.closest(".tgsc-ren") && curCh) { renameBox(curCh); return; }
+        var clb = e.target.closest(".tgsc-clb");
+        if (clb) { var ol = clb.closest(".tgsc-sec").querySelector(".tgsc-cl"); ol.hidden = !ol.hidden; clb.setAttribute("aria-expanded", ol.hidden ? "false" : "true"); return; }
+        var li = e.target.closest(".tgsc-cl button");
+        if (li && curCh) { open(li.dataset.sid || curCh.sid, +li.dataset.k, +li.dataset.at); return; }
+        if (e.target.closest(".tgsc-all") && curCh) { makeAll(curCh); return; }
         var cb = e.target.closest(".tgsc-chips button");
         if (cb) {
           Array.prototype.forEach.call(root.querySelectorAll(".tgsc-chips button"), function (x) { x.classList.toggle("on", x === cb); });
@@ -293,7 +325,9 @@
         }
       });
       root.addEventListener("change", function (e) {
-        var inp = e.target; if (!inp || inp.type !== "file" || !inp.files || !inp.files.length) return;
+        var inp = e.target;
+        if (inp && inp.type === "date" && inp.dataset.sid) { var em = ls("st.tg.exam") || {}; if (inp.value) em[inp.dataset.sid] = inp.value; else delete em[inp.dataset.sid]; ls("st.tg.exam", em); try { inp.blur(); } catch (er) {} homeSig = ""; setTimeout(function () { render(true); }, 0); return; }
+        if (!inp || inp.type !== "file" || !inp.files || !inp.files.length) return;
         if (curCh && key(curCh) && inp.closest(".tgsc-more")) {
           var jp = ls(JP) || {}; Array.prototype.forEach.call(inp.files, function (f) { jp[f.name] = curCh.sid; }); ls(JP, jp);
           try { ST.toast && ST.toast("이 채널에 이어서 만들어요"); } catch (er) {}

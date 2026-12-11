@@ -724,23 +724,37 @@
      the story line at that time; past the end it is the next scene, before the start the end of the scene before. */
   function seekPlay(sec) {
     var P = PL; if (!P || P.dead || !cur) return false;
-    var info = P.info, t = P.now + sec * 1000, sh = P.sh;
+    /* 12/11: counted from where the story really is (P.pos), not from the start of the caption on screen (P.now),
+       which made a jump shorter than asked. A story is voiced line by line, so the jump lands on the start of the
+       line that holds "5 s from here", and always moves at least one line. */
+    var info = P.info, here = Math.max(P.now, Math.min(P.pos || 0, P.len)), t = here + sec * 1000, sh = P.sh;
     flashSeek(sh, sec);
+    var at = function (ms) { var k = 0; P.steps.forEach(function (st, i) { if (st.t0 <= ms) k = i; }); return k; };
+    /* the line whose start is nearest to the asked time, among lines lo..hi */
+    var near = function (ms, lo, hi) { var k = -1, d = 1e12; for (var i = lo; i <= hi; i++) { var dd = Math.abs(P.steps[i].t0 - ms); if (dd < d) { d = dd; k = i; } } return k; };
+    var curI = at(here + 1);
     if (sec > 0) {
-      var nx = -1; P.steps.forEach(function (s, i) { if (nx < 0 && i > P.si && s.t0 >= t) nx = i; });
-      if (nx < 0 && t < P.len) { nx = P.si + 1; if (nx >= P.steps.length) nx = -1; }
-      if (nx < 0) { pendSeek = null; if (!ST.feedStep || !ST.feedStep(1)) startPlay(info, P.len); return true; }
-      startPlay(info, P.steps[nx].t0); return true;
+      if (t >= P.len - 300) { pendSeek = null; if (!ST.feedStep || !ST.feedStep(1)) startPlay(info, P.len); return true; }
+      var fi = curI + 1 < P.steps.length ? near(t, curI + 1, P.steps.length - 1) : P.steps.length;
+      if (fi >= P.steps.length) { pendSeek = null; if (!ST.feedStep || !ST.feedStep(1)) startPlay(info, P.len); return true; }
+      startPlay(info, P.steps[fi].t0 + 1); return true;
     }
     if (t < -400) { pendSeek = t; if (!ST.feedStep || !ST.feedStep(-1)) { pendSeek = null; startPlay(info, 0); } return true; }
-    startPlay(info, Math.max(0, t)); return true;
+    var bi = near(Math.max(0, t), 0, here - P.steps[curI].t0 < 1500 ? Math.max(0, curI - 1) : curI);
+    startPlay(info, bi > 0 ? P.steps[bi].t0 + 1 : 0); return true;
   }
+  /* 12/11 owner: "더블탭 하고 유튜브처럼 시각적인 피드백 … 화면 왼쪽에 하얀색으로": the tapped half lights up as a
+     white round-edged panel with three arrows running that way and "5초"; more double taps add up on the label. */
+  var seekSum = 0, seekAt = 0;
   function flashSeek(sh, sec) {
-    var c = sh && sh.querySelector(".card"); if (!c) return;
-    var o = c.querySelector(".tgseek"); if (o) o.remove();
-    o = D.createElement("div"); o.className = "tgseek " + (sec > 0 ? "fw" : "bk"); o.setAttribute("aria-hidden", "true");
-    o.textContent = sec > 0 ? "5초 ▶▶" : "◀◀ 5초";
-    c.appendChild(o); setTimeout(function () { o.remove(); }, 650);
+    var c = sh; if (!c) return;   /* the whole scene, not the small summary card inside it */
+    var o = c.querySelector(".tgseek"), dir = sec > 0 ? "fw" : "bk", now = Date.now();
+    seekSum = o && o.classList.contains(dir) && now - seekAt < 900 ? seekSum + Math.abs(sec) : Math.abs(sec); seekAt = now;
+    if (o) o.remove();
+    o = D.createElement("div"); o.className = "tgseek " + dir; o.setAttribute("aria-hidden", "true");
+    var tri = '<svg viewBox="0 0 24 24"><path d="M7 4.500v15l12-7.500z"/></svg>';
+    o.innerHTML = '<span class="ar">' + tri + tri + tri + "</span><b>" + seekSum + "초 " + (sec > 0 ? "앞으로" : "뒤로") + "</b>";
+    c.appendChild(o); setTimeout(function () { if (o.parentNode) o.remove(); }, 720);
   }
   ST.playSeek = seekPlay;
   ST.playing = function () { return !!(PL && !PL.dead); };

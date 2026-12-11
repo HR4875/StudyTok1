@@ -552,14 +552,22 @@
        ?lanes=N or TG_TEST.lanes (1~4) sets the number of writers, for comparing. */
   /* 12/10 owner: "쇼츠 10개는 한꺼번에 만들도록 해. 비용은 문제없어" — after the first scene is out, ten writers work
      at once and the ten pages after the one being read are asked for right away (was 2 writers, 3 ahead). */
-  var READ_LANES = 10, READ_AHEAD = 10, START_LANES = 2, READ_EST = 0.003;
+  /* 12/11 owner, for the presentation: "쇼츠 5개는 한꺼번에 만드는 것으로 결정하자. 대신, 무슨 일이 있어도 쇼츠 5개는
+     확정적으로 만들어야 해" and "홈화면으로 나가서 다른 예시 보여줄 건데 … 백그라운드에서 끊기지 않고 무조건 5개".
+     - five writers from the start, and the first five stories are asked for together (GATE_N);
+     - the stories after the fifth are not written until the learner asks (채널의 "전체 만들기", or opening one):
+       the app is told "BUDGET", which is its own pause ("나머지 N편은 눌러서 만들 수 있어요");
+     - a page that turns out to be a skip, or fails after its retries, does not count: the next one is let in, so
+       five real shorts come out whenever the material has five. */
+  var GATE_N = 5;
+  var READ_LANES = 5, READ_AHEAD = 5, START_LANES = 5, READ_EST = 0.003;
   /* the first story of the material is still being written: fewer writers beside it, so its scenes keep coming fast
      (the owner's log showed calls stalling each other); ten as soon as it is whole */
-  var LEAD_LANES = 4;
+  var LEAD_LANES = 5;
   function leadBusy(R) { return !!(R.lead && !R.done[R.lead] && R.job[R.lead]); }
   function lanesOf(R) {
     if (!R.started) return R.leadLanes || START_LANES;
-    if (R.cold && !R.sceneOut) return 1;
+    if (R.cold && !R.sceneOut) return GATE_N;
     var t = +((W.TG_TEST && W.TG_TEST.lanes) || qs.get("lanes")) | 0;
     if (t >= 1 && t <= 10) return t;
     return leadBusy(R) ? LEAD_LANES : READ_LANES;
@@ -838,10 +846,46 @@
     pump(R);
     return p;
   }
+  /* the gate: how many real stories (written or being written) the material has so far, counted from its start */
+  function gateOpen(R) { return !!(R.gateOff || UNLOCK[R.pid]); }
+  function gateRoom(R) {
+    var real = 0;
+    for (var j = 0; j < R.nums.length; j++) { var m = R.nums[j], d = R.done[m]; if (d ? !d.skip && !(d.data && d.data.brief) : (R.job[m] && !FAILED[R.pid + ":p" + m])) real++; }
+    return GATE_N - real;
+  }
   function ahead(R, n) {
     var i = R.nums.indexOf(n), k = 0;
+    if (!gateOpen(R)) {
+      /* before the gate opens: the first pages of the material, until five real stories are written or on their way */
+      var room = gateRoom(R);
+      for (var g = 0; g < R.nums.length && room > 0; g++) { var q = R.nums[g]; if (R.done[q] || R.job[q] || FAILED[R.pid + ":p" + q]) continue; room--; readPage(R, q, false); }
+      return;
+    }
     for (var j = i + 1; j < R.nums.length && k < READ_AHEAD; j++) { var m = R.nums[j]; if (R.done[m]) continue; k++; if (!R.job[m] && !FAILED[R.pid + ":p" + m]) readPage(R, m, false); }
   }
+  var UNLOCK = {}, GATE = {};
+  try { UNLOCK = JSON.parse(localStorage.getItem("st.tg.unlock") || "{}") || {}; } catch (e) {}
+  /* 채널의 "전체 만들기": every story of this material may be written */
+  TG.unlockAll = function (id) { if (!id) return; UNLOCK[id] = 1; try { localStorage.setItem("st.tg.unlock", JSON.stringify(UNLOCK)); } catch (e) {} Object.keys(READ).forEach(function (k) { var R = READ[k]; if (R && (R.pid === id || R.sid === id)) { R.gateOff = true; UNLOCK[R.pid] = 1; } }); };
+  TG.gateN = GATE_N;
+  /* one episode asks to be written. Resolves when it may go; rejects with the app's own BUDGET stop when five real
+     shorts are out and this one is beyond them. After the stop every later call is the learner's own (a short that was
+     opened, "나머지 이어서 만들기", "전체 만들기") and goes through. */
+  async function gatePass(R, k, o) {
+    var sid = (o.ctx && o.ctx.sid) || "";
+    if (sid) { R.sid = sid; if (UNLOCK[sid]) R.gateOff = true; }
+    var G = GATE[R.pid] || (GATE[R.pid] = { in: {}, good: 0, open: 0, closed: false, wake: [] });
+    /* the app learns of the stop a moment later; a call it had already lined up in that moment is stopped as well */
+    if (!gateOpen(R) && G.closed && !G.in[k] && Date.now() - G.closedAt < 1500) throw new (o.Err || Error)("나머지 편은 눌러서 만들어요", "RATE_LIMITED");
+    if (gateOpen(R) || G.closed || G.in[k]) return G;
+    for (;;) {
+      if (G.good + G.open < GATE_N) { G.in[k] = 1; G.open++; return G; }
+      if (G.good >= GATE_N) { G.closed = true; G.closedAt = Date.now(); throw new (o.Err || Error)("나머지 편은 눌러서 만들어요", "RATE_LIMITED"); } /* the code this runner pauses on: "나머지 N편은 눌러서 만들 수 있어요" */
+      await new Promise(function (res) { G.wake.push(res); });   /* the five let in are still being written: wait and see */
+      if (gateOpen(R)) return G;
+    }
+  }
+  function gateDone(G, k, ok) { if (!G || !G.in[k] || G.in[k] === 2) return; G.in[k] = 2; G.open--; if (ok) G.good++; var w = G.wake; G.wake = []; w.forEach(function (f) { f(); }); }
   /* 12/10 wait screen, the line under the progress bar (the bundle asks ST.eta(run, store) on every render).
      The shell's text promised "보통 1~2분이면 첫 숏폼이 나와요": wrong for the page-by-page writer, whose first short
      comes with its first scene. Afterwards the rest of the file is estimated from how long the stories written so
@@ -1545,7 +1589,22 @@
     var meta = (o.plan && o.plan.plan ? o.plan : null) || (MEM.last && o.doc && MEM.byDoc && MEM.byDoc[o.doc]) || null;
     if (!meta && MEM.last && LIVE && LIVE.pid === MEM.last.pid) meta = MEM.last;
     var k = (o.ctx && +o.ctx.k) || 0, usd0 = 0;
-    if (meta && meta.read && E.pagePass) return readEpisode(meta, o, k, say);
+    if (meta && meta.read && E.pagePass) {
+      var Rg = READ[meta.pid] || reviveRead(meta, o), G = await gatePass(Rg, k, o), first5 = !!(G.in[k] === 1);
+      for (var tryN = 0; ; tryN++) {
+        try {
+          var dk = await readEpisode(meta, o, k, say);
+          gateDone(G, k, !!(dk && !dk.skip && (dk.cards || []).some(function (c) { return c && c.k === "concept"; })));
+          return dk;
+        } catch (eg) {
+          /* one of the first five: asked again (twice more) before it is given up; a stop by the learner is a stop */
+          var cg = (eg && (eg.code || eg.name)) || "";
+          if (first5 && tryN < 2 && !/CANCEL|Abort|BUDGET|RATE_LIMITED|SESSION|NO_|UNAVAIL/i.test(String(cg)) && !(o.signal && o.signal.aborted)) { say("한 번 더 써 보는 중"); await new Promise(function (r2) { setTimeout(r2, 600); }); continue; }
+          gateDone(G, k, false);
+          throw eg;
+        }
+      }
+    }
     try {
       if (meta && meta.lazy && LAZY[meta.pid]) { /* 1쪽부터 차례로: wait only for this page's own design */
         var L = LAZY[meta.pid], hitL = findEp(meta, k, o.pages || []);
