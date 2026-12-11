@@ -75,6 +75,14 @@ body:hover #nav{opacity:1}
 /* 표지 */
 #p1{justify-content:center}
 #p1 .wm{font-size:200px;line-height:1;margin:6px 0 0}
+.tmx{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:56px}
+.tmx>div{background:var(--gray);border-radius:32px;padding:44px 40px 40px;display:flex;flex-direction:column;min-height:640px}
+.tmx .tmr{margin:0;font-size:26px;font-weight:800;color:var(--blue)}
+.tmx h3{margin:10px 0 0;font-size:64px;font-weight:800;letter-spacing:-1.5px;color:var(--ink)}
+.tmx ul{list-style:none;margin:34px 0 0;padding:28px 0 0;border-top:2px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.tmx li{font-size:30px;font-weight:600;color:var(--body);line-height:1.3}
+.tmx .tmp{margin:auto 0 0;padding-top:30px;font-size:24px;font-weight:700;color:var(--mute)}
+.tmx .tmp b{display:inline-block;margin-left:10px;background:#fff;color:var(--ink);border-radius:999px;padding:8px 20px;font-size:26px}
 #p1 .team{display:flex;gap:16px;margin-top:64px}
 #p1 .team div{background:var(--gray);border-radius:24px;padding:20px 28px}
 #p1 .team p{margin:0;font-size:24px;font-weight:800;color:var(--blue)}#p1 .team h3{margin:4px 0 0;font-size:34px;font-weight:800}
@@ -319,7 +327,7 @@ td b{font-weight:800}
 <div id="stage">
 
 <!-- 1 표지 -->
-<section class="s" id="p1" data-ch="0" data-who="김연주" data-sec="20" data-notes="인사: 네 명이 '이름 + 맡은 일' 5초씩|한 줄로: 강의 PDF가 넘겨 보는 숏폼이 된다">
+<section class="s" id="p1" data-ch="0" data-who="김연주" data-sec="10" data-notes="인사: 서울시립대 경영학부 3조 StudyTok|한 줄로: 강의 PDF가 넘겨 보는 숏폼이 된다">
   <p class="eb a" style="width:fit-content"><b>AI실무활용과스마트비즈니스</b> · 서울시립대학교 경영학부 3조</p>
   <h1 class="wm a" style="--d:1;width:fit-content">StudyT<span class="o">o</span>k</h1>
   <p class="sub a" style="--d:2;font-size:46px;color:var(--ink);font-weight:700;width:fit-content">강의 PDF를 <b style="color:var(--blue)">넘겨 보는 숏폼</b>과 퀴즈로</p>
@@ -331,6 +339,18 @@ td b{font-weight:800}
     <div class="ph a" style="--d:4"><img src="img/app-card-nobar.jpg" alt="StudyTok 개념 카드 화면"></div>
     <div class="float a" style="--d:6;left:60px;top:600px;color:var(--blue)">원문 p.17</div>
     <div class="float a" style="--d:7;right:-70px;top:200px">바로 퀴즈</div>
+  </div>
+</section>
+
+<!-- 1-2 팀원 소개 -->
+<section class="s" id="pteam" data-ch="0" data-who="다같이" data-sec="20" data-notes="네 명이 한 사람씩 '이름 + 맡은 일' 5초씩|발표 순서도 이 순서: 문제·시장 → 경쟁·해결 → 시연·수익 → AI 협업·검증">
+  <p class="eb a"><i>Team.</i> <b>Four of us, one app.</b></p>
+  <h2 class="a" style="--d:1">네 명이 나눠 맡고, <b>AI와 함께</b> 만들었다</h2>
+  <div class="tmx">
+    <div class="a" style="--d:2"><p class="tmr">디자인팀장</p><h3>김연주</h3><ul><li>화면 디자인</li><li>발표 자료</li></ul><p class="tmp">발표<b>문제·시장</b></p></div>
+    <div class="a" style="--d:3"><p class="tmr">사업전략팀장</p><h3>김석휘</h3><ul><li>시장조사</li><li>경쟁 분석</li><li>수익 구조</li></ul><p class="tmp">발표<b>경쟁·해결</b></p></div>
+    <div class="a" style="--d:4"><p class="tmr">운영팀장</p><h3>지현우</h3><ul><li>앱 빌드 · 배포</li><li>AI 엔진</li></ul><p class="tmp">발표<b>시연·수익</b></p></div>
+    <div class="a" style="--d:5"><p class="tmr">기획팀장</p><h3>이유림</h3><ul><li>문제 정의</li><li>사용자 흐름</li><li>시연</li></ul><p class="tmp">발표<b>AI 협업·검증</b></p></div>
   </div>
 </section>
 
@@ -423,7 +443,7 @@ td b{font-weight:800}
 
 
 <!-- 8 작동 방식 -->
-<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="2쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(8·9쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
+<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="3쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(8·9쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
   <p class="eb a"><i>Positioning.</i> <b>Where nobody stood.</b></p>
   <h2 class="a" style="--d:1">손은 숏폼처럼, <b>남는 건 시험 범위</b></h2>
   <div class="row" style="gap:56px;margin-top:40px;flex:1;align-items:flex-start">
