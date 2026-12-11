@@ -75,6 +75,36 @@ body:hover #nav{opacity:1}
 /* 표지 */
 #p1{justify-content:center}
 #p1 .wm{font-size:200px;line-height:1;margin:6px 0 0}
+.pile{width:640px;flex:none;display:flex;flex-direction:column;align-items:center;gap:16px}
+.stk{position:relative;width:650px;height:490px}
+.doc{position:absolute;width:440px;height:220px;background:#fff;border-radius:16px;box-shadow:0 2px 0 #E5E8EB,0 14px 34px rgba(25,31,40,.13);overflow:hidden;rotate:var(--r)}
+.doc .dh{display:flex;align-items:center;justify-content:space-between;padding:10px 18px}
+.doc .dh b{font-size:24px;font-weight:800}
+.doc .dh em{font-style:normal;font-size:16px;font-weight:700;color:var(--mute);background:#fff;border-radius:999px;padding:3px 12px}
+.doc .dl{padding:8px 18px;display:flex;flex-direction:column;gap:5px}
+.doc .sh{margin:0;font-size:15px;font-weight:800;color:var(--ink)}
+.doc .tx{margin:0;font-size:11.5px;line-height:1.45;color:#6B7684}
+.doc .fm{margin:0;font-size:15px;font-weight:600;color:#333D4B;font-family:"Times New Roman",serif;font-style:italic}
+.doc .tb{border-collapse:collapse;font-size:11.5px;color:#333D4B;width:100%}
+.doc .tb th{background:#F2F4F7;font-weight:700;padding:2px 6px!important;text-align:left;border:1px solid #E5E8EB;font-size:11.5px!important;color:#4E5968!important;letter-spacing:0!important}
+.doc .tb td{padding:2px 6px!important;font-size:11.5px!important;border:1px solid #E5E8EB;font-variant-numeric:tabular-nums}
+.pcap{margin:0;font-size:30px;font-weight:700;color:var(--ink)}
+.cty{background:#fff;border:2px solid var(--line);border-radius:24px;padding:16px 34px 18px;display:flex;flex-direction:column;gap:8px}
+.ct0{margin:0 0 2px;font-size:23px;font-weight:700;color:var(--body)}.ct0 b{color:var(--ink)}
+.cb{display:flex;align-items:center;gap:16px;font-size:23px;font-weight:700}
+.cb span{width:90px;color:var(--ink)}.cb b{width:80px;text-align:right;color:var(--blue);font-weight:800}
+.cb i{flex:1;height:18px;background:var(--gray);border-radius:11px;overflow:hidden}
+.cb u{display:block;height:100%;width:0;background:var(--bm);border-radius:11px;transition:width 1s cubic-bezier(.2,.8,.2,1) .2s}
+.cty .cb:nth-of-type(1) u{background:var(--blue)}
+.cty.on u{width:var(--w)}
+.tmx{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:56px}
+.tmx>div{background:var(--gray);border-radius:32px;padding:44px 40px 40px;display:flex;flex-direction:column;min-height:640px}
+.tmx .tmr{margin:0;font-size:26px;font-weight:800;color:var(--blue)}
+.tmx h3{margin:10px 0 0;font-size:64px;font-weight:800;letter-spacing:-1.5px;color:var(--ink)}
+.tmx ul{list-style:none;margin:34px 0 0;padding:28px 0 0;border-top:2px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.tmx li{font-size:30px;font-weight:600;color:var(--body);line-height:1.3}
+.tmx .tmp{margin:auto 0 0;padding-top:30px;font-size:24px;font-weight:700;color:var(--mute)}
+.tmx .tmp b{display:inline-block;margin-left:10px;background:#fff;color:var(--ink);border-radius:999px;padding:8px 20px;font-size:26px}
 #p1 .team{display:flex;gap:16px;margin-top:64px}
 #p1 .team div{background:var(--gray);border-radius:24px;padding:20px 28px}
 #p1 .team p{margin:0;font-size:24px;font-weight:800;color:var(--blue)}#p1 .team h3{margin:4px 0 0;font-size:34px;font-weight:800}
@@ -258,7 +288,7 @@ body:hover #nav{opacity:1}
 .sc .sl{margin:0 0 6px!important;font-size:22px!important;font-weight:800!important;letter-spacing:.3px;opacity:.75}
 .sc p{margin:0;font-size:31px;font-weight:700;line-height:1.3}
 .sa{background:var(--gray);color:var(--body);border-radius:24px;padding:24px 30px;position:relative;height:200px}
-.sa.x p:not(.sl){display:inline;background:linear-gradient(var(--coral),var(--coral)) 0 56%/0% 3px no-repeat;transition:background-size .9s ease .5s}.sc.on .sa.x p:not(.sl){background-size:100% 3px}
+
 .sq{background:#fff;border:3px solid var(--ink);border-radius:24px;padding:20px 30px;color:var(--ink);height:150px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left}
 .so2{background:var(--blue);color:#fff;border-radius:24px;padding:24px 30px;height:150px;box-shadow:0 18px 40px -18px rgba(10,95,196,.6)}
 .sdn{height:36px;display:flex;justify-content:center}
@@ -271,7 +301,7 @@ body:hover #nav{opacity:1}
 .bal{font-size:28px;font-weight:700;color:var(--mute);text-align:center;margin:8px 0 0}
 .uxl{display:flex;flex-direction:column;gap:18px;flex:1}
 .uxl div{display:flex;align-items:center;gap:20px;font-size:32px;font-weight:700;background:var(--gray);border-radius:24px;padding:20px 28px}
-.uxl s{color:var(--mute);font-weight:600;font-size:26px;text-decoration:none;background:linear-gradient(var(--coral),var(--coral)) 0 56%/0% 3px no-repeat;transition:background-size .6s ease .45s}.uxl div.on s{background-size:100% 3px}@media (prefers-reduced-motion:reduce){.sa.x p:not(.sl),.uxl s{transition:none}}
+.uxl s{color:var(--mute);font-weight:600;font-size:26px;text-decoration:none;background:linear-gradient(var(--coral),var(--coral)) 0 56%/0% 3px no-repeat;transition:background-size .6s ease .45s}.uxl div.on s{background-size:100% 3px}@media (prefers-reduced-motion:reduce){.uxl s{transition:none}}
 .uxl b{color:var(--ink)}
 .uxl i{font-style:normal;color:var(--blue);font-weight:900}
 /* 레드팀 */
@@ -313,13 +343,17 @@ td b{font-weight:800}
 .appx .eb{color:var(--blue)}
 .appx h2{font-size:62px}
 .appx td{padding:20px 16px}#p13 td{padding:11px 16px}
+#p4 .tl p{margin:0 0 10px;font-size:24px;font-weight:700;color:var(--ink)}#p4 .tl p b{font-size:44px;font-weight:850;margin-right:10px;letter-spacing:-1px}
+#p4 .tl i{display:block;position:relative;height:26px;background:#fff;border-radius:13px;overflow:visible}#p4 .tl u{display:block;height:100%;border-radius:13px}
+#p4 .tl s{position:absolute;top:-8px;bottom:-8px;width:3px;background:var(--ink);border-radius:2px}
+#p4 .tls{display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:var(--mute);margin-top:-6px}
 </style>
 </head>
 <body>
 <div id="stage">
 
 <!-- 1 표지 -->
-<section class="s" id="p1" data-ch="0" data-who="김연주" data-sec="20" data-notes="인사: 네 명이 '이름 + 맡은 일' 5초씩|한 줄로: 강의 PDF가 넘겨 보는 숏폼이 된다">
+<section class="s" id="p1" data-ch="0" data-who="김연주" data-sec="10" data-notes="인사: 서울시립대 경영학부 3조 StudyTok|한 줄로: 강의 PDF가 넘겨 보는 숏폼이 된다">
   <p class="eb a" style="width:fit-content"><b>AI실무활용과스마트비즈니스</b> · 서울시립대학교 경영학부 3조</p>
   <h1 class="wm a" style="--d:1;width:fit-content">StudyT<span class="o">o</span>k</h1>
   <p class="sub a" style="--d:2;font-size:46px;color:var(--ink);font-weight:700;width:fit-content">강의 PDF를 <b style="color:var(--blue)">넘겨 보는 숏폼</b>과 퀴즈로</p>
@@ -331,6 +365,18 @@ td b{font-weight:800}
     <div class="ph a" style="--d:4"><img src="img/app-card-nobar.jpg" alt="StudyTok 개념 카드 화면"></div>
     <div class="float a" style="--d:6;left:60px;top:600px;color:var(--blue)">원문 p.17</div>
     <div class="float a" style="--d:7;right:-70px;top:200px">바로 퀴즈</div>
+  </div>
+</section>
+
+<!-- 1-2 팀원 소개 -->
+<section class="s" id="pteam" data-ch="0" data-who="다같이" data-sec="20" data-notes="네 명이 한 사람씩 '이름 + 맡은 일' 5초씩|발표 순서도 이 순서: 문제·시장 → 경쟁·해결 → 시연·수익 → AI 협업·검증">
+  <p class="eb a"><i>Team.</i> <b>Four of us, one app.</b></p>
+  <h2 class="a" style="--d:1">네 명이 나눠 맡고, <b>AI와 함께</b> 만들었다</h2>
+  <div class="tmx">
+    <div class="a" style="--d:2"><p class="tmr">디자인팀장</p><h3>김연주</h3><ul><li>화면 디자인</li><li>발표 자료</li></ul><p class="tmp">발표<b>문제·시장</b></p></div>
+    <div class="a" style="--d:3"><p class="tmr">사업전략팀장</p><h3>김석휘</h3><ul><li>시장조사</li><li>경쟁 분석</li><li>수익 구조</li></ul><p class="tmp">발표<b>경쟁·해결</b></p></div>
+    <div class="a" style="--d:4"><p class="tmr">운영팀장</p><h3>지현우</h3><ul><li>앱 빌드 · 배포</li><li>AI 엔진</li></ul><p class="tmp">발표<b>시연·수익</b></p></div>
+    <div class="a" style="--d:5"><p class="tmr">기획팀장</p><h3>이유림</h3><ul><li>문제 정의</li><li>사용자 흐름</li><li>시연</li></ul><p class="tmp">발표<b>AI 협업·검증</b></p></div>
   </div>
 </section>
 
@@ -357,29 +403,35 @@ td b{font-weight:800}
 </section>
 
 <!-- 4 시장 -->
-<section class="s" id="p2" data-ch="1" data-who="김연주" data-sec="45" data-notes="시험 기간 장면: 100쪽 PDF, 손은 릴스로|5분만 → 한 번 보면 평균 21분|미국 대학생 67%가 다시 읽기로 공부 · 영국·스페인도 상위|다시 읽기는 떠올려 보지 않아서 남지 않는다">
+<section class="s" id="p2" data-ch="1" data-who="김연주" data-sec="45" data-notes="시험 기간 장면: 회계원리, 재무관리, 경영통계… 과목마다 100쪽 PDF가 쌓인다|이걸 한 번에 보려니 막막하다 → 손은 릴스로|그래서 우리가 쓰는 공부법은 '다시 읽기': 미국 대학생 67%|미국만이 아니다: 스페인 60%, 영국 48%도 다시 읽기가 상위 (한국 통계는 없어서 해외 조사)|다시 읽기는 떠올려 보지 않아서 남지 않는다">
   <p class="eb a"><i>Problem.</i> <b>Exam week.</b></p>
   <h2 class="a" style="--d:1">100쪽 PDF를 펴면,<br><b class="c">손은 릴스로</b> 간다</h2>
-  <div class="row" style="flex:1;align-items:center;gap:160px;margin-top:10px">
-    <div class="ring a" style="--d:2">
-      <svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="none" stroke="#F2F4F7" stroke-width="22"/><text x="0" y="0" fill="none"></text>
-      <circle id="clk" class="arc" cx="100" cy="100" r="86" fill="none" stroke="#F04452" stroke-width="22" stroke-linecap="round" stroke-dasharray="540.35" stroke-dashoffset="495.3"/></svg>
-      <div class="ct"><p style="font-size:34px;font-weight:700;color:var(--body)" id="clkL">“딱 5분만”</p><p class="big" style="color:var(--coral);font-size:160px;line-height:1.12"><span id="clkN">5</span><span style="font-size:80px">분</span></p><p style="font-size:22px;font-weight:700;color:var(--mute)">한 바퀴 = 60분</p></div>
+  <div class="row" style="flex:1;align-items:center;gap:70px;margin:0 0 34px">
+    <div class="pile">
+      <div class="stk"><div class="doc a" style="--d:2;--r:-3deg;left:20px;top:0px"><div class="dh" style="background:#F3EEFB"><b style="color:#6B4FBB">원가회계</b><em>p.112</em></div><div class="dl"><p class="sh">제5장 개별원가계산</p><table class="tb"><tr><th>작업</th><th>직접재료비</th><th>직접노무비</th><th>제조간접비</th></tr><tr><td>#101</td><td>420,000</td><td>310,000</td><td>186,000</td></tr><tr><td>#102</td><td>275,000</td><td>198,000</td><td>118,800</td></tr></table></div></div><div class="doc a" style="--d:3;--r:2deg;left:58px;top:50px"><div class="dh" style="background:#FFF4E5"><b style="color:#D9730D">마케팅원론</b><em>p.87</em></div><div class="dl"><p class="sh">제7장 시장세분화·표적시장·포지셔닝</p><p class="tx">시장세분화(segmentation)는 욕구와 반응이 비슷한 소비자 집단으로 시장을 나누는 과정이다. 인구통계적·지리적·심리적·행동적 변수가 쓰이며, 각 세분시장의 규모와 성장성, 구조적 매력도, 기업의 목표와 자원을 함께 평가한다.</p></div></div><div class="doc a" style="--d:4;--r:-2deg;left:96px;top:100px"><div class="dh" style="background:#EEF7EE"><b style="color:#1E8A3E">경영통계</b><em>p.64</em></div><div class="dl"><p class="sh">제4장 확률분포와 표본추출</p><p class="fm">σ² = Σ(xᵢ − μ)² / N &nbsp;&nbsp; Z = (X̄ − μ) / (σ/√n)</p><p class="tx">표본평균의 분포는 n이 충분히 크면 정규분포에 가까워진다(중심극한정리).</p></div></div><div class="doc a" style="--d:5;--r:1.5deg;left:134px;top:150px"><div class="dh" style="background:#E8F0FB"><b style="color:#0A5FC4">재무관리</b><em>p.143</em></div><div class="dl"><p class="sh">제6장 자본예산</p><p class="fm">NPV = Σ CFₜ / (1 + r)ᵗ − C₀ &nbsp;&nbsp; IRR: NPV = 0</p><p class="tx">투자안의 순현재가치가 0보다 크면 채택한다. 상호배타적 투자안에서는 NPV법과 IRR법의 결론이 다를 수 있다.</p></div></div><div class="doc a" style="--d:6;--r:-1deg;left:172px;top:190px;width:470px;height:300px"><div class="dh" style="background:#FFEEF0"><b style="color:#F04452">회계원리</b><em>1 / 100쪽</em></div><div class="dl"><p class="sh">제3장 거래의 분개와 전기</p><p class="tx">거래가 발생하면 차변과 대변에 같은 금액을 기록한다(복식부기). 분개한 내용은 총계정원장의 각 계정에 옮겨 적는다.</p><table class="tb"><tr><th>일자</th><th>차변</th><th></th><th>대변</th><th></th></tr><tr><td>3/2</td><td>현금</td><td>1,000,000</td><td>자본금</td><td>1,000,000</td></tr><tr><td>3/5</td><td>비품</td><td>300,000</td><td>현금</td><td>300,000</td></tr><tr><td>3/9</td><td>외상매출금</td><td>450,000</td><td>매출</td><td>450,000</td></tr><tr><td>3/12</td><td>급여</td><td>200,000</td><td>현금</td><td>200,000</td></tr><tr><td>3/20</td><td>현금</td><td>250,000</td><td>외상매출금</td><td>250,000</td></tr></table></div></div></div>
+      <p class="pcap a" style="--d:7">시험 범위가 <b>한꺼번에</b> 쌓이면, <b style="color:var(--coral)">막막하다</b></p>
     </div>
-    <div class="col" style="gap:30px;flex:1;margin-top:-60px">
-      <div data-f="1"><p class="lab" style="font-size:44px;color:var(--ink);font-weight:800">“5분만” → <span style="color:var(--coral)">평균 21분</span></p><p class="lab" style="font-size:28px;margin-top:8px">“5분만 보고 공부하자”가 지켜지지 않는다</p></div>
-      <div data-f="2" class="card" style="flex-direction:row;align-items:center;gap:64px;padding:34px 70px 34px 56px">
-        <svg width="190" height="190" viewBox="0 0 42 42" style="flex:none;transform:rotate(-90deg)"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#E5E8EB" stroke-width="6"/><circle class="arc donut" cx="21" cy="21" r="15.9" fill="none" stroke="#0A5FC4" stroke-width="6" stroke-dasharray="100" stroke-dashoffset="100" data-v="67"/></svg>
-        <div><p class="big cnt" data-to="67" data-suf="%" style="font-size:120px">0%</p><p class="lab">미국 대학생 67%가<br><b style="color:var(--ink)">“다시 읽기”로 공부한다</b></p></div>
+    <div class="col" style="gap:18px;flex:1;max-width:820px;margin-top:-20px">
+      <div data-f="1"><p class="lab" style="font-size:38px;color:var(--ink);font-weight:800">그래서 공부법은 <span style="color:var(--blue)">“다시 읽기”</span></p><p class="lab" style="font-size:25px;margin-top:6px">펴 놓고 처음부터 또 읽는다</p></div>
+      <div data-f="1" class="card" style="flex-direction:row;align-items:center;gap:40px;padding:22px 44px 22px 36px;border-radius:26px">
+        <svg width="120" height="120" viewBox="0 0 42 42" style="flex:none;transform:rotate(-90deg)"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#E5E8EB" stroke-width="6"/><circle class="arc donut" cx="21" cy="21" r="15.9" fill="none" stroke="#0A5FC4" stroke-width="6" stroke-dasharray="100" stroke-dashoffset="100" data-v="67"/></svg>
+        <div><p class="big cnt" data-to="67" data-suf="%" style="font-size:80px;letter-spacing:-4px">0%</p><p class="lab" style="font-size:26px">미국 대학생 67%가<br><b style="color:var(--ink)">“다시 읽기”로 공부한다</b></p></div>
+      </div>
+      <div data-f="2" class="cty">
+        <p class="ct0">미국만이 아니다 · 다시 읽기가 <b>상위 공부법</b></p>
+        <div class="cb"><span>미국</span><i><u style="--w:67%"></u></i><b>67%</b></div>
+        <div class="cb"><span>스페인</span><i><u style="--w:60%"></u></i><b>60%</b></div>
+        <div class="cb"><span>영국</span><i><u style="--w:48%"></u></i><b>48%</b></div>
       </div>
     </div>
   </div>
   <div class="so" data-f="3"><span>그래서</span>읽기만 반복하면 떠올려 보지 않아서, 남지 않는다</div>
-  <p class="src">21분: 컨슈머인사이트 2025 상반기, 14세 이상 3,151명 · 67%: Kahoot! 2024, 미국 대학생 1,013명 (영국 48%·스페인 60%도 다시 읽기 상위, Fergus 외 2021)</p>
+  <p class="src">과목명은 경영학부 전공 예시 · 67%: Kahoot! 2024, 미국 대학생 1,013명 · 스페인 60%·영국 48%: Fergus 외 2021 (조사가 달라 직접 비교는 아님) · 한국 대학생 통계는 찾지 못해 해외 조사 인용</p>
 </section>
 
+
 <!-- 3 아이디어 -->
-<section class="s" id="p4" data-ch="1" data-who="김연주" data-sec="55" data-notes="숏폼은 이미 습관: 91.7%가 보고, 20대는 하루 49분|이 시간을 공부로 돌린다|시장은 계산식으로: 536만(중복 포함 상한) → 88만(30% 가정) → 893명(10% 가정)|금액은 크레딧 팩 4,900원을 시험마다 1번(연 4번) 산다고 가정 → 1,051억 · 172억 · 첫해 88만 원|첫해는 우리 학교부터">
+<section class="s" id="p4" data-ch="1" data-who="김연주" data-sec="55" data-notes="숏폼은 이미 습관: 91.7%가 보고, 20대는 하루 49분|게다가 한 번 켜면 평균 21분: “5분만”이 안 지켜진다|이 시간을 공부로 돌린다|시장은 계산식으로: 536만(중복 포함 상한) → 88만(30% 가정) → 893명(10% 가정)|금액은 크레딧 팩 4,900원을 시험마다 1번(연 4번) 산다고 가정 → 1,051억 · 172억 · 첫해 88만 원|첫해는 우리 학교부터">
   <p class="eb a"><i>Market.</i> <b>A habit, then a target.</b></p>
   <h2 class="a" style="--d:1">숏폼은 이미 습관, <b>첫해는 우리 학교부터</b></h2>
   <div class="row" style="flex:1;gap:44px;margin:44px 0 40px;align-items:stretch">
@@ -388,8 +440,10 @@ td b{font-weight:800}
         <div class="waf" id="waf" style="grid-template-columns:repeat(10,1fr);gap:5px;width:180px;flex:none"></div>
         <div style="min-width:0"><p class="big cnt" data-to="91.7" data-dec="1" data-suf="%" style="font-size:88px;white-space:nowrap">0%</p><p class="lab" style="font-size:27px">동영상 이용자 중<br><b style="color:var(--ink)">숏폼을 보는 사람</b></p></div>
       </div>
-      <div class="card soft a" style="--d:3;flex:1;justify-content:center">
-        <p class="big" style="font-size:110px"><span class="cnt" data-to="49">0</span><span style="font-size:56px">분</span></p><p class="lab" style="font-size:27px">20대가 <b style="color:var(--ink)">하루에</b> 보는 숏폼 (2026)</p><p class="lab" style="font-size:27px;margin-top:14px;color:var(--blue);font-weight:800">일주일이면 약 6시간</p>
+      <div class="card soft a" style="--d:3;flex:1;justify-content:center;gap:22px;padding:30px 40px">
+        <div class="tl"><p><b style="color:var(--blue)">49분</b> 20대 하루 숏폼</p><i><u style="width:81.7%;background:var(--blue)"></u></i></div>
+        <div class="tl"><p><b style="color:var(--coral)">21분</b> 한 번 켜면 평균 <span style="color:var(--mute)">(“5분만” → 21분)</span></p><i><u style="width:35%;background:var(--coral)"></u></i></div>
+        <div class="tls"><span>0</span><span>30분</span><span>60분</span></div>
       </div>
     </div>
     <div class="fun">
@@ -398,7 +452,7 @@ td b{font-weight:800}
       <p data-f="3" style="margin:6px 0 -6px;font-size:22px;font-weight:800;color:var(--mute)">첫해 거점은 따로 계산 ↓</p><div data-f="3" class="fl" style="width:68%;background:var(--blue);color:#fff"><span class="ft" style="color:#fff">SOM</span><div><p class="fn"><span class="cnt" data-to="893">0</span>명 <span class="chip ass" style="background:#fff">10% 가정</span></p><p class="fd" style="color:#DCE8FA">첫해 서울시립대 재학생 8,927명의 10%</p><p class="fm" style="color:#fff">유료 5% 45명 → 연 약 88만 원</p></div></div>
     </div>
   </div>
-  <p class="src">91.7%: 과기정통부·NIA 2025 스마트폰 과의존 실태조사 · 49분: CJ메조미디어 타겟 리포트 2026, 20대 215명(2025년 54분) · 교육부 2026 교육기본통계 · 대학알리미 2026 상반기 · 국가기술자격 통계연보 · 30%·10%는 일부러 작게 잡은 추정치 · 금액 = 인원 × 연 19,600원(4,900원 팩 × 시험 4번, 가정) · 유료 5%: 구독 앱 중앙값 2.0%(RevenueCat 2026)~듀오링고 9.0% 사이</p>
+  <p class="src">91.7%: 과기정통부·NIA 2025 스마트폰 과의존 실태조사 · 49분: CJ메조미디어 타겟 리포트 2026, 20대 215명(2025년 54분) · 21분: 컨슈머인사이트 2025 상반기, 14세 이상 3,151명 · 교육부 2026 교육기본통계 · 대학알리미 2026 상반기 · 국가기술자격 통계연보 · 30%·10%는 일부러 작게 잡은 추정치 · 금액 = 인원 × 연 19,600원(4,900원 팩 × 시험 4번, 가정) · 유료 5%: 구독 앱 중앙값 2.0%(RevenueCat 2026)~듀오링고 9.0% 사이</p>
 </section>
 
 
@@ -423,7 +477,7 @@ td b{font-weight:800}
 
 
 <!-- 8 작동 방식 -->
-<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="2쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(8·9쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
+<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="3쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(8·9쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
   <p class="eb a"><i>Positioning.</i> <b>Where nobody stood.</b></p>
   <h2 class="a" style="--d:1">손은 숏폼처럼, <b>남는 건 시험 범위</b></h2>
   <div class="row" style="gap:56px;margin-top:40px;flex:1;align-items:flex-start">
@@ -660,9 +714,6 @@ const hooks={
  p3(s,k){if(k)return;const A=[...document.querySelectorAll('#fdA .fr')],B=[...document.querySelectorAll('#fdB .fr')];const lt=s.querySelectorAll('.lt');lt.forEach(e=>e.classList.remove('on'));
   const set=(L,n)=>L.forEach((f,j)=>f.style.transform=`translateY(${(j-n)*100}%)`);set(A,0);set(B,0);clearTimeout(s._t);
   let n=0;const tick=()=>{if(!s.classList.contains('cur'))return;n++;set(A,n);set(B,n);if(n<4)s._t=setTimeout(tick,reduce?0:800);else s._t=setTimeout(()=>lt.forEach(e=>e.classList.add('on')),500)};s._t=setTimeout(tick,reduce?0:1300)},
- p2(s,k){const c=document.getElementById('clk'),n=document.getElementById('clkN'),l=document.getElementById('clkL');const C=540.35;
-  if(k>=1){c.style.strokeDashoffset=C*(1-21/60);l.textContent='한 번 켜면 평균';if(!n._go){n._go=1;let v=5;const it=setInterval(()=>{v++;n.textContent=v;if(v>=21)clearInterval(it)},70)}}
-  else{c.style.strokeDashoffset=C*(1-5/60);n.textContent=5;n._go=0;l.textContent='“딱 5분만”'}},
  p4(s,k){const w=document.getElementById('waf');if(!w.children.length)w.innerHTML='<i></i>'.repeat(100);
   if(k===0)[...w.children].forEach((c,j)=>{c.classList.remove('f');setTimeout(()=>{if(j<92)c.classList.add('f')},300+j*12)})}
 };
