@@ -75,20 +75,25 @@ body:hover #nav{opacity:1}
 /* 표지 */
 #p1{justify-content:center}
 #p1 .wm{font-size:200px;line-height:1;margin:6px 0 0}
-.pile{width:720px;flex:none;display:flex;flex-direction:column;align-items:center;gap:22px}
-.stk{position:relative;width:660px;height:470px}
-.doc{position:absolute;width:460px;height:250px;background:#fff;border-radius:18px;box-shadow:0 2px 0 #E5E8EB,0 18px 40px rgba(25,31,40,.12);overflow:hidden;rotate:var(--r)}
-.doc .dh{display:flex;align-items:center;justify-content:space-between;padding:16px 22px}
-.doc .dh b{font-size:30px;font-weight:800}
-.doc .dh em{font-style:normal;font-size:20px;font-weight:700;color:var(--mute);background:#fff;border-radius:999px;padding:4px 14px}
-.doc .dl{padding:16px 24px;display:flex;flex-direction:column;gap:12px}
-.doc .dl i{display:block;height:11px;border-radius:6px;background:#E9ECF0}
-.pcap{margin:0;font-size:34px;font-weight:700;color:var(--ink)}
-.cty{background:#fff;border:2px solid var(--line);border-radius:28px;padding:22px 40px 24px;display:flex;flex-direction:column;gap:12px}
-.ct0{margin:0 0 4px;font-size:26px;font-weight:700;color:var(--body)}.ct0 b{color:var(--ink)}
-.cb{display:flex;align-items:center;gap:18px;font-size:26px;font-weight:700}
+.pile{width:640px;flex:none;display:flex;flex-direction:column;align-items:center;gap:16px}
+.stk{position:relative;width:650px;height:490px}
+.doc{position:absolute;width:440px;height:220px;background:#fff;border-radius:16px;box-shadow:0 2px 0 #E5E8EB,0 14px 34px rgba(25,31,40,.13);overflow:hidden;rotate:var(--r)}
+.doc .dh{display:flex;align-items:center;justify-content:space-between;padding:10px 18px}
+.doc .dh b{font-size:24px;font-weight:800}
+.doc .dh em{font-style:normal;font-size:16px;font-weight:700;color:var(--mute);background:#fff;border-radius:999px;padding:3px 12px}
+.doc .dl{padding:8px 18px;display:flex;flex-direction:column;gap:5px}
+.doc .sh{margin:0;font-size:15px;font-weight:800;color:var(--ink)}
+.doc .tx{margin:0;font-size:11.5px;line-height:1.45;color:#6B7684}
+.doc .fm{margin:0;font-size:15px;font-weight:600;color:#333D4B;font-family:"Times New Roman",serif;font-style:italic}
+.doc .tb{border-collapse:collapse;font-size:11.5px;color:#333D4B;width:100%}
+.doc .tb th{background:#F2F4F7;font-weight:700;padding:2px 6px!important;text-align:left;border:1px solid #E5E8EB;font-size:11.5px!important;color:#4E5968!important;letter-spacing:0!important}
+.doc .tb td{padding:2px 6px!important;font-size:11.5px!important;border:1px solid #E5E8EB;font-variant-numeric:tabular-nums}
+.pcap{margin:0;font-size:30px;font-weight:700;color:var(--ink)}
+.cty{background:#fff;border:2px solid var(--line);border-radius:24px;padding:16px 34px 18px;display:flex;flex-direction:column;gap:8px}
+.ct0{margin:0 0 2px;font-size:23px;font-weight:700;color:var(--body)}.ct0 b{color:var(--ink)}
+.cb{display:flex;align-items:center;gap:16px;font-size:23px;font-weight:700}
 .cb span{width:90px;color:var(--ink)}.cb b{width:80px;text-align:right;color:var(--blue);font-weight:800}
-.cb i{flex:1;height:22px;background:var(--gray);border-radius:11px;overflow:hidden}
+.cb i{flex:1;height:18px;background:var(--gray);border-radius:11px;overflow:hidden}
 .cb u{display:block;height:100%;width:0;background:var(--bm);border-radius:11px;transition:width 1s cubic-bezier(.2,.8,.2,1) .2s}
 .cty .cb:nth-of-type(1) u{background:var(--blue)}
 .cty.on u{width:var(--w)}
@@ -397,16 +402,16 @@ td b{font-weight:800}
 <section class="s" id="p2" data-ch="1" data-who="김연주" data-sec="45" data-notes="시험 기간 장면: 회계원리, 재무관리, 경영통계… 과목마다 100쪽 PDF가 쌓인다|이걸 한 번에 보려니 막막하다 → 손은 릴스로|그래서 우리가 쓰는 공부법은 '다시 읽기': 미국 대학생 67%|미국만이 아니다: 스페인 60%, 영국 48%도 다시 읽기가 상위 (한국 통계는 없어서 해외 조사)|다시 읽기는 떠올려 보지 않아서 남지 않는다">
   <p class="eb a"><i>Problem.</i> <b>Exam week.</b></p>
   <h2 class="a" style="--d:1">100쪽 PDF를 펴면,<br><b class="c">손은 릴스로</b> 간다</h2>
-  <div class="row" style="flex:1;align-items:center;gap:80px;margin-top:10px">
+  <div class="row" style="flex:1;align-items:center;gap:70px;margin:0 0 34px">
     <div class="pile">
-      <div class="stk"><div class="doc a" style="--d:2;--r:-3deg;left:30px;top:0px"><div class="dh" style="background:#F3EEFB"><b style="color:#6B4FBB">원가회계</b></div><div class="dl"><i style="width:92%"></i><i style="width:78%"></i><i style="width:88%"></i><i style="width:64%"></i><i style="width:90%"></i><i style="width:72%"></i><i style="width:84%"></i><i style="width:58%"></i></div></div><div class="doc a" style="--d:3;--r:2deg;left:72px;top:58px"><div class="dh" style="background:#FFF4E5"><b style="color:#D9730D">마케팅원론</b></div><div class="dl"><i style="width:92%"></i><i style="width:78%"></i><i style="width:88%"></i><i style="width:64%"></i><i style="width:90%"></i><i style="width:72%"></i><i style="width:84%"></i><i style="width:58%"></i></div></div><div class="doc a" style="--d:4;--r:-2deg;left:114px;top:116px"><div class="dh" style="background:#EEF7EE"><b style="color:#1E8A3E">경영통계</b></div><div class="dl"><i style="width:92%"></i><i style="width:78%"></i><i style="width:88%"></i><i style="width:64%"></i><i style="width:90%"></i><i style="width:72%"></i><i style="width:84%"></i><i style="width:58%"></i></div></div><div class="doc a" style="--d:5;--r:1.5deg;left:156px;top:174px"><div class="dh" style="background:#E8F0FB"><b style="color:#0A5FC4">재무관리</b></div><div class="dl"><i style="width:92%"></i><i style="width:78%"></i><i style="width:88%"></i><i style="width:64%"></i><i style="width:90%"></i><i style="width:72%"></i><i style="width:84%"></i><i style="width:58%"></i></div></div><div class="doc a" style="--d:6;--r:-1deg;left:198px;top:232px"><div class="dh" style="background:#FFEEF0"><b style="color:#F04452">회계원리</b><em>1 / 100쪽</em></div><div class="dl"><i style="width:92%"></i><i style="width:78%"></i><i style="width:88%"></i><i style="width:64%"></i><i style="width:90%"></i><i style="width:72%"></i><i style="width:84%"></i><i style="width:58%"></i></div></div></div>
+      <div class="stk"><div class="doc a" style="--d:2;--r:-3deg;left:20px;top:0px"><div class="dh" style="background:#F3EEFB"><b style="color:#6B4FBB">원가회계</b><em>p.112</em></div><div class="dl"><p class="sh">제5장 개별원가계산</p><table class="tb"><tr><th>작업</th><th>직접재료비</th><th>직접노무비</th><th>제조간접비</th></tr><tr><td>#101</td><td>420,000</td><td>310,000</td><td>186,000</td></tr><tr><td>#102</td><td>275,000</td><td>198,000</td><td>118,800</td></tr></table></div></div><div class="doc a" style="--d:3;--r:2deg;left:58px;top:50px"><div class="dh" style="background:#FFF4E5"><b style="color:#D9730D">마케팅원론</b><em>p.87</em></div><div class="dl"><p class="sh">제7장 시장세분화·표적시장·포지셔닝</p><p class="tx">시장세분화(segmentation)는 욕구와 반응이 비슷한 소비자 집단으로 시장을 나누는 과정이다. 인구통계적·지리적·심리적·행동적 변수가 쓰이며, 각 세분시장의 규모와 성장성, 구조적 매력도, 기업의 목표와 자원을 함께 평가한다.</p></div></div><div class="doc a" style="--d:4;--r:-2deg;left:96px;top:100px"><div class="dh" style="background:#EEF7EE"><b style="color:#1E8A3E">경영통계</b><em>p.64</em></div><div class="dl"><p class="sh">제4장 확률분포와 표본추출</p><p class="fm">σ² = Σ(xᵢ − μ)² / N &nbsp;&nbsp; Z = (X̄ − μ) / (σ/√n)</p><p class="tx">표본평균의 분포는 n이 충분히 크면 정규분포에 가까워진다(중심극한정리).</p></div></div><div class="doc a" style="--d:5;--r:1.5deg;left:134px;top:150px"><div class="dh" style="background:#E8F0FB"><b style="color:#0A5FC4">재무관리</b><em>p.143</em></div><div class="dl"><p class="sh">제6장 자본예산</p><p class="fm">NPV = Σ CFₜ / (1 + r)ᵗ − C₀ &nbsp;&nbsp; IRR: NPV = 0</p><p class="tx">투자안의 순현재가치가 0보다 크면 채택한다. 상호배타적 투자안에서는 NPV법과 IRR법의 결론이 다를 수 있다.</p></div></div><div class="doc a" style="--d:6;--r:-1deg;left:172px;top:190px;width:470px;height:300px"><div class="dh" style="background:#FFEEF0"><b style="color:#F04452">회계원리</b><em>1 / 100쪽</em></div><div class="dl"><p class="sh">제3장 거래의 분개와 전기</p><p class="tx">거래가 발생하면 차변과 대변에 같은 금액을 기록한다(복식부기). 분개한 내용은 총계정원장의 각 계정에 옮겨 적는다.</p><table class="tb"><tr><th>일자</th><th>차변</th><th></th><th>대변</th><th></th></tr><tr><td>3/2</td><td>현금</td><td>1,000,000</td><td>자본금</td><td>1,000,000</td></tr><tr><td>3/5</td><td>비품</td><td>300,000</td><td>현금</td><td>300,000</td></tr><tr><td>3/9</td><td>외상매출금</td><td>450,000</td><td>매출</td><td>450,000</td></tr><tr><td>3/12</td><td>급여</td><td>200,000</td><td>현금</td><td>200,000</td></tr><tr><td>3/20</td><td>현금</td><td>250,000</td><td>외상매출금</td><td>250,000</td></tr></table></div></div></div>
       <p class="pcap a" style="--d:7">시험 범위가 <b>한꺼번에</b> 쌓이면, <b style="color:var(--coral)">막막하다</b></p>
     </div>
-    <div class="col" style="gap:24px;flex:1;margin-top:-30px">
-      <div data-f="1"><p class="lab" style="font-size:44px;color:var(--ink);font-weight:800">그래서 공부법은 <span style="color:var(--blue)">“다시 읽기”</span></p><p class="lab" style="font-size:28px;margin-top:8px">펴 놓고 처음부터 또 읽는다</p></div>
-      <div data-f="1" class="card" style="flex-direction:row;align-items:center;gap:52px;padding:28px 56px 28px 46px">
-        <svg width="160" height="160" viewBox="0 0 42 42" style="flex:none;transform:rotate(-90deg)"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#E5E8EB" stroke-width="6"/><circle class="arc donut" cx="21" cy="21" r="15.9" fill="none" stroke="#0A5FC4" stroke-width="6" stroke-dasharray="100" stroke-dashoffset="100" data-v="67"/></svg>
-        <div><p class="big cnt" data-to="67" data-suf="%" style="font-size:104px">0%</p><p class="lab">미국 대학생 67%가<br><b style="color:var(--ink)">“다시 읽기”로 공부한다</b></p></div>
+    <div class="col" style="gap:18px;flex:1;max-width:820px;margin-top:-20px">
+      <div data-f="1"><p class="lab" style="font-size:38px;color:var(--ink);font-weight:800">그래서 공부법은 <span style="color:var(--blue)">“다시 읽기”</span></p><p class="lab" style="font-size:25px;margin-top:6px">펴 놓고 처음부터 또 읽는다</p></div>
+      <div data-f="1" class="card" style="flex-direction:row;align-items:center;gap:40px;padding:22px 44px 22px 36px;border-radius:26px">
+        <svg width="120" height="120" viewBox="0 0 42 42" style="flex:none;transform:rotate(-90deg)"><circle cx="21" cy="21" r="15.9" fill="none" stroke="#E5E8EB" stroke-width="6"/><circle class="arc donut" cx="21" cy="21" r="15.9" fill="none" stroke="#0A5FC4" stroke-width="6" stroke-dasharray="100" stroke-dashoffset="100" data-v="67"/></svg>
+        <div><p class="big cnt" data-to="67" data-suf="%" style="font-size:80px;letter-spacing:-4px">0%</p><p class="lab" style="font-size:26px">미국 대학생 67%가<br><b style="color:var(--ink)">“다시 읽기”로 공부한다</b></p></div>
       </div>
       <div data-f="2" class="cty">
         <p class="ct0">미국만이 아니다 · 다시 읽기가 <b>상위 공부법</b></p>
