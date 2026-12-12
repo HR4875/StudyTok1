@@ -44,11 +44,14 @@
      file = one unit) is a single group with no numbers made up for it. */
   var UNIT_KO = /(?:^|[\s\[(])(?:제\s*)?(\d{1,2})\s*(장|강|단원|주차)(?=[\s.:·\-\])]|$)[\s.:·\-\])]*([^\n]{0,28})/;
   var UNIT_EN = /(?:^|[\s\[(])(chapter|ch\.?|unit|lecture|lec\.?|part|week)\s*(\d{1,2})(?=[\s.:·\-\])]|$)[\s.:·\-\])]*([^\n]{0,28})/i;
+  /* ① ② … section headings (12/13 owner: AI 단어 200 PDF, "단원 나누고") */
+  var UNIT_CI = /(?:^|\n)\s*([\u2460-\u2473])\s*([^\n]{2,40})/;
   var EN_KO = { chapter: "장", ch: "장", unit: "단원", lecture: "강", lec: "강", part: "부", week: "주차" };
   function unitAt(text) {
     var all = String(text || ""), head = all.slice(0, 140);
     if ((all.match(new RegExp(UNIT_KO.source, "g")) || []).length + (all.match(new RegExp(UNIT_EN.source, "gi")) || []).length > 3) return null;   /* a contents page lists them all */
     var m = UNIT_KO.exec(head); if (m) return { n: +m[1], w: m[2], t: plain(m[3]).replace(/[|│].*$/, "").trim() };
+    if ((all.match(/(?:^|\n)\s*[\u2460-\u2473]\s*\S/g) || []).length <= 3) { m = UNIT_CI.exec(head); if (m) return { n: m[1], w: "", t: plain(m[2]).replace(/\(\s*\d+\s*개\s*\)\s*$/, "").replace(/[|│].*$/, "").trim().slice(0, 28) }; }
     m = UNIT_EN.exec(head); if (m) return { n: +m[2], w: EN_KO[m[1].toLowerCase().replace(".", "")] || "장", t: plain(m[3]).replace(/[|│].*$/, "").trim() };
     return null;
   }
@@ -216,9 +219,7 @@
     return head +
       (many ? '<div class="tgsc-chips" role="group" aria-label="단원으로 이동"><button type="button" class="on" data-go="">전체</button>' + ch.units.map(function (u) { return '<button type="button" data-go="' + esc(u.key) + '">' + esc(u.label || "기타") + "</button>"; }).join("") + "</div>" : "") +
       ch.units.map(function (u) {
-        var cl = '<button type="button" class="tgsc-clb" aria-expanded="false">배울 개념 ' + u.items.length + "</button>";
-        var list = '<ol class="tgsc-cl" hidden>' + u.items.map(function (it) { return "<li" + (it.s.wait ? ' class="w"' : "") + '><button type="button" data-sid="' + esc(it.sid || "") + '" data-k="' + it.k + '" data-at="' + (it.s.at || 0) + '">' + esc(it.s.name || it.s.title || "쇼츠") + (it.s.wait ? "<i>아직 안 만듦</i>" : "") + "</button></li>"; }).join("") + "</ol>";
-        return '<section class="tgsc-sec" data-u="' + esc(u.key) + '">' + "<h2><b>" + esc(u.label || (many ? "기타" : "전체")) + "</b><span>" + esc(u.title || "") + "</span>" + cl + "</h2>" + list + '<div class="tgsc-grid">' + u.items.map(function (it, i) { return thumb(ch, it, i); }).join("") + "</div></section>";
+        return '<section class="tgsc-sec" data-u="' + esc(u.key) + '">' + (many || u.label ? "<h2><b>" + esc(u.label || "기타") + "</b><span>" + esc(u.title || "") + "</span></h2>" : "") + '<div class="tgsc-grid">' + u.items.map(function (it, i) { return thumb(ch, it, i); }).join("") + "</div></section>";
       }).join("") +
       (!ch.units.length ? '<div class="tgsc-empty"><b>아직 쇼츠가 없어요</b><span>만들어지는 대로 여기에 떠요</span></div>' : "") +
       (ch.mine ? '<p class="tgsc-foot"><button type="button" class="tgsc-mng">채널 관리 · 지우기</button></p>' : "");
@@ -312,10 +313,6 @@
         if (e.target.closest(".tgsc-play") && curCh && curCh.first) { open(curCh.first.sid || curCh.sid, curCh.first.k, 0); return; }
         if (e.target.closest(".tgsc-mng") && curCh) { passS = curCh.sid; location.hash = "#s-" + curCh.sid; return; }
         if (e.target.closest(".tgsc-ren") && curCh) { renameBox(curCh); return; }
-        var clb = e.target.closest(".tgsc-clb");
-        if (clb) { var ol = clb.closest(".tgsc-sec").querySelector(".tgsc-cl"); ol.hidden = !ol.hidden; clb.setAttribute("aria-expanded", ol.hidden ? "false" : "true"); return; }
-        var li = e.target.closest(".tgsc-cl button");
-        if (li && curCh) { open(li.dataset.sid || curCh.sid, +li.dataset.k, +li.dataset.at); return; }
         if (e.target.closest(".tgsc-all") && curCh) { makeAll(curCh); return; }
         var cb = e.target.closest(".tgsc-chips button");
         if (cb) {
