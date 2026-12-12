@@ -2138,7 +2138,8 @@
     const lines = sc.lines.map((l, k) => `<p class="ln${l.tone ? ' t-' + l.tone : ''}" data-a="${l.tone === 'red' || l.tone === 'big' ? 'slam' : 'cap'}" style="--d:${Math.round(tL + k * RD_STEP)}ms">${inline(l.t)}</p>`).join('');
     const tN = Math.max(tL + nL * RD_STEP, vis ? tV + 700 : 0) + 160;
     const notes = (sc.notes || []).slice(0, 3).map((g, k) => `<p class="nt" data-a="fade" style="--d:${Math.round(tN + k * 160)}ms"><b>${esc(g.w)}</b><span>${esc(g.t)}</span></p>`).join('');
-    const foot = notes ? `<div class="rd-notes" aria-label="낱말 풀이" data-a="fade" style="--d:${Math.round(tN - 60)}ms;--t:360ms">${notes}</div>` : '';
+    const foot = '';
+    const notesHTML = notes ? `<div class="rd-notes" aria-label="낱말 풀이" data-a="fade" style="--d:${Math.round(tN - 60)}ms;--t:360ms">${notes}</div>` : '';
     ctx.entranceEnd = Math.max(tL + nL * RD_STEP, vis ? tV + 1100 : 0, notes ? tN + 320 : 0) + 420;
     const pips = sh.sn && sh.sn[1] > 1 ? `<div class="rd-pg" aria-label="장면 ${sh.sn[0]} / ${sh.sn[1]}">${Array.from({ length: sh.sn[1] }, (_, k) => `<i class="${k + 1 === sh.sn[0] ? 'on' : k + 1 < sh.sn[0] ? 'did' : ''}"></i>`).join('')}</div>` : '';
     const pg = sh.src && sh.src.p ? 'p.' + sh.src.p : '';
@@ -2148,8 +2149,12 @@
     const stage = vis ? `<div class="rd-stage vt-${sc.v.type}${bare ? ' bare' : ''}">${introHTML}<div class="rd-in${pk >= 0 ? ' punch' : ''}"${pk >= 0 ? ` style="--pd:${Math.round(tL + pk * RD_STEP + 30)}ms"` : ''}>${vis}</div></div>` : '';
     const text = nL ? `<div class="rd-text n${Math.min(nL, 9)}">${lines}</div>` : '';
     /* the concept and its one-line meaning stay under the captions for the whole story */
-    const cx = sh.cname ? `<div class="rd-cx"><b>${esc(sh.cname)}</b><span>${sh.ceasy ? '= ' + esc(sh.ceasy) : ''}</span>${pg ? `<i>${pg}</i>` : ''}</div>` : '';
-    return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}">${stage}<div class="rd-mid rd-cap">${text}${foot}</div>${cx}${pips}</div>`;
+    /* 12/11 owner: "아래쪽 빈 공간에 개념 초간단 정리 하자": the concept, its one-line meaning and this scene's words in one
+       block at the foot of the full-screen short */
+    const cx = sh.cname || notesHTML ? `<div class="rd-sum"><p class="rd-sum-k"><span>개념 초간단 정리</span>${pg ? `<i>${pg}</i>` : ''}</p>${sh.cname ? `<p class="rd-sum-h"><b>${esc(sh.cname)}</b>${sh.ceasy ? `<span>${esc(sh.ceasy)}</span>` : ''}</p>` : ''}${notesHTML}</div>` : '';
+    /* 12/11 owner: one play bar for the whole story, above the summary: it runs smoothly and can be dragged */
+    const bar = sh.sn && sh.sn[1] > 1 ? `<div class="rd-bar" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((sh.sn[0] - 1) / sh.sn[1] * 100)}" data-i="${sh.sn[0]}" data-n="${sh.sn[1]}"><span class="rd-bar-t"><i style="width:${((sh.sn[0] - 1) / sh.sn[1] * 100).toFixed(2)}%"></i><b style="left:${((sh.sn[0] - 1) / sh.sn[1] * 100).toFixed(2)}%"></b></span></div>` : '';
+    return `<div class="z-body rd-body${vis ? '' : ' no-v'}${nL ? '' : ' no-t'}${after ? ' v-after' : ''}">${stage}<div class="rd-mid rd-cap">${text}${foot}</div>${bar}${cx}</div>`;
   }
   /* one scene = one full card in three bands: the story's two-line headline (the same on every scene, like a Shorts title),
      one picture part edge to edge, the story lines */
@@ -2552,7 +2557,8 @@
     const partial = !!(opt && opt.partial);   /* 12/10: an answer still being written (its first scenes are shown at once) */
     raw = withOpen(raw);
     const scenes = arr(raw.scenes).slice(0, card ? 9 : 8).map(fixScene).filter(Boolean);
-    if (!card && scenes.length < 2) { const toc = tocOf(raw), b = toc ? briefPage(raw, toc) : null; if (b) return b; }
+    /* 12/11 owner: "목차랑 표지는 아예 만들지 말자". A contents page is skipped like a cover (no brief card). */
+    if (!card && scenes.length < 2 && tocOf(raw)) return { skip: '목차' };
     if (raw.skip && scenes.length < 2) return { skip: clampR(plainR(typeof raw.skip === 'string' ? raw.skip : '배울 내용이 없는 쪽'), 16) || '배울 내용이 없는 쪽' };
     if (scenes.length < (partial ? 1 : 3)) throw { code: 'invalid_json', message: '장면이 부족해요' };
     /* 12/10: the writer notes a scene's new terms on the scene itself ("w"), so a footnote is there the moment the scene is */
@@ -2820,6 +2826,28 @@
       file that is not a skip waits for its turn, so its writer gets the words and formulas of the pages before it.
       What is shown always comes from pagePass. */
   const SKIP_TEXT = 2500;
+  /** conceptPass({title, pages:[{n,text}], signal}) -> {map:{n:[names]}, usage}  (12/10: a short per concept, not per page)
+      One short call for a few pages: the concepts each page holds. A page missing from the answer is left out of the
+      map (the caller then writes it as one short, as before). */
+  async function conceptPass(o) {
+    o = o || {};
+    const P = window.PROMPTS1203;
+    if (!P || !P.pageConcepts) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
+    const sample = await getSample(o.sample);
+    const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
+    const pages = (o.pages || []).map((p) => ({ n: p.n, text: String(p.text || '').slice(0, 3000) }));
+    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '개념 세기 p.' + pages.map((p) => p.n).join(',') };
+    const raw = await askJSON(sample, P.pageConcepts({ title: o.title || '', pages }), po);
+    const map = {};
+    pages.forEach((p) => {
+      const v = raw && (raw['p' + p.n] || raw[String(p.n)]);
+      if (!Array.isArray(v)) return;
+      const seen = {}, names = [];
+      v.forEach((x) => { const t = clampR(plainR(String(x == null ? '' : x)), 16); const key = t.replace(/\s+/g, ''); if (t && !seen[key]) { seen[key] = 1; names.push(t); } });
+      map[p.n] = names.slice(0, 6);
+    });
+    return { map, usage: meter };
+  }
   async function skipPass(o) {
     o = o || {};
     const P = window.PROMPTS1203;
@@ -2905,12 +2933,14 @@
     const { pg, img, text, blank } = await pageGiven(o, sample);
     if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
     /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
-    const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
+    /* 12/11 시각자료 테스트 아티팩트: window.TG_TEST.storyModel lets one page hand the story and its pictures to another model (Opus 5.5) */
+    const sm = typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.storyModel;
+    const po = { meter, signal: o.signal, model: sm || LIGHT_MODEL, modelTier: sm ? 'complex' : 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
     const given = o.given && Array.isArray(o.given.scenes) && o.given.scenes.length ? { head: o.given.head || {}, scenes: o.given.scenes.slice(0, 8), slots: o.given.slots | 0 } : null;
     if (o.fresh || o.fix || given) po.cache = false;
     if (img) po.images = [img];
     const brief = P.pageBrief ? P.pageBrief(pg.n, o.seed | 0) : {};
-    const prompt = P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '', given }, brief));
+    const prompt = P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '', given, focus: o.focus && o.focus.name ? o.focus : null }, brief));
     const live = typeof o.onPart === 'function' && typeof sample === 'function';
     /* taken: the story's first scenes are on the reader's screen (the caller handed them out, or this is a continuation).
        Only then is the story bound to what was shown: its scene count stays as promised and a wrong sum is not sent back. */
@@ -4464,7 +4494,7 @@
   /* ---------------- public API ---------------- */
   const API = {
     version: VERSION,
-    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, pagePartial, partialJSON, skipPass, readPass, designPass, plotPass, writePass, editPass, cleanCard, cleanDesign, lintDesign, applyPlot, cleanPage, lintStory, applyEdit, lineWide, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
+    LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, conceptPass, pagePartial, partialJSON, skipPass, readPass, designPass, plotPass, writePass, editPass, cleanCard, cleanDesign, lintDesign, applyPlot, cleanPage, lintStory, applyEdit, lineWide, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;

@@ -5,8 +5,8 @@
 .tgc.tg-eng { padding: 0; background: transparent; display: block; }
 .tgc.tg-eng .tghead, .tgc.tg-eng .tgfoot { display: none; }
 .tgc.tg-eng .tgbody { position: absolute; inset: 0; padding: 0; display: block; overflow: hidden; }
-.tgew { position: absolute !important; left: 0; top: 0; width: 360px; height: 640px !important; background: transparent !important; transform-origin: 0 0; }
-.tgew.tgi, .tgew.tgi.on { opacity: 1; transform: scale(var(--u, 1)); transition: none; }
+.tgew { position: absolute !important; left: var(--cx, 0px); top: var(--cy, 0px); width: 360px; height: var(--ch, 640px) !important; background: transparent !important; transform-origin: 0 0; }
+.tgew.tgi, .tgew.tgi.on { opacity: 1; transform: scale(var(--ue, var(--u, 1))); transition: none; }
 .tgew .short { height: 100%; }
 .tgew .card { inset: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
 .tgstage.ts-s .tgew { --tge-scale: .92; }
@@ -169,3 +169,10 @@ html[data-theme="dark"] .tgd-fold::after { background: linear-gradient(rgba(23, 
   html:not([data-theme="light"]) .tgx-h b, html:not([data-theme="light"]) .tgx-l .t { color: #F2F4F6; }
   html:not([data-theme="light"]) .tgx-l li { border-color: #2C3036; }
 }
+
+/* 12/11 owner: "Simple is best. 너무 복잡하고 번잡해 … 대표 개념만 제목에 하나 큼직하게 있으면 충분해."
+   The making screen keeps its headline, the game, the steps and the concept names. Everything else is put away. */
+.twait .tgx, .twait .tgd-s, .twait .tgd-warm, .twait .tgd-eps, .twait .tgd-more, .twait .tgd-fold, .twait .tgd-learn small { display: none !important; }
+.twait .tgd-learn li { align-items: center; padding: 14px 16px; }
+.twait .tgd-learn b { font-size: 18px; line-height: 1.35; }
+.twait .tgd-learn b i { display: none; }

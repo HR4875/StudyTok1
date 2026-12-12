@@ -87,6 +87,31 @@
 /* 12/10 owner: "PC 웹 쇼츠 부분은 아이폰 비율이 고정되게". The shorts phone is always 390:844 (an iPhone 14 screen),
    sized from the window height, centred in its column; the window width no longer stretches it. */
 @media (min-width: 1100px) {
-  html.pcweb #phone { flex: none; align-self: center; height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); width: calc((100dvh - 32px) * 390 / 844); min-width: 0; max-width: 100%; }
+  /* 12/10: when the window narrows (zoom, a side panel) the phone narrows AND shortens: it keeps the iPhone shape */
+  html.pcweb #pcpane { flex-basis: 0; }
+  html.pcweb #phone { flex: 0 1 auto; align-self: center; width: calc((100dvh - 32px) * 390 / 844); height: auto !important; aspect-ratio: 390 / 844; max-height: calc(100dvh - 32px); min-width: 280px; max-width: 100%; }
 }
 
+
+/* 12/10 owner: "어느 환경에서도 … pc에서도 모바일에서도 볼 수 있게". A real touch device wider than 480px (a square phone,
+   a foldable opened flat, a tablet) is not a demo window: the app fills the screen edge to edge instead of sitting in
+   the drawn iPhone. The feed then lays its card out for that screen (tg-feed.js geom). PC 웹 on a wide tablet stays. */
+@media (min-width: 480px) and (hover: none) and (pointer: coarse) {
+  html:not(.pcweb) body { padding: 0 !important; gap: 0 !important; background: #F4F3EF !important; }
+  html:not(.pcweb) #phone { position: fixed; z-index: 1; inset: 0; width: 100vw !important; height: 100dvh !important; max-height: none !important;
+    padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; transform: none !important; }
+  html:not(.pcweb) #phone .scr { border-radius: 0 !important; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
+  html:not(.pcweb) #phone .sbar, html:not(.pcweb) #phone .hbar { display: none !important; }
+  html:not(.pcweb) .pcsw { display: none; }
+}
+
+/* ---------- 12/11 모바일: 원본 PDF 쪽이 화면 위쪽에 (tg-pc.js renderTop) ---------- */
+.film .wcol > .tgtop { position: absolute; left: 0; right: 0; top: 0; z-index: 24; height: 0; overflow: hidden; background: #fff; border-bottom: 1px solid rgba(0, 0, 0, .28); cursor: zoom-in; -webkit-tap-highlight-color: transparent; }
+.film .wcol > .tgtop .tgtop-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .38s cubic-bezier(.2, .8, .2, 1); opacity: 0; }
+.film .wcol > .tgtop.on .tgtop-in { opacity: 1; transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .18s linear; }
+.film .wcol > .tgtop img { display: block; width: 100%; height: 100%; max-width: none; user-select: none; -webkit-user-drag: none; }
+.film .wcol > .tgtop .tgtop-mk { position: absolute; border-radius: 3px; background: rgba(255, 214, 10, .34); box-shadow: 0 0 0 2px rgba(255, 196, 0, .55); pointer-events: none; }
+.film .wcol > .tgtop .tgtop-p { position: absolute; right: 8px; bottom: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(17, 19, 24, .72); color: #fff; font: 700 11px/1 system-ui, sans-serif; pointer-events: none; }
+.film .wcol > .tgtop:focus-visible { outline: 3px solid #4C9AFF; outline-offset: -3px; }
+.film .wcol.tgmemo-open > .tgtop { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .film .wcol > .tgtop .tgtop-in { transition: none !important; } }

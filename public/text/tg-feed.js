@@ -22,7 +22,7 @@
   var qs = (function () { try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(""); } })();
 
   /* finger direction → which note. The coach mark reads '← 원문 · 왜? →' (arrows = finger direction). */
-  var MEMO_SIDES = { right: "why", left: "src" };
+  var MEMO_SIDES = { right: "map", left: "src" };   /* 12/11 owner: "오른쪽으로 슬라이드 하면 … 수직 창 … 개념맵" */
   ST.MEMO_SIDES = MEMO_SIDES;
 
   /* ---------------- helpers ---------------- */
@@ -59,7 +59,7 @@
   function expGet() { var e = ls(EXK) || {}; return { src: e.src || { swipe: 0, btn: 0, key: 0 }, why: e.why || { swipe: 0, btn: 0, key: 0 }, pages: e.pages || 0 }; }
   function expAdd(kind, how) {
     var e = expGet();
-    if (kind === "pages") e.pages++; else { e[kind][how] = (e[kind][how] || 0) + 1; }
+    if (kind === "pages") e.pages++; else { e[kind] = e[kind] || {}; e[kind][how] = (e[kind][how] || 0) + 1; }
     ls(EXK, e); emit("st-exp", e);
   }
   ST.expStats = expGet;
@@ -128,12 +128,15 @@
   var BB = 64;
   function geom(Wd, Hd) {
     var rail = railOn(), bb = rail ? BB : 0;
-    if (Wd <= 600) {
+    /* 12/10 owner: "길쭉한 폰에서 봐도, 심지어 비율이 1:1인 폰에서 봐도 어색함이 없게". A portrait phone (any length) is
+       edge to edge. Anything squarer or wider gets a card as big as the space allows, its shape kept between 9:16
+       (tall) and 3:4 (squat): a square phone is no longer a thin 9:16 strip in the middle of the screen. */
+    if (Wd <= 600 && Hd >= Wd * 1.45) {
       return { w: Wd, h: Hd, left: 0, top: 0, rail: rail, full: true, pt: BAR, pb: bb + 6, railX: 0, railY: Hd - bb, railW: Wd };
     }
     var areaTop = BAR + 4, areaH = Math.max(160, Hd - areaTop - 10 - bb);
-    var w = Math.max(160, Math.min(Wd - 16, (areaH * 9) / 16));
-    var hh = (w * 16) / 9;
+    var w = Math.max(160, Math.min(Wd - 16, (areaH * 3) / 4));
+    var hh = Math.min(areaH, (w * 16) / 9);
     var left = (Wd - w) / 2, top = areaTop + Math.max(0, (areaH - hh) / 2);
     return { w: w, h: hh, left: left, top: top, rail: rail, full: false, pt: 0, pb: 0, railX: left, railY: top + hh + 4, railW: w };
   }
@@ -179,11 +182,26 @@
       var Wd = el.clientWidth, Hd = el.clientHeight;
       if (!Wd || !Hd) return;
       var g = geom(Wd, Hd);
+      /* 12/10 owner ("맨 위 하얀색 배경이 보이는게 어색해"): edge to edge, the card starts right under the header bar as
+         it really is (its height changes with the window and the zoom), so no strip of the box shows between them */
+      if (g.full) { try { var fb = el.closest(".watch") && el.closest(".watch").querySelector(".fbar"); if (fb && fb.offsetHeight) { var gap = fb.getBoundingClientRect().bottom - el.getBoundingClientRect().top; if (gap > 0 && gap < 140) g.pt = Math.round(gap); } } catch (e) {} }
+      /* 12/11 모바일: the original PDF page sits under the header (tg-pc.js); the card works in the room below it */
+      if (g.full && ST.topH > 0) g.pt += ST.topH;
       box.style.left = g.left.toFixed(1) + "px"; box.style.top = g.top.toFixed(1) + "px";
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
       box.classList.toggle("full", !!g.full);
       root.style.top = g.pt + "px"; root.style.bottom = g.pb + "px";
-      root.style.setProperty("--u", (Math.min(g.w / 360, (g.h - g.pt - g.pb) / 640)).toFixed(4));
+      /* 12/10 owner (any screen shape): an engine card is drawn 360 wide and as tall as the screen's shape asks
+         (--ch, 480~860 instead of a fixed 640), then scaled by --u. A tall phone gets a taller card, not empty bands;
+         a square screen a squatter one. Past those limits the card is centred in its box (--cx, --cy). */
+      var aw = g.w, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
+      var chMin = g.full && ST.topH > 0 ? 420 : 480;   /* under the original page the card may be a little squatter before it narrows */
+      if (ch < chMin) { ch = chMin; u = ah / chMin; } else if (ch > 860) ch = 860;
+      root.style.setProperty("--ue", u.toFixed(4));
+      root.style.setProperty("--u", Math.min(aw / 360, ah / 640).toFixed(4));   /* the app's own cards keep their 360 x 640 rule */
+      root.style.setProperty("--ch", ch.toFixed(1) + "px");
+      root.style.setProperty("--cx", ((aw - 360 * u) / 2).toFixed(1) + "px");
+      root.style.setProperty("--cy", ((ah - ch * u) / 2).toFixed(1) + "px");
       ST.fit(b.node);
       if (ext && ext.refit) ext.refit();
     }
@@ -201,7 +219,7 @@
     function onPref(e) {
       var d = e.detail || {};
       if (d.k === "tsize") { root.classList.remove("ts-s", "ts-m", "ts-l"); root.classList.add("ts-" + d.v); layout(); }
-      if (d.k === "memo") layout();
+      if (d.k === "memo" || d.k === "toph") layout();
     }
     W.addEventListener("st-pref", onPref);
     /* 12/10 쓰는 대로 채우기: this deck's story is still being written. When a scene arrives the card of this page is read
@@ -511,6 +529,12 @@
   /* example decks that come from a real textbook: render that PDF's page here (pdf.js), mark the quoted line */
   var D = document, EXPDF = { tgx4: "test/deriv.pdf" };
   var exDocs = {}, exImgs = {};
+  ST.exPdf = EXPDF;
+  /* the example's own PDF page as a picture, with the box of a quoted line (the strip at the top of the phone uses it) */
+  ST.exPageOf = function (info, p, quote) {
+    var exm = info && info.deck && info.deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(info.deck.sid || ""));
+    return exm && EXPDF[exm[0]] && p != null ? exPage(EXPDF[exm[0]], p, quote || "") : null;
+  };
   function exDoc(url) {
     if (!exDocs[url]) exDocs[url] = import(new URL("pdfjs/pdf.min.mjs", D.baseURI).href).then(function (lib) {
       lib.GlobalWorkerOptions.workerSrc = new URL("pdfjs/pdf.worker.min.mjs", D.baseURI).href;
@@ -647,6 +671,83 @@
     body.addEventListener("drop", function (e) { if (!body.querySelector(".tgm-reat")) return; e.preventDefault(); body.classList.remove("tgm-drop"); take(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
   }
 
+  /* 12/11 owner: "왼쪽 슬라이드하면 원본 pdf가 나오는데, 말 그대로 pdf를 그냥 볼 수 있게 … 그 개념이 있는 쪽이 바로 보이게 하되
+     앞뒤 쪽들 등 스크롤하면서 쭉 훑어볼 수 있게 … 닫았다가 다시 돌아오면 그 개념이 있는 쪽으로". The phone's source note is a
+     plain PDF reader: every page under the other, opened on the page of this concept, the other pages drawn as they come
+     near. Nothing of ours is added to it. Without the PDF on this device the old note (which asks for the file) is used. */
+  function buildPdf(body, info, alive, ui) {
+    var card = info.card || null, deck = info.deck || {}, q = info.quiz || null, tge = card && card.tge || {};
+    var p = card ? (card.p != null ? card.p : tge.src && tge.src.p != null ? tge.src.p : (deck.pages || [])[0]) : q && q.p;
+    var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
+    var exm = deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(deck.sid || ""));
+    var url = exm && EXPDF[exm[0]], getImg, getN;
+    p = Math.max(1, parseInt(p, 10) || 1);
+    if (url) { getImg = function (n) { return exPage(url, n, ""); }; getN = exDoc(url).then(function (pdf) { return pdf.numPages; }); }
+    else if (doc && !deck.ex && ST.pageImage) {
+      getImg = function (n) { return Promise.resolve(ST.pageImage(doc, n)); };
+      var saved = ST.getText ? ST.getText(doc) : null, mx = p;
+      if (saved && saved.pages) Object.keys(saved.pages).forEach(function (k) { if (+k > mx) mx = +k; });
+      (deck.pages || []).forEach(function (k) { if (+k > mx) mx = +k; });
+      getN = Promise.resolve(-mx);   /* at least this many: more are looked for at the end */
+    }
+    else return false;
+    var sc = body.closest(".tgm-body") || body;
+    body.innerHTML = '<div class="tgpv"><div class="tgpv-p cur loading" data-p="' + p + '"><span>p.' + p + "</span></div></div>";
+    var list = body.firstChild, ar = 0, total = 0, open = true, io = null;
+    function slot(n) { var d = h("div", "tgpv-p" + (n === p ? " cur" : "")); d.dataset.p = n; d.innerHTML = "<span>p." + n + "</span>"; if (ar) d.style.aspectRatio = String(ar); return d; }
+    function fill(d) {
+      if (d._ld) return Promise.resolve(); d._ld = 1;
+      var n = +d.dataset.p;
+      return getImg(n).then(function (img) {
+        if (!alive()) return;
+        if (!img || !img.url) { d._ld = 0; d.classList.add("none"); throw new Error("no page"); }
+        var im = new Image(); im.alt = "원본 " + n + "쪽"; im.decoding = "async";
+        im.onload = function () { if (!ar && im.naturalWidth) { ar = im.naturalWidth / im.naturalHeight; Array.prototype.forEach.call(list.children, function (x) { if (!x.querySelector("img")) x.style.aspectRatio = String(ar); }); } };
+        im.src = img.url; d.classList.remove("loading"); d.style.aspectRatio = ""; d.appendChild(im);
+      });
+    }
+    function here() {   /* the page under the middle of the window, for the "p.3 / 12" chip */
+      var mid = sc.scrollTop + sc.clientHeight / 2, best = p;
+      Array.prototype.forEach.call(list.children, function (x) { if (x.offsetTop <= mid) best = +x.dataset.p; });
+      if (ui && ui.page) ui.page(best, total);
+    }
+    function watch() {
+      if (!("IntersectionObserver" in W)) { Array.prototype.forEach.call(list.children, function (x) { fill(x).catch(function () {}); }); return; }
+      io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) {
+          if (!e.isIntersecting || !alive()) return;
+          var d = e.target; io.unobserve(d);
+          fill(d).then(function () {
+            /* a file whose length is not known: one more page is tried after the last */
+            if (open && +d.dataset.p === total && total < 600) { var nx = slot(total + 1); nx.classList.add("probe"); list.appendChild(nx); total++; io.observe(nx); }
+          }, function () { if (d.classList.contains("probe")) { d.remove(); total--; open = false; here(); } });
+        });
+      }, { root: sc, rootMargin: "700px 0px" });
+      Array.prototype.forEach.call(list.children, function (x) { if (!x._ld) io.observe(x); });
+    }
+    var first = list.firstChild;
+    fill(first).then(function () {
+      return getN;
+    }).then(function (n) {
+      if (!alive()) return;
+      open = n < 0; total = Math.max(Math.abs(n), p);
+      var im = first.querySelector("img");
+      var lay = function () {
+        if (!alive()) return;
+        if (im && im.naturalWidth) ar = im.naturalWidth / im.naturalHeight;
+        var fr = D.createDocumentFragment();
+        for (var k = 1; k < p; k++) fr.appendChild(slot(k));
+        list.insertBefore(fr, first);
+        for (k = p + 1; k <= total; k++) list.appendChild(slot(k));
+        sc.scrollTop = Math.max(0, first.offsetTop - 8);
+        here(); watch();
+        sc.addEventListener("scroll", here, { passive: true });
+      };
+      if (im && !im.naturalWidth) { im.addEventListener("load", lay, { once: true }); im.addEventListener("error", lay, { once: true }); } else lay();
+    }).catch(function () { if (alive()) { body.closest(".tgmemo") && body.closest(".tgmemo").classList.remove("tgm-pdf"); buildSrc(body, info, alive); } });
+    return true;
+  }
+
   /* 12/9 PC 웹: the big source pane beside the phone (tg-pc.js) draws the same 원문 view as the left note */
   ST.renderSrc = function (body, info) {
     var tok = {}; body.__srcTok = tok;
@@ -663,14 +764,41 @@
       bg = h("div", "tgmemo-bg"); bg.setAttribute("aria-hidden", "true");
       el = h("div", "tgmemo tgm-" + kd + " from-" + side);
       el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
-      var tab = kd === "why" ? "왜?" : "원문" + (info.p != null ? " p." + info.p : "");
+      var tab = kd === "why" ? "왜?" : kd === "map" ? "쇼츠맵" : "원문" + (info.p != null ? " p." + info.p : "");
       var file = kd === "src" && ST.fileOf ? ST.fileOf(info.sid) : "";
       var w = kd === "why" ? whyHTML(info) : null;
-      el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : "원문 노트");
+      el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : kd === "map" ? "쇼츠맵" : "원문 노트");
       el.innerHTML = '<div class="tgm-tab">' + esc(tab) + '</div><div class="tgm-head"><button type="button" class="tgm-x" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (side === "l" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg></button><div class="tgm-ht"><b>' + esc(kd === "why" ? "왜?" : "원문 노트") + "</b>" + (kd === "why" && w.title ? "<h3>" + esc(w.title) + "</h3>" : file ? '<span class="tgm-file">' + esc(file) + "</span>" : "") + '</div></div><div class="tgm-body"><div class="tgm-in"></div></div>';
       var inner = el.querySelector(".tgm-in");
+      var liveFn = function () { return myAlive === alive && !!el; };
       if (kd === "why") inner.innerHTML = w.html || '<p class="tgm-lock">이 장은 더 볼 설명이 없어요.</p>';
-      else buildSrc(inner, info, function () { return myAlive === alive && !!el; });
+      else if (kd === "map") {
+        /* 12/11 owner: "확인 퀴즈는 왜 넣은거야.. 개념 단어만 좌르륵 깔끔하고 간단하게". One word per row, nothing else. */
+        el.classList.add("tgm-pdf", "tgm-map");
+        var hb0 = el.querySelector(".tgm-ht b"); if (hb0) hb0.textContent = "쇼츠맵";
+        var rows = pager.mapRows ? pager.mapRows() : [];
+        inner.innerHTML = rows.length ? '<ol class="tgmp">' + rows.map(function (r, i) { return '<li class="' + (r.here ? "here" : r.done ? "done" : "") + '"><button type="button" data-j="' + r.j + '"' + (r.here ? ' aria-current="true"' : "") + "><i>" + (i + 1) + "</i><b>" + esc(r.name) + "</b></button></li>"; }).join("") + "</ol>" : '<p class="tgm-lock">아직 볼 수 있는 개념이 없어요.</p>';
+        inner.addEventListener("click", function (e) { var b = e.target.closest("button[data-j]"); if (!b) return; var j = +b.dataset.j; close(); setTimeout(function () { pager.to(j); }, 60); });
+        setTimeout(function () { var n = inner.querySelector("li.here"); if (n && n.scrollIntoView) n.scrollIntoView({ block: "center" }); }, 40);
+      }
+      else {
+        var hd = el.querySelector(".tgm-ht"), chip = h("span", "tgpv-n"), zb = h("button", "tgpv-z", "크게"); zb.type = "button"; zb.setAttribute("aria-label", "크게 보기");
+        var okPdf = false;
+        try { okPdf = buildPdf(inner, info, liveFn, { page: function (n, t) { chip.textContent = "p." + n + (t ? " / " + t : ""); } }); } catch (x) { okPdf = false; }
+        if (okPdf) {
+          el.classList.add("tgm-pdf");
+          var hb = hd && hd.querySelector("b"); if (hb) hb.textContent = "원본 PDF";
+          if (hd) { hd.appendChild(chip); hd.parentNode.appendChild(zb); }
+          var zs = [1, 1.6, 2.3], zi = 0;
+          zb.addEventListener("click", function () {
+            var scb = el.querySelector(".tgm-body"), fy = scb.scrollHeight ? (scb.scrollTop + scb.clientHeight / 2) / scb.scrollHeight : 0;
+            zi = (zi + 1) % zs.length; var pv = inner.querySelector(".tgpv"); if (!pv) return;
+            pv.style.width = (zs[zi] * 100) + "%"; el.classList.toggle("zoomed", zi > 0); zb.textContent = zi === zs.length - 1 ? "원래대로" : zi ? "더 크게" : "크게";
+            scb.scrollTop = Math.max(0, fy * scb.scrollHeight - scb.clientHeight / 2); if (zi) scb.scrollLeft = (scb.scrollWidth - scb.clientWidth) / 2; else scb.scrollLeft = 0;
+          });
+        }
+        else buildSrc(inner, info, liveFn);
+      }
       el.querySelector(".tgm-x").addEventListener("click", function () { close(); });
       inner.addEventListener("click", function (e) {
         var hb = e.target.closest(".tgm-hintbtn");
@@ -689,7 +817,7 @@
       if (reduce()) return "none";
       var sgn = side === "l" ? -1 : 1;
       var x = (sgn * 104 * (1 - p)).toFixed(2) + "%";
-      var r = settle ? sgn * 1.5 : sgn * (4 - 2.5 * p);
+      var r = el && el.classList.contains("tgm-pdf") ? 0 : settle ? sgn * 1.5 : sgn * (4 - 2.5 * p);
       return "translateX(" + x + ") rotate(" + r.toFixed(2) + "deg)";
     }
     function setP(p, anim, dur, ease, settle) {
@@ -770,6 +898,7 @@
       var d = null;
       node.addEventListener("pointerdown", function (e) {
         if (state !== "open" || e.button > 0) return;
+        if (el && el.classList.contains("zoomed") && node === el) return;   /* a zoomed page is dragged sideways to read it */
         d = { x0: e.clientX, y0: e.clientY, t: e.timeStamp, ax: null, lx: e.clientX, lt: e.timeStamp, vx: 0, id: e.pointerId };
         node._drag = false;
       });
@@ -861,7 +990,7 @@
       feed && feed.setAttribute("data-tgrail", g.rail ? "1" : "0");
       if (!info || !memoAllowed(info) || !g.rail) { rail.hidden = true; return g; }
       rail.hidden = false;
-      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "개념맵", "개념맵 열기");
+      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
       if (info.kind === "card") {
         var sv = isSaved(info.sid, info.k, info.ci);
         html += railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유");
@@ -912,9 +1041,9 @@
         var cap = info.el && info.el.querySelector(".rd-stage + .rd-cap");
         if (cap) { var cy = cap.getBoundingClientRect().top - wcol.getBoundingClientRect().top; if (cy > g.top + 120 && cy < g.top + g.h - 150) tabY = cy; }
       } catch (e) {}
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">맵</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 다음 장 · <b>↑</b> 넘기면 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
+      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 멈춤 · 꾹 누르면 2배속 · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
@@ -1066,6 +1195,7 @@
 
     /* ---------- pointer: vertical paging, horizontal memo pull ---------- */
     var d = null, suppress = 0, lastTap = null;
+    var tapT = 0, tapD = 0;
     var IGN = "[data-nopager], input, textarea, select, .setwrap, .tgmemo, .tgmemo-bg, .tsheet, .tge-sheet";
     function scrollableIn(t, dy) {
       for (var e = t; e && e !== sc && e !== wcol; e = e.parentElement) {
@@ -1152,7 +1282,7 @@
       if (dd.ax === "h") { memo.dragEnd(dx, e.type === "pointercancel" ? 0 : dd.vx); return; }
       /* a tap: two taps within 300 ms, <= 12 px apart, not on a control → replay the card's entrance */
       if (dd.hOnly) return;
-      if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail")) { lastTap = null; return; }
+      if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail > *")) { lastTap = null; return; }   /* the empty strip above the side buttons is screen too (12/11: a double tap on the right edge did nothing) */
       /* 12/10 owner ("좌우 탭 하면 쇼츠 안에서 이전/다음"): on a text-type scene a tap turns the page, like stories.
          Right half → next scene, left half → the one before. A scene has no clock, so there is nothing to pause, and
          scrolling still turns the page too. A long press (reading with a finger down) turns nothing. */
@@ -1164,9 +1294,25 @@
         lastTap = null;
         var box = (tin.el || sc).getBoundingClientRect();
         var dir0 = e.clientX - box.left >= box.width / 2 ? 1 : -1, t0 = cur() + dir0;
-        /* inside one concept a tap is a cut; crossing into another concept is the vertical move of a scroll */
-        if (scrollMode() === "concept" && t0 >= 0 && t0 < count() && epKey(t0) !== epKey(cur())) hop(t0, dir0);
-        else to(t0, 0, scrollMode() === "concept");
+        var turn = function () {
+          tapT = 0; tapD = 0;
+          if (!alive) return;
+          /* inside one concept a tap is a cut; crossing into another concept is the vertical move of a scroll */
+          if (scrollMode() === "concept" && t0 >= 0 && t0 < count() && epKey(t0) !== epKey(cur())) hop(t0, dir0);
+          else to(t0, 0, scrollMode() === "concept");
+        };
+        /* 12/11 owner: on a playing scene two quick taps on one side jump 5 s (left back, right ahead), so one tap waits
+           a moment to see whether a second one follows. Anywhere else a tap turns at once, as before. */
+        if (tscene && ST.playing && ST.playing() && ST.playSeek) {
+          /* 12/11 owner: "탭 한번 하면 정지". One tap stops the scene where it is and the next tap goes on, like a video.
+             The second of two quick taps on one side undoes that and jumps 5 s. A scene that has finished turns. */
+          if (tapT && tapD === dir0) { clearTimeout(tapT); tapT = 0; tapD = 0; if (ST.playToggle) ST.playToggle(true); ST.playSeek(dir0 * 5); return; }
+          clearTimeout(tapT);
+          if (ST.playToggle && ST.playToggle()) { tapD = dir0; tapT = setTimeout(function () { tapT = 0; tapD = 0; }, 260); return; }
+          turn();
+          return;
+        }
+        turn();
         return;
       }
       var now = performance.now();
@@ -1234,7 +1380,7 @@
       var bt = e.target.closest(".tgr-b"); if (!bt) return;
       var info = pageInfo(cur()); if (!info) return;
       var act = bt.getAttribute("data-act");
-      if (act === "src" || act === "why") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
+      if (act === "src" || act === "why" || act === "map") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
       if (act === "save" && info.kind === "card") {
         var on = toggleSaved(info);
         rail._html = ""; renderRail(info);
@@ -1270,6 +1416,20 @@
         } else if (d.kind === "quiz" && ep.quiz < 0) ep.quiz = j;
       });
       return eps;
+    }
+    /* the concept words of the series on screen, in order, each once */
+    function mapRows() {
+      var here = cur(), hi = pageInfo(here), out = [], seen = {};
+      mapData().forEach(function (ep) {
+        if (hi && hi.sid && ep.key.split(":")[0] !== hi.sid) return;
+        ep.cs.forEach(function (c) {
+          var nm = plain(c.name), k = nm.replace(/\s+/g, ""); if (!k || seen[k]) return; seen[k] = 1;
+          out.push({ name: nm, j: ep.at[c.id] != null ? ep.at[c.id] : ep.j });
+        });
+      });
+      var at = 0; out.forEach(function (r, i) { if (r.j <= here) at = i; });
+      out.forEach(function (r, i) { r.here = i === at; r.done = i < at; });
+      return out;
     }
     function openMap(from) {
       var old = wcol.querySelector(".tgmap"); if (old) { old.remove(); return; }
@@ -1312,7 +1472,7 @@
         sw.addEventListener("click", function (e) {
           var b = e.target.closest("button[data-m]"); if (!b) return;
           setScrollMode(b.getAttribute("data-m"));
-          ST.toast && ST.toast(scrollMode() === "concept" ? "스크롤하면 다음 개념 · 장면은 좌우 탭으로 넘겨요" : "스크롤하거나 탭하면 다음 장면으로 넘어가요");
+          ST.toast && ST.toast(scrollMode() === "concept" ? "스크롤하면 다음 개념 · 탭하면 멈춰요" : "스크롤하거나 탭하면 다음 장면으로 넘어가요");
         });
         wcol.appendChild(sw);
       }
@@ -1334,7 +1494,7 @@
 
     function api() {
       return {
-        to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur, scrollStep: scrollStep,
+        mapRows: mapRows, to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur, scrollStep: scrollStep,
         info: function () { return pageInfo(cur()); },
         openMemo: function (kd, how, op) { var inf = pageInfo(cur()); if (memoAllowed(inf)) memo.open(kd, inf, how === "chip" ? "btn" : how, op); },
         closeMemo: function () { memo.close(); },
@@ -1344,6 +1504,15 @@
       };
     }
     var P = api();
+    /* 12/11 owner ("영상 보듯이 쭉"): the scene player (tg-fun.js) turns the page when a scene has been read out.
+       Inside one concept it is a cut, into another concept it is the move of a scroll. */
+    ST.feedStep = function (dir) {
+      if (!alive || sc.hasAttribute("inert") || memo.isOpen() || hopping) return false;
+      var t0 = cur() + (dir < 0 ? -1 : 1);
+      if (t0 < 0 || t0 >= count()) return false;
+      if (scrollMode() === "concept" && epKey(t0) !== epKey(cur())) hop(t0, dir < 0 ? -1 : 1); else to(t0, 0, epKey(t0) === epKey(cur()));
+      return true;
+    };
     P.destroy = function () {
       alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf); cancelAnimationFrame(hopAnim); hopping = null;
       try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: null })); } catch (e) {}
@@ -1371,6 +1540,8 @@
         '<p class="why">추가 정보 여는 법</p><div class="tgdbg-row">' + chip("memo", "both", "둘 다 · 기본", m === "both") + chip("memo", "swipe", "스와이프만", m === "swipe") + chip("memo", "button", "버튼만", m === "button") + "</div>" +
         '<p class="why">카드 개발 정보 보기</p><div class="tgdbg-row">' + chip("dev", "1", "켬", dv) + chip("dev", "0", "끔", !dv) + "</div>" +
         '<p class="why">스크롤로 넘기는 것</p><div class="tgdbg-row">' + chip("scroll", "scene", "장면씩 · 기본", scrollMode() === "scene") + chip("scroll", "concept", "개념씩 (장면은 탭)", scrollMode() === "concept") + "</div>" +
+        '<p class="why">장면이 끝나면 저절로 다음 장면</p><div class="tgdbg-row">' + chip("auto", "1", "켬 · 기본", ST.pref("auto") !== false) + chip("auto", "0", "끔", ST.pref("auto") === false) + "</div>" +
+        (ST.voice && ST.voice.kinds ? '<p class="why">목소리</p><div class="tgdbg-row">' + ST.voice.kinds().map(function (x) { return chip("vkind", x.v, x.l, x.on); }).join("") + "</div>" : "") +
         '<p class="why">넘김 기준 (화면 높이)</p><div class="tgdbg-row">' + chip("snap", "0.12", "12%", sn === 0.12) + chip("snap", "0.18", "18%", sn === 0.18) + chip("snap", "0.25", "25%", sn === 0.25) + "</div>" +
         '<div class="tgdbg-row"><button type="button" class="tgdbg-chip" data-g="coach">코치 마크 다시 보기</button><button type="button" class="tgdbg-chip" data-g="reset">숫자 지우기</button></div>' +
         '<dl class="tgdbg-n"><dt>원문 열기</dt><dd>스와이프 ' + e.src.swipe + " · 버튼 " + e.src.btn + " · 키 " + (e.src.key || 0) + "</dd><dt>왜? 열기</dt><dd>스와이프 " + e.why.swipe + " · 버튼 " + e.why.btn + " · 키 " + (e.why.key || 0) + "</dd><dt>넘긴 장</dt><dd>" + e.pages + '</dd></dl><p class="why">이 기기에만 남아요. 어디에도 보내지 않아요.</p>';
@@ -1381,6 +1552,8 @@
       if (g === "memo") ST.pref("memo", v);
       else if (g === "dev") ST.pref("dev", v === "1");
       else if (g === "snap") ST.pref("snap", +v);
+      else if (g === "auto") ST.pref("auto", v === "1");
+      else if (g === "vkind") { ST.pref("vkind", v); if (ST.voice && ST.voice.test) ST.voice.test(); }
       else if (g === "scroll") setScrollMode(v);
       else if (g === "coach") { ls("st.tg.coach.v1", null); ST.toast && ST.toast("다음 카드에서 코치 마크가 다시 나와요"); }
       else if (g === "reset") { ls(EXK, null); }

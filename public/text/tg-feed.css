@@ -179,7 +179,7 @@ html[data-theme="dark"] .tgc-rail { color: #9E9EA4; }
 /* memo paper is flat (no shadows), hidden hints stay hidden, engine small labels keep the 12px floor after card scaling */
 .tgmemo, .tgmemo-bg { box-shadow: none !important; }
 .tgm-hint[hidden] { display: none !important; }
-.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--u, 1))) !important; }
+.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--ue, var(--u, 1)))) !important; }
 /* diagram text: the SVG draws at ~0.75x inside a 338px card, so 17px units keep it ≥12px on screen */
 .tgpage .tge .v-scene svg.scene, .tgpage .tge .scene .t-body, .tgpage .tge .scene .t-cap { font-size: 17px; }
 .tgm-x:focus-visible { outline-offset: -3px; }
@@ -338,3 +338,61 @@ html[data-theme="dark"] .tgmap-sheet { background: #17171C; color: #E4E4E5; } ht
 .tghop small { font: 600 11px/1.2 var(--f-body, system-ui, sans-serif); opacity: .8; }
 .tghop b { font: 700 14px/1.25 var(--f-body, system-ui, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tghop.go { background: #0A5FC4; }
+/* 12/11: where the scene card does not reach the edge of its box by a few px (rounding, a very tall or squat screen), the box
+   shows through. Behind a dark scene it is dark, so no white strip appears above or under the card. */
+.film .tgcbox:has(.rd-short) { background: #0E0F13; }
+.film .tgcbox:has(.rd-short.pal-paper), .film .tgcbox:has(.rd-short.pal-mint) { background: #F5F9FF; }
+
+/* ---------- 12/11 owner: 쇼츠 화면 정리 ---------- */
+/* "화면 오른쪽 상단 스크롤 ui도 없애고" */
+.film .wcol > .tgind { display: none !important; }
+/* "화면 하단 버튼 ui … 토스 느낌으로 기존에 만든거": the same floating white bar as the app's tab bar */
+.film .watch.feed:has(.tgcbox.full) .tgrail { left: 12px !important; width: calc(100% - 24px) !important; height: 58px !important; margin-top: -4px; padding: 5px 6px; gap: 2px; border: 0; border-radius: 22px; background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .22), 0 0 0 1px rgba(0, 0, 0, .04) !important; justify-content: stretch; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b { flex: 1 1 0; min-width: 0; min-height: 48px; height: 48px; border-radius: 16px; gap: 1px; color: #333D4B; transition: background-color .12s; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b:active { background: #F2F4F6; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b .tgr-c { width: 26px; height: 26px; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b .tgr-c svg { width: 22px; height: 22px; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b .tgr-l { font: 600 11.5px/1.2 "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: -.01em; color: #4E5968; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b[aria-pressed="true"] { background: #E8F3FF; color: #0A5FC4; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b[aria-pressed="true"] .tgr-l { color: #0A5FC4; }
+/* "확인문제 ui도 화면 전체로": the question takes the whole screen under the header, not a half sheet */
+.toss .film .watch.feed .tsheet-wrap { top: 56px; }
+.toss .film .watch.feed .tsheet-wrap .tscrim { background: var(--t-card, #fff) !important; opacity: 1 !important; animation: none !important; }
+.toss .film .watch.feed .tsheet-wrap .tsheet { top: 0; max-width: none; max-height: none !important; height: auto !important; border-radius: 0; box-shadow: none; animation: tgq-in .2s ease-out both; transform: none !important; }
+.toss .film .watch.feed .tsheet-wrap .tsheet .tgrab { display: none; }
+.toss .film .watch.feed .tsheet-wrap .tsheet-body { padding-top: 18px; }
+@keyframes tgq-in { from { opacity: 0; } to { opacity: 1; } }
+/* "말 그대로 pdf를 그냥 볼 수 있게": the source note on a phone is a full-screen reader */
+.tgmemo.tgm-pdf { top: 0; bottom: 0; left: 0 !important; right: 0 !important; width: 100%; border: 0; border-radius: 0; background: #525659; }
+.tgmemo.tgm-pdf .tgm-tab { display: none; }
+.tgmemo.tgm-pdf .tgm-head { flex-direction: row !important; align-items: center; gap: 2px; padding: 6px 12px 6px 4px !important; background: #fff; border-bottom: 1px solid #E5E8EB; }
+.tgmemo.tgm-pdf .tgm-x svg path { d: path("M15 5l-7 7 7 7"); }
+.tgmemo.tgm-pdf .tgm-ht { padding: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tgmemo.tgm-pdf .tgm-ht b { flex: none; font: 800 17px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
+.tgmemo.tgm-pdf .tgm-file { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; }
+.tgpv-n { flex: none; margin-left: auto; padding: 5px 9px; border-radius: 999px; background: #F2F4F6; font: 700 12.5px/1 "Pretendard Variable", Pretendard, sans-serif; color: #333D4B; font-variant-numeric: tabular-nums; }
+.tgpv-z { flex: none; margin-left: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: #F2F4F6; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; color: #333D4B; cursor: pointer; }
+.tgmemo.tgm-pdf .tgm-body { padding: 8px 0 24px; background: #525659; background-image: none; touch-action: pan-x pan-y; }
+.tgmemo.tgm-pdf .tgm-in { font-size: 0; }
+.tgpv { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 0 auto; }
+.tgpv-p { position: relative; background: #fff; min-height: 80px; aspect-ratio: 16 / 9; }
+.tgpv-p:has(img) { aspect-ratio: auto; min-height: 0; }
+.tgpv-p img { display: block; width: 100%; height: auto; max-width: none; user-select: none; -webkit-user-drag: none; }
+.tgpv-p > span { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 4px 8px; border-radius: 999px; background: rgba(17, 19, 24, .6); color: #fff; font: 700 11px/1 system-ui, sans-serif; }
+.tgpv-p.cur > span { background: #0A5FC4; }
+.tgpv-p.cur > span::after { content: " · 이 개념"; }
+.tgpv-p.none { display: none; }
+body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
+.film .watch.feed .fitem:has(.tsheet-wrap) { z-index: 9 !important; }
+
+/* 12/11 쇼츠맵: the concept words of the material, one per row (finger → opens it, full height like the PDF) */
+.tgmemo.tgm-map, .tgmemo.tgm-map .tgm-body { background: #fff; }
+.tgmemo.tgm-map .tgm-body { padding: 4px 0 32px; }
+.tgmemo.tgm-map .tgm-in { font-size: 16px; }
+.tgmp { list-style: none; margin: 0; padding: 0; }
+.tgmp button { width: 100%; display: flex; align-items: center; gap: 14px; border: 0; background: none; text-align: left; padding: 15px 20px; cursor: pointer; color: #191F28; min-height: 56px; }
+.tgmp i { flex: none; width: 26px; font: 600 13px/1 "Pretendard Variable", Pretendard, sans-serif; font-style: normal; color: #B0B8C1; font-variant-numeric: tabular-nums; text-align: right; }
+.tgmp b { flex: 1; min-width: 0; font: 700 18px/1.35 "Pretendard Variable", Pretendard, sans-serif; word-break: keep-all; }
+.tgmp li.done b { color: #8B95A1; font-weight: 600; }
+.tgmp li.here button { background: #F2F7FF; } .tgmp li.here b { color: #1B64DA; } .tgmp li.here i { color: #1B64DA; }
+.tgmp button:focus-visible { outline: 2px solid #3182F6; outline-offset: -2px; }

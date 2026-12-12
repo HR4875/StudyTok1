@@ -79,6 +79,25 @@ interface Body {
 
 const isMockMode = () => process.env.TEXT_SAMPLE_MOCK === "1";
 
+/** 12/11 운영: 쇼츠 한 편마다 보내는 글의 97%는 매번 똑같은 작가 지침(규칙 + 예시)이고, 교재 내용은 맨 끝 <이번 쪽> 뒤에만 있다.
+ *  앞의 지침을 따로 떼어 캐시 표시를 달면 5분 안의 다음 호출부터 그 부분을 캐시 읽기 요금으로 낸다.
+ *  맨 앞의 [[TGE1203:… p=N]] 표시는 쪽마다 달라서 앞부분에 두면 캐시가 깨진다. 그래서 뒤쪽(교재 부분)으로 옮긴다.
+ *  짧은 글이나 <이번 쪽>이 없는 글은 그대로 보낸다. */
+const CACHE_MARK = "\n<이번 쪽>\n";
+const CACHE_MIN_CHARS = 8000;
+function splitForCache(input: string): { prefix: string; user: string } | null {
+  const at = input.lastIndexOf(CACHE_MARK);
+  if (at < CACHE_MIN_CHARS) return null;
+  let prefix = input.slice(0, at + 1);
+  let user = input.slice(at + 1);
+  const tag = /^\[\[TGE1203:[^\]\n]*\]\]\n/.exec(prefix);
+  if (tag) {
+    prefix = prefix.slice(tag[0].length);
+    user = tag[0] + user;
+  }
+  return prefix.length >= CACHE_MIN_CHARS ? { prefix, user } : null;
+}
+
 export async function POST(req: Request) {
   const mock = isMockMode();
   if (!process.env.ANTHROPIC_API_KEY && !mock) return fail(503, "not_granted", "AI 키가 아직 설정되지 않았어요");
@@ -184,11 +203,13 @@ export async function POST(req: Request) {
             geminiNote = `Gemini 실패: ${gerr?.code ?? ""} ${String(gerr?.message ?? ge).slice(0, 160)}`;
           }
         }
+        const cut = splitForCache(input);
         const res = await callText({
           model: tier.model,
           effort,
           system: "",
-          user: input,
+          user: cut ? cut.user : input,
+          ...(cut ? { cached: { text: cut.prefix } } : {}),
           images,
           think: tier.think,
           maxTokens: tier.maxTokens,

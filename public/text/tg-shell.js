@@ -99,11 +99,17 @@
   /* ---------------- prefs (text feed only; speed/sound/review stay in the bundle's film.prefs) ---------------- */
   var PK = "st.tg.prefs";
   /* memo: 추가 정보 여는 법 (both | swipe | button, owner 12/4 A/B test); dev: 카드 개발 정보. Stored pace / speed are ignored. */
-  var prefDefault = { tts9: false, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
+  var prefDefault = { tts9: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
+  /* a learner who already told the bundle an exam date ("이번 주") made a choice: it stands */
+  function examSet() { try { var st = JSON.parse(localStorage.getItem("film.study") || "null"); return !!(st && +st.exam > 0); } catch (e) { return false; } }
   ST.pref = function (k, v) {
     var p = Object.assign({}, prefDefault, ls(PK) || {});
+    /* 12/10 owner: "퀴즈 틀려도 복습 창에 안 뜬다" — a wrong answer was booked for tomorrow, so 복습 showed 0.
+       Wrong answers now come back today (the bundle reads this pref when it books one) until the learner picks
+       an exam date in settings; an old stored cram:false from before this change does not count as a choice. */
+    if (!p.cramSet && !examSet()) p.cram = true;
     if (arguments.length === 1) return p[k];
-    p[k] = v; ls(PK, p);
+    p[k] = v; if (k === "cram") p.cramSet = 1; ls(PK, p);
     try { W.dispatchEvent(new CustomEvent("st-pref", { detail: { k: k, v: v } })); } catch (e) {}
     return v;
   };
