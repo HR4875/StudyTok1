@@ -1597,9 +1597,10 @@
           gateDone(G, k, !!(dk && !dk.skip && (dk.cards || []).some(function (c) { return c && c.k === "concept"; })));
           return dk;
         } catch (eg) {
-          /* one of the first five: asked again (twice more) before it is given up; a stop by the learner is a stop */
+          /* one of the first five: asked again (twice more) before it is given up; a stop by the learner is a stop.
+             12/16 red team: any later short gets one more try too (a broken AI answer was the usual failure) */
           var cg = (eg && (eg.code || eg.name)) || "";
-          if (first5 && tryN < 2 && !/CANCEL|Abort|BUDGET|RATE_LIMITED|SESSION|NO_|UNAVAIL/i.test(String(cg)) && !(o.signal && o.signal.aborted)) { say("한 번 더 써 보는 중"); await new Promise(function (r2) { setTimeout(r2, 600); }); continue; }
+          if (tryN < (first5 ? 2 : 1) && !/CANCEL|Abort|BUDGET|RATE_LIMITED|SESSION|NO_|UNAVAIL/i.test(String(cg)) && !(o.signal && o.signal.aborted)) { say("한 번 더 써 보는 중"); await new Promise(function (r2) { setTimeout(r2, 600); }); continue; }
           gateDone(G, k, false);
           throw eg;
         }
