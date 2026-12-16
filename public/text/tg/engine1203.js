@@ -2246,7 +2246,7 @@
   }
   function cleanQuiz(q) {
     if (!q || typeof q !== 'object') return null;
-    const qq = clampR(q.q, 100), opts = list(q.opts || q.choices, 4, (x) => clampR(plainR(x), 44));
+    const qq = clampR(q.q, 100), opts = list(q.opts || q.choices, 4, (x) => clampR(plainR(x), 56));
     /* the prompt asks for the right answer first (the app shuffles); an explicit index still wins */
     const a = Number.isInteger(q.a) ? q.a : Number.isInteger(q.answer) ? q.answer : 0;
     if (!qq || opts.length < 2 || a < 0 || a >= opts.length) return null;

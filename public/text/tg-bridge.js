@@ -375,7 +375,8 @@
         if (!d || !d.cards) { (ep.pages || []).forEach(function (p) { pend[p] = 1; }); return; }
         /* 12/16 (GPT·Gemini review): a short stopped by the budget was not made: its page is not covered */
         if (d.budget) { (ep.pages || []).forEach(function (p) { gap[+p] = 1; }); return; }
-        if (d.skip) { (ep.pages || []).forEach(function (p) { cov[+p] = 1; }); return; }
+        /* 12/17: a cover or contents page made into a brief card is not a page the series failed to teach */
+        if (d.skip || ep.skip || ep.brief || (d.tge && d.tge.brief) || (d.cards[0] && d.cards[0].tge && d.cards[0].tge.brief)) { (ep.pages || []).forEach(function (p) { cov[+p] = 1; }); return; }
         d.cards.forEach(function (c) {
           var t = c && c.tge; if (!t || (c.k !== "concept" && c.k !== "quiz")) return;
           if (t.src && +t.src.p) cov[+t.src.p] = 1;
@@ -1049,10 +1050,11 @@
       /* 12/16 owner: "목차에서 쇼츠 만드는 그런거 없애라" (12/11: "목차랑 표지는 아예 만들지 말자"). A contents page in front
          that its writer named as such ({ident:{toc}}) is skipped like a cover: it is no episode, so the first short is
          1편 and the count has no hidden "넘어가요" page in it. */
-      if (r.ident && r.ident.toc && !r.early) { if (leadWhy.indexOf("목차") < 0) leadWhy.push("목차"); say("p." + pn(n) + " 건너뜀 · 목차"); continue; }
+      if (r.ident && r.ident.toc && !r.early) { if (leadWhy.indexOf("목차") < 0) leadWhy.push("목차"); meta.skips[pn(n)] = "목차"; say("p." + pn(n) + " 건너뜀 · 목차"); continue; }
       /* the page's writer has said what the page is (its concept's name): the series starts here */
       if (r.ident || r.early || !r.skip) { first = i; break; }
       leadUsd += r.usd || 0; r.given = true; if (leadWhy.indexOf(r.skip) < 0) leadWhy.push(r.skip);
+      meta.skips[pn(n)] = r.skip;   /* 12/17: a cover in front is no page the series missed ("p.1은 다루지 못했어요" was wrong) */
       say("p." + pn(n) + " 건너뜀 · " + r.skip);
     }
     if (first < 0) {
