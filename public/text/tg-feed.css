@@ -396,3 +396,6 @@ body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
 .tgmp li.done b { color: #8B95A1; font-weight: 600; }
 .tgmp li.here button { background: #F2F7FF; } .tgmp li.here b { color: #1B64DA; } .tgmp li.here i { color: #1B64DA; }
 .tgmp button:focus-visible { outline: 2px solid #3182F6; outline-offset: -2px; }
+/* the "탭하면 멈춤 · 꾹 누르면 2배속" hint sits over the story on short phones (SE, Galaxy S): it shows, then gets out of the way */
+.tgc-up { pointer-events: none; animation: tgc-up-off .5s ease 4.5s forwards; }
+@keyframes tgc-up-off { to { opacity: 0; visibility: hidden; } }

@@ -455,21 +455,30 @@
      just now has no ready clips, so its lines are sent to the site's own voice function (api/tts.py, the same M1 voice)
      and the clips come back in a second or two; nothing is downloaded to the device. Where that function does not exist
      (the test artifact, a static copy) the probe fails once and the device's voice reads, as before. */
-  var ttsReq = {}, ttsOn = null, ttsQ = Promise.resolve(), ttsUrl = function () { return ST.ttsUrl || "/api/tts"; };
+  var ttsReq = {}, ttsOn = null, ttsUrl = function () { return ST.ttsUrl || "/api/tts"; };
+  /* three requests at once (owner 12/16 "쇼츠가 중간중간에 멈추지 않게"): one at a time, a batch of 6 lines took 7 s and the
+     story caught up with it, so a line sat waiting for its voice. Slots are handed out in the order asked, so the line on
+     screen is still asked first */
+  var ttsBusy = 0, ttsWait = [], ttsHi = [];
+  function ttsSlot(job, now) {
+    return new Promise(function (res) { (now ? ttsHi : ttsWait).push(function () { ttsBusy++; Promise.resolve().then(job).then(res, function () { res(false); }).then(function () { ttsBusy--; ttsNext(); }); }); ttsNext(); });
+  }
+  /* the lines of the scene being played go before everything asked ahead of time */
+  function ttsNext() { while (ttsBusy < 3 && (ttsHi.length || ttsWait.length)) (ttsHi.length ? ttsHi : ttsWait).shift()(); }
   function ttsProbe() {
     if (ttsOn !== null) return ttsOn;
     ttsOn = fetch(ttsUrl(), { method: "GET" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { return !!(j && j.voice); }, function () { return false; });
     return ttsOn;
   }
-  function ttsFetch(says) {
+  function ttsFetch(says, now) {
     var c0 = clips(), need = [];
     says.forEach(function (t) { var k = h32(t); if (t && !(c0 && c0.d[k]) && !ttsReq[k] && need.indexOf(t) < 0) need.push(t); });
     if (!need.length) return;
     /* the first line alone (about 1.3 s, three lines took 3.4 s and the short sat silent that long), then bigger batches
        that are ready before the lines ahead of them have been read out */
-    for (var b = 0, sz = 1; b < need.length; b += sz, sz = Math.min(6, sz * 2)) (function (part) {
-      /* one request at a time, in the order asked: the scene on screen is never behind the scenes after it */
-      var pr = ttsQ = ttsQ.then(function () { return ttsProbe(); }).then(function (ok) {
+    for (var b = 0, sz = 1; b < need.length; b += sz, sz = Math.min(3, sz + 1)) (function (part) {
+      /* at most three requests at a time, started in the order asked: the scene on screen is never behind the ones after it */
+      var pr = ttsSlot(function () { return Promise.resolve(ttsProbe()).then(function (ok) {
         if (!ok) return false;
         return fetch(ttsUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lines: part, speed: 1.25 }) }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
           if (!j || !Array.isArray(j.clips)) return false;
@@ -478,7 +487,7 @@
           j.clips.forEach(function (x, i) { if (x && x.a && x.ms > 0 && part[i]) { var k = h32(part[i]); c.d[k] = x.ms; c.a[k] = x.a; } });
           return true;
         });
-      }).catch(function () { return false; });
+      }); }, now).catch(function () { return false; });
       part.forEach(function (t) { ttsReq[h32(t)] = pr; });
       pr.then(function (ok) { if (!ok) part.forEach(function (t) { ttsReq[h32(t)] = false; }); });
     })(need.slice(b, b + sz));
@@ -492,8 +501,27 @@
       add(info.card);
       cards.forEach(function (c, i) { if (i > at && i <= at + 12) add(c); });
       if (says.length) ttsFetch(says);
+      /* the next short's first scenes too (owner 12/16 "쇼츠가 중간중간에 멈추지 않게"): it used to ask for them only once it
+         opened, and sat 6 to 7 s on its first line */
+      if (info.sid && info.k != null && ST.feedDeck) {
+        var nd = ST.feedDeck(info.sid, +info.k + 1), nsay = [];
+        if (nd && nd.cards) nd.cards.slice(0, 3).forEach(function (c) { var t = c && c.tge; if (!t || !t.scene) return; stepsOf(t, !t.sn || t.sn[0] === 1).forEach(function (s) { nsay.push(s.say); }); });
+        if (nsay.length) ttsFetch(nsay);
+      }
     } catch (e) {}
   }
+  /* a series page: its first short's opening lines are asked for before "1편부터 보기" is pressed, so the first short does
+     not open on a silent line while its voice is being made */
+  function warmSeries() {
+    try {
+      var m = /^#(?:s|ch)-(.+)$/.exec(location.hash || ""); if (!m || !ST.feedDeck || !voOn() || !canSpeak() || vkind() === "device") return;
+      var d = ST.feedDeck(decodeURIComponent(m[1]), 1), says = [];
+      if (d && d.cards) d.cards.slice(0, 3).forEach(function (c) { var t = c && c.tge; if (!t || !t.scene) return; stepsOf(t, !t.sn || t.sn[0] === 1).forEach(function (s) { says.push(s.say); }); });
+      if (says.length) ttsFetch(says, true);
+    } catch (e) {}
+  }
+  addEventListener("hashchange", function () { setTimeout(warmSeries, 300); });
+  setTimeout(warmSeries, 1500);
   /* ask once, early, whether the site has its voice function, so the first short does not wait for that answer too */
   setTimeout(function () { try { ttsProbe(); } catch (e) {} }, 1200);
   ST.ttsWarm = function () { Promise.resolve(ttsProbe()).then(function (ok) { if (ok) ttsFetch(["준비됐어요"]); }); };
@@ -511,7 +539,7 @@
     if (from == null) { var vt = sc.v && (sc.v.type || sc.v.t), CUT = { term: "ding", receipt: "cash", vs: "scratch", bars: "riser", line: "riser", gauge: "riser", donut: "riser", stamp: "boom", quote: "shutter", cast: "shutter", eq: "tada" }; sfxPlay(first ? "swish" : CUT[vt] || "whoosh"); }
     var voice = voOn() && canSpeak();
     P.steps = stepsOf(S, first && voice);
-    if (voice) { ttsFetch(P.steps.map(function (x) { return x.say; })); ttsStory(info); }
+    if (voice) { ttsFetch(P.steps.map(function (x) { return x.say; }), true); ttsStory(info); }
     P.total = P.steps.reduce(function (a, s) { return a + s.ph.length; }, 0);
     var r = rate();
     var est = function (ph) { return voice ? 90 + ph.len * 185 / r : 600 + ph.len * 70; };
@@ -589,7 +617,9 @@
       var dev = vkind() === "device";
       if (!dev && (clipOf(s.say) || (ttsReq[h32(s.say)] && !s.waited))) return clip(i);
       if (dev && SS && !P.noDev) return device(i);
-      if (!dev) tellMute();
+      /* a line whose voice is only late reads as captions and the voice comes back on the next line; "could not load the
+         voice" is said only when the voice really failed (12/16: it popped up in a demo run over one slow line) */
+      if (!dev && ttsReq[h32(s.say)] === false) tellMute();
       caps(s, 0, function () { run(i + 1); });
     };
     /* (a) no voice: reading pace */
