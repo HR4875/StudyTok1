@@ -226,18 +226,34 @@
   }
   /* ---- 오답노트 (12/11 owner: "내 시리즈는 없애고, 거기에 오답노트를") ---- */
   function wrongs() {
+    /* 12/16 red team (GPT): only questions whose latest answer is wrong. The review store keeps every answered short
+       (a right answer also starts the 1·3·7 schedule), so it can't tell right from wrong. film.seen[sid-k].quiz holds
+       the latest result per question (true/false), the same record the finish screen counts. film.more = extra sets. */
     var out = [];
     try {
-      var st = ls("film.study") || {}, rv = st.review || {};
-      Object.keys(rv).forEach(function (key0) {
-        var r = rv[key0]; if (!r || r.step !== 0 || !r.sid) return;
-        var d = null; try { d = ST.feedDeck ? ST.feedDeck(r.sid, r.k) : null; } catch (e) {}
+      var seen = ls("film.seen") || {}, rv = (ls("film.study") || {}).review || {};
+      Object.keys(seen).forEach(function (key0) {
+        var m = /^([a-z0-9]{1,24})-(\d{1,3})$/.exec(key0), rec = seen[key0];
+        if (!m || !rec || !Array.isArray(rec.quiz) || rec.quiz.indexOf(false) < 0) return;
+        var sid = m[1], k = +m[2], d = null; try { d = ST.feedDeck ? ST.feedDeck(sid, k) : null; } catch (e) {}
         if (!d || !Array.isArray(d.quiz)) return;
-        var cs = (d.tge && d.tge.cs) || [];
-        d.quiz.forEach(function (q) {
-          if (!q || !q.q) return;
+        var cs = (d.tge && d.tge.cs) || [], due = (rv[key0] && rv[key0].due) || 0;
+        d.quiz.forEach(function (q, i) {
+          if (!q || !q.q || rec.quiz[i] !== false) return;
           var ans = Array.isArray(q.choices) && q.choices[q.answer] != null ? q.choices[q.answer] : Array.isArray(q.opts) ? q.opts[q.answer || 0] : "";
-          out.push({ sid: r.sid, k: r.k, name: plain((cs[0] && cs[0].name) || d.title), q: plain(q.q), a: plain(ans), why: plain(q.why), due: r.due || 0 });
+          out.push({ sid: sid, k: k, name: plain((cs[0] && cs[0].name) || d.title), q: plain(q.q), a: plain(ans), why: plain(q.why), due: due });
+        });
+      });
+      var more = ls("film.more") || {};
+      Object.keys(more).forEach(function (sid) {
+        (Array.isArray(more[sid]) ? more[sid] : []).forEach(function (set) {
+          (set && Array.isArray(set.qs) ? set.qs : []).forEach(function (q) {
+            if (!q || !q.q || q.got !== false) return;
+            var ans = Array.isArray(q.choices) && q.choices[q.answer] != null ? q.choices[q.answer] : "";
+            var k = Math.max(1, +q.k || 1), d = null; try { d = ST.feedDeck ? ST.feedDeck(sid, k) : null; } catch (e) {}
+            var cs = (d && d.tge && d.tge.cs) || [];
+            out.push({ sid: sid, k: k, name: plain((cs[0] && cs[0].name) || (d && d.title) || ""), q: plain(q.q), a: plain(ans), why: plain(q.why), due: set.at || 0 });
+          });
         });
       });
     } catch (e) {}
