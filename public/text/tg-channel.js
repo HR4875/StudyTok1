@@ -59,9 +59,13 @@
     var out = {};
     try {
       var doc = ST.docOf ? ST.docOf(sid) : "", saved = doc && ST.getText ? ST.getText(doc) : null, pg = (saved && saved.pages) || {};
-      var cur = null;
-      Object.keys(pg).map(Number).filter(function (n) { return n > 0; }).sort(function (a, b) { return a - b; }).forEach(function (n) {
-        var v = pg[n], u = unitAt(typeof v === "string" ? v : v && (v.text || v.t));
+      var cur = null, nums = Object.keys(pg).map(Number).filter(function (n) { return n > 0; }).sort(function (a, b) { return a - b; });
+      var raw = {}; nums.forEach(function (n) { var v = pg[n]; raw[n] = unitAt(typeof v === "string" ? v : v && (v.text || v.t)); });
+      /* a material with real units (7장, 3강) uses ① ② only for sections inside one: those are not tabs of their own
+         (a tab that read just "2" next to "7장") */
+      var real = nums.some(function (n) { return raw[n] && raw[n].w; });
+      nums.forEach(function (n) {
+        var u = raw[n]; if (real && u && !u.w) u = null;
         if (u && (!cur || u.n !== cur.n || u.w !== cur.w)) cur = u; else if (u && cur && !cur.t && u.t) cur.t = u.t;
         if (cur) out[n] = cur;
       });
@@ -380,6 +384,8 @@
       var m = nav.querySelector('a[href="#mine"], a[href="#wrong"]');
       if (m) { if (m.getAttribute("href") !== "#wrong") m.setAttribute("href", "#wrong"); var ml = m.querySelector("span:not(.ti)"); if (ml && ml.textContent !== "오답노트") ml.textContent = "오답노트"; m.classList.toggle("tgsc-a2", true); }
       var rt = route(); nav.classList.toggle("tgsc-cur2", !!rt && rt.v === "wrong"); on = !!rt && rt.v !== "wrong";
+      /* a series page is still the app's old "내 시리즈" tab, which is now 오답노트: it lit 오답노트. A series lives in a channel */
+      if (!rt && m && m.getAttribute("aria-current") === "page") on = true;
       var ti = a.querySelector(".ti"); if (ti && !ti.dataset.tgsc) { ti.dataset.tgsc = "1"; ti.innerHTML = ICON; }
       nav.classList.toggle("tgsc-cur", on); a.classList.toggle("tgsc-a", true);
     });

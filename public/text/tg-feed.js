@@ -744,7 +744,18 @@
         sc.addEventListener("scroll", here, { passive: true });
       };
       if (im && !im.naturalWidth) { im.addEventListener("load", lay, { once: true }); im.addEventListener("error", lay, { once: true }); } else lay();
-    }).catch(function () { if (alive()) { body.closest(".tgmemo") && body.closest(".tgmemo").classList.remove("tgm-pdf"); buildSrc(body, info, alive); } });
+    }).catch(function () {
+      if (!alive()) return;
+      /* the PDF is not on this device: back to the plain source note, header too (its PDF title, page chip and zoom
+         button were left over and piled up in the corner) */
+      var mm = body.closest(".tgmemo");
+      if (mm) {
+        mm.classList.remove("tgm-pdf");
+        var hb = mm.querySelector(".tgm-ht b"); if (hb) hb.textContent = "원문 노트";
+        mm.querySelectorAll(".tgpv-n, .tgpv-z").forEach(function (x) { x.remove(); });
+      }
+      buildSrc(body, info, alive);
+    });
     return true;
   }
 

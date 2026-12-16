@@ -186,3 +186,4 @@ html[data-theme="dark"] .tgsc .tgsc-up.tgsc-more { color: #6AA8FF !important; bo
 .tgsc .tgsc-all small { font: 500 12px/1.2 var(--t-font, "Pretendard Variable", sans-serif); opacity: .88; }
 html[data-theme="dark"] .tgsc-dd { background: rgba(255, 255, 255, .08); box-shadow: none; }
 .tgsc-hd .tgsc-dd { margin-left: auto; align-self: flex-start; margin-top: 6px; } .tgsc-hd .tgsc-ht { min-width: 0; }
+.tgsc .tgsc-more input[type="file"][hidden], .tgsc input[type="file"][hidden] { display: none !important; }
