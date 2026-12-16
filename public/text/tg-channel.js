@@ -420,7 +420,9 @@
     var ex = ls(EK) || {};
     var html = chs.map(function (ch) {
       var k = key(ch), d = k ? dday(ex[k]) : "";
+      /* an example channel is not the student's subject: no exam date for it, just a mark that it is an example */
       var end = !k ? '<span class="st">' + (ch.soon === "wait" ? "대기 중" : "읽는 중") + "</span>"
+        : !ch.mine ? '<span class="st ex">예시</span>'
         : '<label class="dd' + (d ? " on" : "") + (d === "시험 끝" ? " end" : "") + '"><span>' + (d || "시험일 +") + '</span><input type="date" data-sid="' + k + '" value="' + esc(ex[k] || "") + '" aria-label="' + esc(ch.name) + ' 시험 날짜"></label>';
       return '<div class="tghch-i"><a class="go" href="' + (k ? "#ch-" + k : "#make") + '">' + avatar(ch) + '<span class="nm">' + esc(ch.name) + "</span></a>" + end + "</div>";
     }).join("");

@@ -465,7 +465,9 @@
     var c0 = clips(), need = [];
     says.forEach(function (t) { var k = h32(t); if (t && !(c0 && c0.d[k]) && !ttsReq[k] && need.indexOf(t) < 0) need.push(t); });
     if (!need.length) return;
-    for (var b = 0, sz = 3; b < need.length; b += sz, sz = 6) (function (part) {
+    /* the first line alone (about 1.3 s, three lines took 3.4 s and the short sat silent that long), then bigger batches
+       that are ready before the lines ahead of them have been read out */
+    for (var b = 0, sz = 1; b < need.length; b += sz, sz = Math.min(6, sz * 2)) (function (part) {
       /* one request at a time, in the order asked: the scene on screen is never behind the scenes after it */
       var pr = ttsQ = ttsQ.then(function () { return ttsProbe(); }).then(function (ok) {
         if (!ok) return false;
@@ -492,6 +494,8 @@
       if (says.length) ttsFetch(says);
     } catch (e) {}
   }
+  /* ask once, early, whether the site has its voice function, so the first short does not wait for that answer too */
+  setTimeout(function () { try { ttsProbe(); } catch (e) {} }, 1200);
   ST.ttsWarm = function () { Promise.resolve(ttsProbe()).then(function (ok) { if (ok) ttsFetch(["준비됐어요"]); }); };
   var pendFrac = null;   /* a drag of the bar that ended in another scene: {i: that scene, f: how far into it} */
   var pendSeek = null;   /* a ±5 s jump that crossed into the next or the previous scene: where that scene starts */
