@@ -369,10 +369,12 @@
       var doc = ST.docOf ? ST.docOf(sid) : "", saved = doc && ST.getText(doc), meta = saved && saved.plan;
       if (!meta || !meta.eps || !meta.plan || !meta.plan.concepts) return null;
       var byId = {}; meta.plan.concepts.forEach(function (c) { byId[c.id] = c; });
-      var cov = {}, pend = {};
+      var cov = {}, pend = {}, gap = {};
       meta.eps.forEach(function (ep, i) {
         var d = ST.deckOf ? ST.deckOf(sid, i + 1) : null;
         if (!d || !d.cards) { (ep.pages || []).forEach(function (p) { pend[p] = 1; }); return; }
+        /* 12/16 (GPT·Gemini review): a short stopped by the budget was not made: its page is not covered */
+        if (d.budget) { (ep.pages || []).forEach(function (p) { gap[+p] = 1; }); return; }
         if (d.skip) { (ep.pages || []).forEach(function (p) { cov[+p] = 1; }); return; }
         d.cards.forEach(function (c) {
           var t = c && c.tge; if (!t || (c.k !== "concept" && c.k !== "quiz")) return;
@@ -384,8 +386,11 @@
       from = +from || 1; to = +to || from;
       var covered = [], missing = [], pending = [];
       for (var p = from; p <= to; p++) {
-        if (cov[p] || blank.indexOf(p) >= 0) covered.push(p);
+        /* 12/16: a page is covered when every short of it is made (one of its three concepts was not enough) */
+        if (blank.indexOf(p) >= 0) covered.push(p);
+        else if (gap[p]) missing.push(p);
         else if (pend[p]) pending.push(p);
+        else if (cov[p]) covered.push(p);
         else missing.push(p);
       }
       return { total: to - from + 1, covered: covered, missing: missing, pending: pending, figs: figs.filter(function (x) { return x >= from && x <= to; }), note: missing.length ? missNote(missing, figs) : "" };
@@ -716,6 +721,9 @@
         var mine = (r.usage && r.usage.usd) || 0;
         r.usd = usd + mine;
         R.spent += mine;
+        /* 12/16 (실제 PDF 시험): a concept the counter found on this page came back as "표지/목차" from its writer and was
+           lost ("훈련(Training)"). A page with a counted concept is asked once more, fresh, before a skip is believed. */
+        if (r.skip && R.focus && R.focus[n] && t === 0 && !(sig && sig.aborted)) { usd += mine; dbgSay()("p." + pn(n) + " 「" + clip(R.focus[n].name || "", 16) + "」을 건너뛰겠다고 해서 한 번 더 써요"); continue; }
         earlyEnd(R, n);
         var F1 = fillOf(R, n);
         if (F1 && !F1.done && r.data) { fillDone(R, F1, r); r.given = true; }
@@ -1026,7 +1034,11 @@
         if (i === 0 || isCancel(e) || NO_RETRY.test(String((e && e.code) || "").toLowerCase())) { tailOn.on = false; liveSet({ text: "", failed: true }); if (!isCancel(e)) TG._planFailed = true; throw appErr(e, ctx.Err); }
         first = i; break; /* this page will be asked again as its own episode */
       }
-      /* the page's writer has said what the page is (its concept's name, or "a contents page"): the series starts here */
+      /* 12/16 owner: "목차에서 쇼츠 만드는 그런거 없애라" (12/11: "목차랑 표지는 아예 만들지 말자"). A contents page in front
+         that its writer named as such ({ident:{toc}}) is skipped like a cover: it is no episode, so the first short is
+         1편 and the count has no hidden "넘어가요" page in it. */
+      if (r.ident && r.ident.toc && !r.early) { if (leadWhy.indexOf("목차") < 0) leadWhy.push("목차"); say("p." + pn(n) + " 건너뜀 · 목차"); continue; }
+      /* the page's writer has said what the page is (its concept's name): the series starts here */
       if (r.ident || r.early || !r.skip) { first = i; break; }
       leadUsd += r.usd || 0; r.given = true; if (leadWhy.indexOf(r.skip) < 0) leadWhy.push(r.skip);
       say("p." + pn(n) + " 건너뜀 · " + r.skip);

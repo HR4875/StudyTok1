@@ -2558,7 +2558,7 @@
     raw = withOpen(raw);
     const scenes = arr(raw.scenes).slice(0, card ? 9 : 8).map(fixScene).filter(Boolean);
     /* 12/11 owner: "목차랑 표지는 아예 만들지 말자". A contents page is skipped like a cover (no brief card). */
-    if (!card && scenes.length < 2 && tocOf(raw)) return { skip: '목차' };
+    if (!card && scenes.length < 2 && (tocOf(raw) || (raw.toc != null && raw.toc !== false))) return { skip: '목차' }; /* 12/16: a one-item list too (was '장면이 부족해요') */
     if (raw.skip && scenes.length < 2) return { skip: clampR(plainR(typeof raw.skip === 'string' ? raw.skip : '배울 내용이 없는 쪽'), 16) || '배울 내용이 없는 쪽' };
     if (scenes.length < (partial ? 1 : 3)) throw { code: 'invalid_json', message: '장면이 부족해요' };
     /* 12/10: the writer notes a scene's new terms on the scene itself ("w"), so a footnote is there the moment the scene is */
@@ -2829,13 +2829,20 @@
   /** conceptPass({title, pages:[{n,text}], signal}) -> {map:{n:[names]}, usage}  (12/10: a short per concept, not per page)
       One short call for a few pages: the concepts each page holds. A page missing from the answer is left out of the
       map (the caller then writes it as one short, as before). */
+  /* 12/16: one concept under two names ('한계비용(MC)' · 'MC 공식', '경제적 주문량(EOQ)' · 'EOQ 공식') is one short */
+  function sameConcept(a, b) {
+    const part = (x) => { const m = String(x).match(/^(.*?)\s*[(（]([^)）]*)[)）]?(.*)$/); const c = (s) => String(s || '').replace(/\s+/g, '').replace(/의?(?:공식|정의|계산식|뜻|개념)$/, '').toLowerCase(); return m ? { o: c(m[1] + m[3]), i: c(m[2]) } : { o: c(x), i: '' }; };
+    const p = part(a), q = part(b);
+    if (p.i && q.i) return p.o === q.o && p.i === q.i;
+    return (p.o.length > 1 && (p.o === q.o || p.o === q.i)) || (q.o.length > 1 && q.o === p.i);
+  }
   async function conceptPass(o) {
     o = o || {};
     const P = window.PROMPTS1203;
     if (!P || !P.pageConcepts) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
     const sample = await getSample(o.sample);
     const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
-    const pages = (o.pages || []).map((p) => ({ n: p.n, text: String(p.text || '').slice(0, 3000) }));
+    const pages = (o.pages || []).map((p) => ({ n: p.n, text: String(p.text || '').slice(0, 6000) })); /* 12/16: a long page is read to its end */
     const po = { meter, signal: o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '개념 세기 p.' + pages.map((p) => p.n).join(',') };
     const raw = await askJSON(sample, P.pageConcepts({ title: o.title || '', pages }), po);
     const map = {};
@@ -2843,8 +2850,8 @@
       const v = raw && (raw['p' + p.n] || raw[String(p.n)]);
       if (!Array.isArray(v)) return;
       const seen = {}, names = [];
-      v.forEach((x) => { const t = clampR(plainR(String(x == null ? '' : x)), 16); const key = t.replace(/\s+/g, ''); if (t && !seen[key]) { seen[key] = 1; names.push(t); } });
-      map[p.n] = names.slice(0, 6);
+      v.forEach((x) => { const t = clampR(plainR(String(x == null ? '' : x)), 32); /* 12/16: 'Transfer of Training' was cut */ const key = t.replace(/\s+/g, ''); if (t && !seen[key]) { seen[key] = 1; names.push(t); } });
+      map[p.n] = names.filter((x, k) => !names.slice(0, k).some((y) => sameConcept(y, x))).slice(0, 12); /* 12/16: a page of 10 terms lost 4 at 6; '한계비용(MC)' and 'MC 공식' are one */
     });
     return { map, usage: meter };
   }
@@ -3976,16 +3983,27 @@
     }
   }
   function repeatedLines(pages) {
-    const count = {};
+    const count = {}, orig = {};
     let n = 0;
     pages.forEach((p) => {
       const ls = String(p.text || '').split('\n').map((l) => l.trim()).filter(Boolean);
       if (ls.length < 3) return;
       n++;
-      new Set(ls.slice(0, 2).concat(ls.slice(-2)).map((l) => l.replace(/\d+/g, '#'))).forEach((k) => { count[k] = (count[k] || 0) + 1; });
+      const ends = ls.slice(0, 2).concat(ls.slice(-2));
+      new Set(ends.map((l) => l.replace(/\d+/g, '#'))).forEach((k) => { count[k] = (count[k] || 0) + 1; });
+      ends.forEach((l) => { const k = l.replace(/\d+/g, '#'); (orig[k] = orig[k] || []).push({ l, n: +p.n || 0 }); });
     });
+    /* 12/16 (GPT review): lines that differ only in their numbers ("매출액 100만원" · "매출액 250만원" on the top of three
+       exercise pages) are content, not a running header. A line is a header only when it is the same on every page, or its
+       number moves with the page number (a footer "공급사슬관리 | 23"). */
+    const header = (k) => {
+      const xs = orig[k] || [];
+      if (new Set(xs.map((x) => x.l)).size <= 1) return true;
+      const off = new Set(xs.map((x) => { const d = x.l.match(/\d+/g); return d ? +d[d.length - 1] - x.n : NaN; }));
+      return off.size === 1 && !off.has(NaN);
+    };
     const rep = new Set();
-    if (n >= 3) Object.keys(count).forEach((k) => { if (count[k] >= Math.max(3, n * 0.5)) rep.add(k); });
+    if (n >= 3) Object.keys(count).forEach((k) => { if (count[k] >= Math.max(3, n * 0.5) && header(k)) rep.add(k); });
     return rep;
   }
   /* a running header can come glued to the page's own first line ("제2장 재무제표, 세금, 현금흐름부채와 자기자본"): cut the

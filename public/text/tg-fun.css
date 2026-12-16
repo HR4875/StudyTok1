@@ -141,6 +141,7 @@ body:has(.watch.feed) .tgvc-open { display: none; }
 .tgvol-b { width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .38); color: #fff; display: grid; place-items: center; cursor: pointer; }
 .tgvol-b svg { width: 22px; height: 22px; }
 .tgvol-p { background: rgba(0, 0, 0, .55); border-radius: 20px; padding: 12px 0; width: 40px; height: 132px; display: grid; place-items: center; }
+.tgvol-p[hidden] { display: none; } /* 12/16: display:grid beat [hidden], the bar stayed over the title and the quiz */
 .tgvol-p input { writing-mode: vertical-lr; direction: rtl; width: 24px; height: 108px; accent-color: #fff; margin: 0; }
 .tgvol-b:focus-visible, .tgvol-p input:focus-visible { outline: 2px solid #8fb0ff; outline-offset: 2px; }
 body:has(.watch.feed) .sd-open { right: auto !important; left: 50% !important; transform: translateX(-50%); opacity: .55; }

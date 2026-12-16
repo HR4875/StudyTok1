@@ -1129,8 +1129,17 @@
       } catch (e) {}
       return key;
     }
+    function isQuizPage(i) {
+      var s = sc.children[i], d = s && s.dataset; if (!d) return false;
+      if (d.kind === "quiz") return true;
+      var pg = s.__tgpage; return d.kind === "card" && !!(pg && pg.card && pg.card.k === "quiz");
+    }
+    function quizDone(i) { try { var inf = pageInfo(i); return !!(inf && inf.answered); } catch (e) { return false; } }
     function hopTarget(i, dir) {
       var n = count(), key = epKey(i), j;
+      /* 12/16 (review, "기말 이틀 전 학생"): the next concept waits for this short's quiz. A scroll from a story card stops at
+         the short's own quiz page first (one still to answer); from the quiz it goes on to the next concept. */
+      if (dir > 0 && key && !isQuizPage(i)) { for (var q = i + 1; q < n && epKey(q) === key; q++) if (isQuizPage(q) && !quizDone(q)) return q; }
       if (dir > 0) { j = i + 1; if (key) while (j < n && epKey(j) === key) j++; return j < n ? j : -1; }
       j = i; if (key) while (j > 0 && epKey(j - 1) === key) j--;
       if (j === 0) return i > 0 ? 0 : -1;
