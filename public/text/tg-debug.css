@@ -58,3 +58,15 @@ html:not(.sd-on) .sd-open { display: block; }
 .sd-n { margin: 6px 0 0; color: var(--sd-sub); font-size: 12px; }
 .sd-msg { display: flex; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--sd-line); }
 .sd-msg .sd-ms { flex: none; width: 52px; }
+
+/* 12/16 red team (GPT): a classroom PC at 1366x768 with 125% zoom is a 1093px window. Below the PC-web width (1100px)
+   the demo side panels (#dbg column, How it works, this debug drawer and its button) took half the screen and the
+   debug button sat on the app's title. They now stay hidden unless the address has ?debug=1 or ?demo=1 (html.st-demo). */
+@media (max-width: 1099px) {
+  html:not(.st-demo) #dbgroot, html:not(.st-demo) #hiwroot, html:not(.st-demo) .dbg-tab, html:not(.st-demo) .hiw-tab,
+  html:not(.st-demo) #stdbg, html:not(.st-demo) .sd-open { display: none !important; }
+}
+/* PC web: the closed debug button goes to the bottom right corner, away from the app's header */
+@media (min-width: 1100px) {
+  .sd-open { top: auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+}
