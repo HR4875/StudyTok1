@@ -723,7 +723,7 @@
         R.spent += mine;
         /* 12/16 (실제 PDF 시험): a concept the counter found on this page came back as "표지/목차" from its writer and was
            lost ("훈련(Training)"). A page with a counted concept is asked once more, fresh, before a skip is believed. */
-        if (r.skip && R.focus && R.focus[n] && t === 0 && !(sig && sig.aborted)) { usd += mine; dbgSay()("p." + pn(n) + " 「" + clip(R.focus[n].name || "", 16) + "」을 건너뛰겠다고 해서 한 번 더 써요"); continue; }
+        if (r.skip && R.focus && R.focus[n] && t === 0 && !(sig && sig.aborted) && !/목차|학습\s*목표|표지|개요|일정|agenda|contents/i.test(String(r.skip))) { usd += mine; dbgSay()("p." + pn(n) + " 「" + clip(R.focus[n].name || "", 16) + "」을 건너뛰겠다고 해서 한 번 더 써요"); continue; }
         earlyEnd(R, n);
         var F1 = fillOf(R, n);
         if (F1 && !F1.done && r.data) { fillDone(R, F1, r); r.given = true; }
@@ -994,12 +994,23 @@
     if (!c || c.length < 2) return [n];
     return c.map(function (nm, j) { var u = unitOf(n, j); R.focus[u] = { name: nm, all: c.slice(), i: j }; return u; });
   }
+  /* the first line of a page that is only a contents / agenda / objectives heading ("AGENDA & OBJECTIVES", "목차", "학습목표") */
+  var TOC_HEAD = /^(?:[\d.\s]*)(?:agenda|(?:table of )?contents|outline|(?:learning |course |today'?s )?(?:objectives?|goals?|agenda)|agenda (?:&|and) objectives|목\s*차|차\s*례|학습\s*목표|(?:오늘(?:의)?\s*)?(?:배울|학습)\s*(?:내용|것)|강의\s*(?:개요|목표|순서))(?:\s*[:：])?$/i;
+  function tocHead(text) {
+    var first = String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean)[0] || "";
+    return first.length <= 40 && TOC_HEAD.test(first);
+  }
   async function readPlan(pages, range, title, ctx, say) {
     var pid = "p" + Date.now().toString(36) + (hash(title) % 1000);
     var want = range && range.pages ? range.pages : pages.map(function (p) { return p.n; });
     var nums = pages.map(function (p) { return p.n; }).filter(function (n) { return want.indexOf(n) >= 0; });
     if (!nums.length) nums = pages.map(function (p) { return p.n; });
     var texts = {}; pages.forEach(function (p) { texts[p.n] = p.text; });
+    /* 12/16 (실제 PDF 시험, Chrome): the AI still counted "AGENDA & OBJECTIVES" as three concepts now and then. A page whose
+       title line IS a contents / agenda / objectives heading is no episode at all, decided by code before any call. */
+    var tocP = nums.filter(function (n) { return tocHead(texts[n]); });
+    if (tocP.length && tocP.length < nums.length) { nums = nums.filter(function (n) { return tocP.indexOf(n) < 0; }); say("p." + tocP.join("·") + " 목차라서 건너뛰어요"); }
+    else tocP = [];
     var R = newRead(pid, title, hash(title || "") % 97, nums, texts, ctx.doc || "", ctx.signal);
     var realNums = nums.slice(), cc = countConcepts(R, realNums, ctx, say);
     await cc.head;
@@ -1008,6 +1019,7 @@
     var units = []; realNums.forEach(function (n, i) { units = units.concat(i < CONCEPT_HEAD ? unitsOf(R, cc.map, n) : [n]); });
     nums = units; R.nums = units; R.cap = Math.max(R.cap, Math.max(1, units.length) * USD_PER_PAGE);
     var meta = { tge: E.version, pid: pid, read: 1, seed: R.seed, plan: { title: clip(flat(title || ""), 30) || "학습 자료", concepts: [], skip: [] }, eps: [], figs: R.chk ? R.chk.out.sent : [], blank: R.chk ? R.chk.out.blank : [], skips: {} };
+    tocP.forEach(function (n) { meta.skips[n] = "목차"; });
     R.meta = meta;
     MEM.last = meta;
     say(chainOn() ? "1쪽부터 바로 썰을 만드는 중 (쪽마다 해부 → 설계 → 점검 → 집필 → 검수)" : "1쪽부터 바로 썰을 쓰는 중 (쪽마다 한 번에)");
