@@ -768,6 +768,8 @@
   /* 12/11 owner: one tap = stop, the next tap = go on. undo: the tap turned out to be the first of a double tap */
   ST.playToggle = function (undo) {
     var P = PL; if (!P || P.dead || P.ended) return false;
+    /* a short press (about 0.3 to 0.45 s) already turned 2x on: letting go only ends 2x, it does not stop the scene too */
+    if (!undo && fastEnd && Date.now() - fastEnd < 400) { fastEnd = 0; return true; }
     if (undo) { if (P.tapAt && Date.now() - P.tapAt < 400) { var was = P.tog; P.tog = !was; pausePlay(!was); P.held = false; } return true; }
     P.tapAt = Date.now();
     if (P.tog) { P.tog = false; pausePlay(false); }
@@ -777,7 +779,7 @@
     return true;
   };
   /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
-  var speedMul = 1;
+  var speedMul = 1, fastEnd = 0;
   function fastPlay(k) {
     k = k === 2 || k === 0.5 ? k : 1;
     var P = PL; if (!P || P.dead || speedMul === k) return;
@@ -798,7 +800,7 @@
     if (e.target.closest(".rd-bar")) return;
     holdT = setTimeout(function () { if (!PL || PL.tog || PL.drag) return; fastPlay(2); }, 320);
   }, { capture: true, passive: true });
-  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
+  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { fastEnd = Date.now(); if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
   /* the play bar is dragged like a video's: inside this scene it lands on the story line at that time, in another scene
      it opens that scene (the feed moves one scene per step) */
   var scrub = null;
