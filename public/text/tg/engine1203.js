@@ -3013,7 +3013,10 @@
     }
     /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
     /* 12/11 시각자료 테스트 아티팩트: window.TG_TEST.storyModel lets one page hand the story and its pictures to another model (Opus 5.5) */
-    const sm = typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.storyModel;
+    /* 12/18 owner ("첫 쇼츠가 왜 이렇게 오래?"): the first story written goes to the light model so the feed opens fast;
+       the stories after it, written while the first one plays, go to storyModel */
+    let sm = typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.storyModel;
+    if (sm && window.TG_TEST.fastFirst && !(window.__tgStoryN = (window.__tgStoryN | 0) + 1, window.__tgStoryN > 1)) sm = '';
     const po = { meter, signal: o.signal, model: sm || LIGHT_MODEL, modelTier: sm ? 'complex' : 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
     const given = o.given && Array.isArray(o.given.scenes) && o.given.scenes.length ? { head: o.given.head || {}, scenes: o.given.scenes.slice(0, 8), slots: o.given.slots | 0 } : null;
     if (o.fresh || o.fix || given) po.cache = false;
