@@ -3008,7 +3008,7 @@
     let text = text0, labels = [];
     if (img && P.transcribe) {
       const ocr = await figText(sample, P, pg, img, meter, o.signal);
-      if (ocr) { text = (text0 + '\n[그림 속 글자, 사진에서 옮겨 적음]\n' + ocr).slice(0, 9000); labels = labelsOf(ocr, text0); }
+      if (ocr) { text = (text0 + '\n[그림 속 글자, 사진에서 옮겨 적음]\n' + ocr + '\n[주의: 그림 속 이름표(유형·영역·칸 이름)는 시험에 그대로 나온다. 썰 장면 안에서 이름표 하나하나를 이름과 뜻으로 말하고, 축·곡선·칸이 있는 그림은 글로 풀지 말고 그래프로 그린다]').slice(0, 9400); labels = labelsOf(ocr, text0); }
     }
     /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
     /* 12/11 시각자료 테스트 아티팩트: window.TG_TEST.storyModel lets one page hand the story and its pictures to another model (Opus 5.5) */
@@ -4539,7 +4539,7 @@
     const parts = o.split === false || pages.length === 1 ? [pages] : LIGHT && !o.split ? pages.map((p) => [p]) : splitPages(pages, o.split || PLAN_SPLIT);
     let plan;
     if (parts.length === 1) {
-      const one = await designOne(pages, null, LIGHT ? LIGHT_MODEL : PLAN_MODEL, ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
+      const one = await designOne(pages, null, (typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.planModel) || (LIGHT ? LIGHT_MODEL : PLAN_MODEL), ({ text }) => { if (o.onPlan) try { o.onPlan(null, { partial: true, text }); } catch (e) {} });
       plan = one.plan; notes.push(...one.notes);
     } else {
       const texts = parts.map(() => '');
