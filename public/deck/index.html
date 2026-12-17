@@ -350,6 +350,14 @@ td b{font-weight:800}
 @keyframes tlg{from{width:0}}
 .cur#p4 .tl u{animation:tlg 1.3s cubic-bezier(.2,.8,.2,1) calc(var(--t,0s) + .4s) both}
 @media (prefers-reduced-motion:reduce){.cur#p4 .tl u{animation:none}}
+.sc4{grid-template-columns:repeat(4,1fr);gap:26px;margin-top:30px}
+.sc4 p{font-size:26px}.sc4 .sct{font-size:30px;margin-bottom:12px}
+.sc4 .sa,.sc4 .sq,.sc4 .so2{padding:18px 22px;height:auto;min-height:0}
+.sc4 .sa{height:168px}.sc4 .sq{height:140px}.sc4 .so2{height:150px}.sc4 .so2 p{font-size:29px;font-weight:850;line-height:1.25}
+.sc4 small{font-size:21px;font-weight:700;opacity:.8}
+#p10 .rq{font-size:29px;line-height:1.2;padding:10px 4px;display:flex;align-items:flex-end}
+#p10 .ra,#p10 .rl2{font-size:25px;padding:24px 22px}
+#p10 .rt{margin-top:40px;gap:16px}
 </style>
 </head>
 <body>
@@ -545,56 +553,64 @@ td b{font-weight:800}
 </section>
 
 <!-- 11 AI 협업 -->
-<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: AI가 낸 것 → 우리 기준 → 결과|영상 $6~8 → '비싸고 오래 걸리면 안 된다' → 맞춤 영상 대신 쇼츠 화면·썰 목소리(설정에서 끔)|앞 6편만 → '전체로 착각' → 범위 안내|AI 시뮬레이션(가상 학생 4명) 지적은 받아들여서 → 10초 뒤 답 보기|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
+<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: 문제 → 해결 → 결과, 네 가지 고생|비용: Opus로 설계·구현하니 쇼츠 1편 147원, 목표는 10원 → 디자인 템플릿을 미리 만들고 제작은 Haiku로 → 1편 약 3원|시간: PDF를 다 읽어야 첫 편이 나옴 → 쪽마다 AI 작가를 붙여 10명이 동시에(한 명 약 3원이라 가능) → 실제 PDF로 20초에 6편|기능: 쪽 단위라 한 쪽에 몰린 개념이 빠짐 → 개념부터 세고 개념마다 1편 → 25쪽 개념 38개가 38편|재미: AI 냄새, 템플릿 때문에 다 똑같음 → 템플릿은 그래프·표에만, 설명은 개념마다 맞춤 → 재미는 사람이 직접 보고 판단|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
   <p class="eb a"><i>AI collaboration.</i> <b>Generate, then decide.</b></p>
   <h2 class="a" style="--d:1">AI가 만들고, <b>우리가 고르고 버렸다</b></h2>
-  <div class="sc3">
+  <div class="sc3 sc4">
     <div class="sc" data-f="1">
-      <p class="sct">영상</p>
-      <div class="sa x"><p class="sl">AI가 낸 것</p><p>편당 $6~8(약 1만 원)<br>맞춤 영상</p></div>
+      <p class="sct">비용</p>
+      <div class="sa"><p class="sl">문제</p><p>Opus로 설계·구현,<br>쇼츠 1편 147원<br><small>(목표 10원)</small></p></div>
       <div class="sdn"></div>
-      <div class="sq"><p class="sl">우리 기준</p><p>“비싸고 오래 걸리면<br>안 된다”</p></div>
+      <div class="sq"><p class="sl">해결</p><p>디자인 템플릿 +<br>제작은 Haiku로</p></div>
       <div class="sdn"></div>
-      <div class="so2"><p class="sl">결과</p><p>맞춤 영상 대신<br>쇼츠 화면 · 썰 목소리</p></div>
+      <div class="so2"><p class="sl">결과</p><p>1편 약 3원</p></div>
     </div>
     <div class="sc" data-f="2">
-      <p class="sct">긴 PDF</p>
-      <div class="sa x"><p class="sl">AI가 낸 것</p><p>38쪽 중<br>앞 6편만 생성</p></div>
+      <p class="sct">시간</p>
+      <div class="sa"><p class="sl">문제</p><p>PDF를 다 읽어야<br>첫 편이 나옴</p></div>
       <div class="sdn"></div>
-      <div class="sq"><p class="sl">우리 기준</p><p>“전체로 만든 줄<br>착각한다”</p></div>
+      <div class="sq"><p class="sl">해결</p><p>쪽마다 AI 작가,<br>10명이 동시에</p></div>
       <div class="sdn"></div>
-      <div class="so2"><p class="sl">결과</p><p>범위 안내 + 이어 만들기</p></div>
+      <div class="so2"><p class="sl">결과</p><p>20초에 6편</p></div>
     </div>
     <div class="sc" data-f="3">
-      <p class="sct">길이</p>
-      <div class="sa"><p class="sl">AI가 낸 것</p><p>AI 가상 학생 4명이<br>20~78초에 이탈</p><span class="chip ass" style="font-size:18px;padding:3px 12px;margin-top:10px">시뮬레이션</span></div>
+      <p class="sct">기능</p>
+      <div class="sa"><p class="sl">문제</p><p>쪽 단위로 만들어<br>개념이 빠짐</p></div>
       <div class="sdn"></div>
-      <div class="sq"><p class="sl">우리 기준</p><p>“이 지적은<br>받아들인다”</p></div>
+      <div class="sq"><p class="sl">해결</p><p>개념부터 세고,<br>개념마다 1편</p></div>
       <div class="sdn"></div>
-      <div class="so2"><p class="sl">결과</p><p>10초 뒤 답 보기</p></div>
+      <div class="so2"><p class="sl">결과</p><p>25쪽 개념 38개<br>→ 38편</p></div>
+    </div>
+    <div class="sc" data-f="4">
+      <p class="sct">재미</p>
+      <div class="sa"><p class="sl">문제</p><p>AI 냄새, 템플릿 때문에<br>다 똑같음</p></div>
+      <div class="sdn"></div>
+      <div class="sq"><p class="sl">해결</p><p>템플릿은 그래프·표에만,<br>설명은 개념마다 맞춤</p></div>
+      <div class="sdn"></div>
+      <div class="so2"><p class="sl">결과</p><p>재미는<br>사람이 보고 판단</p></div>
     </div>
   </div>
-  <div class="so" data-f="3" style="margin:40px 0 50px"><span>그래서</span>AI는 빨리 만들었고, 남길지 버릴지는 우리가 정했다</div>
-  <p class="src">팀 AI 사용 기록 72줄(12/10까지) · 단계별 도구·대화 전체는 부록 B AI 사용 명세표</p>
+  <div class="so" data-f="4" style="margin:34px 0 40px"><span>그래서</span>AI는 빨리 만들었고, 남길지 버릴지는 우리가 정했다</div>
+  <p class="src">팀 AI 사용 기록 72줄(12/10까지) · 147원: 팀 정리 · 20초 6편: PR 43 · 38편: PR 36 · 단계별 도구·대화 전체는 부록 B AI 사용 명세표</p>
 </section>
 
 
 <!-- 레드팀+한계 -->
-<section class="s" id="p10" data-ch="4" data-who="이유림" data-sec="50" data-notes="AI에게 8개 관점으로 우리를 공격시킴 → 55개|사람이 질문 4개로 묶고 답을 정함|아직 남은 것도 먼저 말한다|실제와 가정을 나눠서 말하기">
+<section class="s" id="p10" data-ch="4" data-who="이유림" data-sec="50" data-notes="AI에게 8개 관점으로 우리를 공격시킴 → 55개|사람이 투자자가 물을 4가지로 묶음: 고객 → 대안 → 가치 → 돈|고객: 시험 3일 전 숏폼으로 새는 학부생, 시험 때만 사는 팩. 국내 근거는 아직 해외 조사로 대신|대안: 넘기는 흐름 안에서 퀴즈, 카드마다 원문 인용 페이지. 큰 회사도 같은 기능을 넣을 수 있다는 건 인정|가치: 10초 뒤 답 보기, 다른 AI로 교차 검수해 정답 오류를 고침. 사람이 원문과 대조한 정확도 숫자와 알림은 아직 없음|돈: 원가를 실측해 값을 매김(100쪽 약 1,015원), 파일은 저장 안 함. 지불 의향은 아직 확인 못 함|실제와 가정을 나눠서 말하기">
   <p class="eb a"><i>Red team.</i> <b>Attack ourselves first.</b></p>
   <div class="row a" style="--d:1;align-items:center;gap:40px">
-    <h2 style="flex:1">AI가 낸 공격 <b class="c">55개</b>를<br><b>질문 4개</b>로 묶었다</h2>
-    <p class="sub" style="width:640px;margin:0;font-size:28px">학생·교수·투자자·경쟁사·심사위원·법·운영·접근성<br>8개 관점에서 AI가 공격하고, 사람이 묶어 답을 정했다</p>
+    <h2 style="flex:1">AI가 낸 공격 <b class="c">55개</b>를,<br><b>투자자가 물을 4가지</b>로 묶었다</h2>
+    <p class="sub" style="width:560px;margin:0;font-size:34px;font-weight:800;color:var(--ink)">고객 → 대안 → 가치 → 돈</p>
   </div>
   <div class="rt">
-    <div></div><div class="rq a" style="--d:2">믿을 수 있나</div><div class="rq a" style="--d:3">끝까지 쓰나</div><div class="rq a" style="--d:4">왜 StudyTok</div><div class="rq a" style="--d:5">계속 굴러가나</div>
+    <div></div><div class="rq a" style="--d:2">누구의 어떤 순간인가</div><div class="rq a" style="--d:3">왜 NotebookLM·<br>ChatGPT 말고</div><div class="rq a" style="--d:4">믿고 끝까지 쓰나</div><div class="rq a" style="--d:5">돈은 누가, 얼마나</div>
     <div class="rh" data-f="1">지금 대응</div>
-    <div class="ra" data-f="1">카드마다 원문 인용 페이지 표시</div><div class="ra" data-f="1">10초 뒤 답 보기<br>소리는 설정에서 끔</div><div class="ra" data-f="1">재미로 들어와, 범위를 끝내고 나간다</div><div class="ra" data-f="1">원가를 실측해 값 매김, 파일 저장 안 함</div>
+    <div class="ra" data-f="1">시험 3일 전 숏폼으로 새는 학부생, 시험 때만 사는 팩</div><div class="ra" data-f="1">넘기는 흐름 안에서 퀴즈, 카드마다 원문 인용 페이지 표시</div><div class="ra" data-f="1">10초 뒤 답 보기, 다른 AI로 교차 검수해 정답 오류 고침</div><div class="ra" data-f="1">원가 실측해 값 매김(100쪽 약 1,015원), 파일 저장 안 함</div>
     <div class="rh" data-f="2" style="color:var(--coral)">아직 남은 것</div>
-    <div class="rl2" data-f="2">정확도는 시연 자료로만 확인</div><div class="rl2" data-f="2">다시 부르는 알림 없음</div><div class="rl2" data-f="2">“안심을 준다”는<br>아직 가설</div><div class="rl2" data-f="2">지불 의향 미확인</div>
+    <div class="rl2" data-f="2">국내 근거는 해외 조사로 대신</div><div class="rl2" data-f="2">큰 회사도 같은 기능을 넣을 수 있음</div><div class="rl2" data-f="2">사람이 원문과 대조한 정확도 숫자 없음, 다시 부르는 알림 없음</div><div class="rl2" data-f="2">지불 의향 미확인</div>
   </div>
-  <div class="rl" data-f="3" style="margin:56px 0 0"><span class="chip real">실제</span> AI가 만든 카드·퀴즈 · 출처 있는 시장 숫자 · 경영학부 수업 PDF 시연 <span style="width:24px"></span><span class="chip ass">가정</span> 30·10% 비율 · 사용 패턴·손익분기 · AI 가상 학생</div>
-  <p class="src">레드팀: 1차 “망할 이유 10개”(4개 관점) → 2차 8개 관점 55개 · 보안: 로그인·DB 없음, PDF 서버 저장 안 함, API 키는 서버에만</p>
+  <div class="rl" data-f="3" style="margin:44px 0 0"><span class="chip real">실제</span> AI가 만든 카드·퀴즈 · 출처 있는 시장 숫자 · 경영학부 수업 PDF 시연 <span style="width:24px"></span><span class="chip ass">가정</span> 30·10% 비율 · 사용 패턴·손익분기 · AI 가상 학생</div>
+  <p class="src">레드팀: 1차 “망할 이유 10개”(4개 관점) → 2차 8개 관점 55개 · 교차 검수: PR 39·46 · 보안: 로그인·DB 없음, PDF 서버 저장 안 함, API 키는 서버에만</p>
 </section>
 
 
