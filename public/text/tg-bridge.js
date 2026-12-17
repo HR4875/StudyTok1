@@ -265,7 +265,7 @@
      JPEG (long side 1400px, quality 0.8, smaller if over the host's per-image cap) and handed to the engine as
      {fig:true, imageBlob}. The engine's existing scan path then sends them as labelled photos ([p.7 그림]) to the plan
      pass and to every batch whose concepts cite them (or reads them into text first when there are more than maxCount). */
-  var FIG = { scan: 40, chars: 150, area: 0.3, areaLow: 0.08, paths: 40, long: 1400, q: 0.8, max: 40 };
+  var FIG = { scan: 40, chars: 150, area: 0.3, areaLow: 0.08, paths: 40, long: 1400, q: 0.8, max: 300 };
   function mulM(m, t) { return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1], m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3], m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]]; }
   /* {area: share of the page covered by painted images (0..1), paths, imgs} from one page's operator list */
   function measureOps(ol, OPS, pageArea) {
@@ -288,7 +288,9 @@
     var blank = chars < 3 && mz.area < 0.02 && mz.paths <= 5;
     /* a page that is one big image but already carries a full text layer (an OCR'd scan) reads fine as text */
     var ocrScan = mz.area >= 0.85 && chars >= 400;
-    var fig = !blank && !ocrScan && (chars < FIG.scan || mz.area >= FIG.area || (chars < FIG.chars && (mz.area >= FIG.areaLow || mz.paths > FIG.paths)));
+    /* 12/17 owner: "이미지로 읽어야지": any page with a picture, a drawn diagram or a table (images or many vector paths)
+       is also sent as a photo, so labels drawn inside the figure are read. A page of plain text stays text only. */
+    var fig = !blank && !ocrScan && (chars < FIG.chars || mz.area >= FIG.areaLow || mz.paths > FIG.paths);
     return { fig: fig, blank: blank };
   }
   async function imageLimits() {
@@ -1448,6 +1450,8 @@
       if (sh) card.tge = packShort(sh);   /* S: the feed already has a page for this scene, so it stays (as plain lines) even when it cannot be drawn */
       cards.push(card);
     });
+    /* 12/17 owner ("왜 빼먹어?"): the page as read (picture labels included) rides on its last written scene */
+    if (d.facts && d.facts.length) { var lc = cards.filter(function (c) { return c && c.tge; }).pop(); if (lc) lc.tge.facts = d.facts.slice(0, 10); }
     var quiz = [];
     if (d.quiz) {
       var right = d.quiz.opts[d.quiz.a], wrong = d.quiz.opts.filter(function (x, i) { return i !== d.quiz.a; });
@@ -2274,7 +2278,9 @@
       }]
     }
   ];
-  if (X && X.packs) {
+  /* 12/18 owner: "기존에 만든 예시 채널들은 전부 없애고, 새로 만든거만 3개" (tg/ex1218.js) */
+  if (W.ST_EX1218 && W.ST_EX1218.length) EXS = W.ST_EX1218.slice();
+  else if (X && X.packs) {
     var ORDER = ["kor", "bio", "math", "eng", "hist", "law", "econ", "voca"];
     EXS.push({
       id: "tgx3", kicker: "예시 · 8과목 맛보기", series: "8과목 맛보기 · 자료마다 다른 그림", after: "같은 엔진이 과목마다 다른 그림을 설계하는지 보기",
@@ -2341,6 +2347,7 @@
     { src: "tgx3", deck: "tgx3-2", href: "#w-tgx3-2", name: "광합성", tag: "고등 생명과학 · 예시", head: "과정은 흐름으로,\n움직이며 보여 줘요", body: "그래프, 표, 그림, 공식, 대화 중 이 자료에 맞는 것만 골라요." },
     { src: "tgx2", deck: "tgx2", href: "#w-tgx2-1", name: "민법 제245조 점유취득시효", tag: "자격증 · 민법 · 예시", head: "딱딱한 조문이\n네 칸으로 남아요", body: "지어낸 말 대신, 내 자료 원문을 짚어 설명해요." }
   ];
+  if (W.ST_EX1218_HERO && W.ST_EX1218_HERO.length) ST.heroSlides = W.ST_EX1218_HERO.slice();
 
   /* How it works (demo side panel): the engine pipeline in plain words */
   ST.hiwSteps = [

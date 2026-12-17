@@ -82,6 +82,8 @@
   /* saved cards (저장) */
   var SVK = "st.tg.saved";
   function savedList() { return ls(SVK) || []; }
+  ST.isSaved = function (sid, k, ci) { return isSaved(sid, k, ci); };
+  ST.toggleSaved = function (info) { return toggleSaved(info); };
   function isSaved(sid, k, ci) { return savedList().some(function (x) { return x.sid === sid && x.k === k && x.ci === ci; }); }
   function toggleSaved(info) {
     var L = savedList(), i = -1;
@@ -125,9 +127,9 @@
   /* 12/9 owner: reels feel. On a phone the card fills the whole page (edge to edge, top to bottom), so the next card is
      glued to this one while you drag; the header floats over its top and the tools sit in a bar over its bottom.
      Wider screens keep a 9:16 card with the same bar under it. g.pad = the card's own safe area (header / bar). */
-  var BB = 64;
+  var BB = 64, BBF = 0, YTGUT = 0;   /* 12/18 owner: "실제 유튜브 처럼 전체화면" — on a phone the short fills the screen, no strip under it */
   function geom(Wd, Hd) {
-    var rail = railOn(), bb = rail ? BB : 0;
+    var rail = railOn(), bb = rail ? (Wd <= 600 && Hd >= Wd * 1.45 ? BBF : BB) : 0;
     /* 12/10 owner: "길쭉한 폰에서 봐도, 심지어 비율이 1:1인 폰에서 봐도 어색함이 없게". A portrait phone (any length) is
        edge to edge. Anything squarer or wider gets a card as big as the space allows, its shape kept between 9:16
        (tall) and 3:4 (squat): a square phone is no longer a thin 9:16 strip in the middle of the screen. */
@@ -191,10 +193,13 @@
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
       box.classList.toggle("full", !!g.full);
       root.style.top = g.pt + "px"; root.style.bottom = g.pb + "px";
+      /* 12/18 owner ("유튜브 쇼츠 같게"): on a phone the right-hand action column gets its own black lane, so it never sits on the short's words */
+      var gut = g.full && g.rail ? YTGUT : 0;
+      root.style.right = gut + "px";
       /* 12/10 owner (any screen shape): an engine card is drawn 360 wide and as tall as the screen's shape asks
          (--ch, 480~860 instead of a fixed 640), then scaled by --u. A tall phone gets a taller card, not empty bands;
          a square screen a squatter one. Past those limits the card is centred in its box (--cx, --cy). */
-      var aw = g.w, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
+      var aw = g.w - gut, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
       var chMin = g.full && ST.topH > 0 ? 420 : 480;   /* under the original page the card may be a little squatter before it narrows */
       if (ch < chMin) { ch = chMin; u = ah / chMin; } else if (ch > 860) ch = 860;
       root.style.setProperty("--ue", u.toFixed(4));
@@ -948,6 +953,8 @@
     save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
     share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v8h14v-8"/></svg>',
     map: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="6" cy="19" r="2"/><path d="M11 5h9M11 12h9M11 19h9"/></svg>',
+    like: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6c0 6.2-8.5 11.3-8.5 11.3z"/></svg>',
+    note: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
     wrong: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>'
   };
 
@@ -1001,20 +1008,57 @@
       feed && feed.setAttribute("data-tgrail", g.rail ? "1" : "0");
       if (!info || !memoAllowed(info) || !g.rail) { rail.hidden = true; return g; }
       rail.hidden = false;
-      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
-      if (info.kind === "card") {
-        var sv = isSaved(info.sid, info.k, info.ci);
-        html += railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유");
-        var wn = ST.wrongCount ? ST.wrongCount(info.sid) : 0;
-        if (wn > 0) html += railBtn("wrong", "오답 " + wn, "오답노트 " + wn + "개");
+      var chs = ST.channels ? ST.channels() : [], ch = null;
+      for (var ci0 = 0; ci0 < chs.length && !ch; ci0++) if (chs[ci0].sid === info.sid) ch = chs[ci0];
+      var chName = ch ? (ch.name || ch.title || "") : "", av = ch && ST.channelEmoji ? ST.channelEmoji(ch) : "📚";
+      var html;
+      if (g.full) {
+        /* 12/18 owner: "UI좀 유튜브 쇼츠 같게" — actions stacked on the right over the short (icons only, no circles),
+           channel · 구독 · title · page line at the bottom left, a thin red progress line on top of the strip */
+        var lk = liked(info), sb = subbed(info.sid), sv0 = info.kind === "card" && isSaved(info.sid, info.k, info.ci);
+        /* 12/18 owner: no side buttons, no music line; channel picture + name go up into the header, the page (p.N)
+           sits small at the bottom right over the short and opens the 원문 note */
+        /* 12/18 owner: "채널 프로필 사진 및 이름, 클릭하면 채널로 넘어가는거 중요" */
+        html = '<a class="yt-top" href="' + (ch ? "#ch-" + esc(ch.sid) : "#mine") + '" aria-label="' + esc((chName || "StudyTok") + " 채널로 가기") + '"><span class="yt-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + '</b></a>' +
+          (info.p != null ? '<button type="button" class="tgr-b yt-pg" data-act="src" aria-label="원문 ' + esc(info.p) + '쪽 보기">p.' + esc(info.p) + '</button>' : "") +
+          '<i class="yt-prog" aria-hidden="true"><b></b></i>';
+      } else {
+        html = '<a class="tgr-ch" href="' + (ch ? "#ch-" + esc(ch.sid) : "#mine") + '" aria-label="' + esc((chName || "StudyTok") + " 채널로 가기") + '"><span class="tgr-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + "</b></a>";
+        if (info.kind === "card") {
+          var sv = isSaved(info.sid, info.k, info.ci);
+          html += '<div class="tgr-fab">' + railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유") + "</div>";
+        }
       }
       if (rail._html !== html) { rail.innerHTML = html; rail._html = html; }
       rail.style.left = g.railX.toFixed(1) + "px";
       rail.style.top = g.railY.toFixed(1) + "px";
       rail.style.width = g.railW.toFixed(1) + "px";
-      rail.style.height = BB + "px";
+      rail.style.height = (g.full ? Hh() : BB) + "px";
+      if (g.full) rail.style.top = "0px";
+      rail.classList.toggle("yt", !!g.full);
+      if (g.full) ytFill(info);
       return g;
     }
+    function liked(info) { try { return !!JSON.parse(localStorage.getItem("st.likes") || "{}")[info.sid + ":" + info.k]; } catch (e) { return false; } }
+    function subbed(sid) { try { return !!JSON.parse(localStorage.getItem("st.subs") || "{}")[sid]; } catch (e) { return false; } }
+    function flip(key, id) { var m = {}; try { m = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {} if (m[id]) delete m[id]; else m[id] = 1; try { localStorage.setItem(key, JSON.stringify(m)); } catch (e) {} return !!m[id]; }
+    /* title and page line come from the header (the app keeps them right); the progress line is this concept's pages */
+    function ytFill(info) {
+      if (!rail.classList.contains("yt")) return;
+      var fb = feed && feed.querySelector(".fbar .fttl"), t = rail.querySelector(".yt-t"), sn = rail.querySelector(".yt-snd em");
+      if (fb && t) {
+        var b = fb.querySelector("b"), sm = fb.querySelector(".fpg");
+        var tt = b ? b.textContent.replace(/^확인 필요/, "").trim() : "";
+        if (t.textContent !== tt) t.textContent = tt;
+        var st = [sm ? sm.textContent.trim() : "", "StudyTok 오리지널"].filter(Boolean).join(" · ");
+        if (sn && sn.textContent !== st) sn.textContent = st;
+      }
+      var pb = rail.querySelector(".yt-prog b"); if (!pb || !info) return;
+      var ep = info.el && info.el.dataset.ep, n = 0, at = 0;
+      if (ep) Array.prototype.forEach.call(sc.children, function (s, j) { if (s.dataset.ep === ep) { if (j === info.i) at = n; n++; } });
+      pb.style.width = (n > 1 ? ((at + 1) / n) * 100 : 100).toFixed(1) + "%";
+    }
+    try { var fbar0 = feed && feed.querySelector(".fbar"); if (fbar0) new MutationObserver(function () { if (alive) ytFill(pageInfo(cur())); }).observe(fbar0, { childList: true, subtree: true, characterData: true }); } catch (x) {}
     function renderInd(i) {
       var info = { el: sc.children[i] }, ep = info.el && info.el.dataset.ep;
       var g = geom(sc.clientWidth, Hh());
@@ -1054,7 +1098,7 @@
       } catch (e) {}
       if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">맵</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
       else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (scrollMode() === "concept" ? "탭하면 멈춤 · 꾹 누르면 2배속 · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
+      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (ST.noteMode && ST.noteMode() ? "탭하면 다음 장 · <b>↑</b> 다음 개념" : scrollMode() === "concept" ? "탭하면 멈춤 · 꾹 누르면 2배속 · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
@@ -1395,12 +1439,35 @@
     }
     document.addEventListener("keydown", onKey, true);
 
+    /* 12/18: 원문 · 왜? · 쇼츠맵 in the ⋯ sheet (the bottom bar is gone) */
+    try {
+      new MutationObserver(function () {
+        var sh = document.querySelector('.setsheet[aria-label="더 보기"]');
+        if (!sh || sh.querySelector(".tgr-sheet")) return;
+        var info = pageInfo(cur()); if (!info || !memoAllowed(info)) return;
+        var row = h("div", "tgr-sheet");
+        row.innerHTML = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
+        row.addEventListener("click", function (e) {
+          var bt = e.target.closest(".tgr-b"); if (!bt) return;
+          var inf = pageInfo(cur()); if (!inf) return;
+          var act = bt.getAttribute("data-act");
+          var bg = document.querySelector(".setsheet-bg, .sheet-bg, .scrim"); try { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); } catch (x) {} if (bg) try { bg.click(); } catch (x) {}
+          setTimeout(function () { if (act === "map") openMap(rail); else memo.open(act, inf, "btn", rail, false); }, 60);
+        });
+        var grip = sh.querySelector(".grip");
+        if (grip && grip.nextSibling) sh.insertBefore(row, grip.nextSibling); else sh.insertBefore(row, sh.firstChild);
+      }).observe(document.body, { childList: true, subtree: true });
+    } catch (x) {}
+
     /* ---------- rail buttons ---------- */
     rail.addEventListener("click", function (e) {
+      var sbb = e.target.closest(".yt-sub");
+      if (sbb) { var inf0 = pageInfo(cur()); if (!inf0) return; var son = flip("st.subs", inf0.sid); rail._html = ""; renderRail(inf0); ST.toast && ST.toast(son ? "채널을 구독했어요" : "구독을 취소했어요"); return; }
       var bt = e.target.closest(".tgr-b"); if (!bt) return;
       var info = pageInfo(cur()); if (!info) return;
       var act = bt.getAttribute("data-act");
       if (act === "src" || act === "why" || act === "map") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
+      if (act === "like") { var lon = flip("st.likes", info.sid + ":" + info.k); rail._html = ""; renderRail(info); ST.toast && ST.toast(lon ? "좋아요를 눌렀어요" : "좋아요를 뺐어요"); return; }
       if (act === "save" && info.kind === "card") {
         var on = toggleSaved(info);
         rail._html = ""; renderRail(info);

@@ -409,7 +409,9 @@
     if (home.classList.contains("fresh")) { row.style.maxHeight = ""; return; }
     var nav = D.querySelector(".tpill"), sc = D.scrollingElement || D.documentElement;
     var top = row.getBoundingClientRect().top + (sc ? sc.scrollTop : 0), lim = nav ? nav.getBoundingClientRect().top : W.innerHeight;
-    var h = Math.max(112, Math.min(360, Math.round(lim - top - 14)));
+    /* 12/17: in PC 웹 the column is CSS-zoomed; screen px → the row's own px */
+    var zf = row.offsetHeight ? row.getBoundingClientRect().height / row.offsetHeight : 1; if (!(zf > 0.2 && zf < 5)) zf = 1;
+    var h = Math.max(112, Math.min(360, Math.round((lim - top) / zf - 14)));
     if (row.style.maxHeight !== h + "px") row.style.maxHeight = h + "px";
   }
   function paintHome() {
@@ -451,6 +453,23 @@
     if (!m) passS = "";
     setTimeout(render, 0);
   });
+  /* 12/17 owner: "게임하다가 시리즈 보기 버튼 누르면 … '쇼츠 1편 보기'로 바로 쇼츠로 가게. 사용자가 버튼 하나라도 덜 클릭하게.
+     텍스트 잔뜩 있는 그 화면은 쓸모가 없어". The making screen's button is renamed and opens the first ready short; any
+     other link to the old text list goes to the channel (thumbnails) instead. 채널 관리 still opens the list (passS). */
+  function firstOf(sid) { try { var l = channels(); for (var i = 0; i < l.length; i++) if (l[i].sid === sid && l[i].first) return l[i].first; } catch (e) {} return null; }
+  function fixWaitBtns() {
+    var as = D.querySelectorAll('a[href^="#s-"]');
+    for (var i = 0; i < as.length; i++) if ((as[i].textContent || "").trim() === "시리즈 보기") { as[i].textContent = "쇼츠 1편 보기"; as[i].setAttribute("data-go1", "1"); }
+  }
+  D.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="#s-"]'); if (!a) return;
+    var sid = a.getAttribute("href").slice(3); if (!sid || passS === sid) return;
+    e.preventDefault(); e.stopPropagation();
+    var f = a.getAttribute("data-go1") ? firstOf(sid) : null;
+    if (f) open(f.sid || sid, f.k, f.s && f.s.at || 0); else location.hash = "#ch-" + sid;
+  }, true);
+  function noOldList() { var m = /^#s-([A-Za-z0-9-]+)$/.exec(String(location.hash || "")); if (m && passS !== m[1]) location.replace("#ch-" + m[1]); }
+  new MutationObserver(function () { fixWaitBtns(); noOldList(); }).observe(D.documentElement, { childList: true, subtree: true });
   W.addEventListener("st-upload-queue", function () { setTimeout(function () { render(true); }, 50); });
   setInterval(function () { if (!route() || !root || D.hidden) return; var busy = false; try { busy = (ST.genBusy && ST.genBusy()) || (ST.uploadQueued && !!ST.uploadQueued()) || (ST.makingName && !!ST.makingName()); } catch (e) {} if (busy || wasBusy) render(true); wasBusy = busy; }, 2500);
   var wasBusy = false;
