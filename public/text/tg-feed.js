@@ -127,7 +127,7 @@
   /* 12/9 owner: reels feel. On a phone the card fills the whole page (edge to edge, top to bottom), so the next card is
      glued to this one while you drag; the header floats over its top and the tools sit in a bar over its bottom.
      Wider screens keep a 9:16 card with the same bar under it. g.pad = the card's own safe area (header / bar). */
-  var BB = 64, BBF = 112, YTGUT = 58;   /* 12/18 owner ("유튜브 쇼츠 같게"): a phone keeps a taller black strip for channel · title · page */
+  var BB = 64, BBF = 0, YTGUT = 0;   /* 12/18 owner: "실제 유튜브 처럼 전체화면" — on a phone the short fills the screen, no strip under it */
   function geom(Wd, Hd) {
     var rail = railOn(), bb = rail ? (Wd <= 600 && Hd >= Wd * 1.45 ? BBF : BB) : 0;
     /* 12/10 owner: "길쭉한 폰에서 봐도, 심지어 비율이 1:1인 폰에서 봐도 어색함이 없게". A portrait phone (any length) is
@@ -1016,11 +1016,11 @@
         /* 12/18 owner: "UI좀 유튜브 쇼츠 같게" — actions stacked on the right over the short (icons only, no circles),
            channel · 구독 · title · page line at the bottom left, a thin red progress line on top of the strip */
         var lk = liked(info), sb = subbed(info.sid), sv0 = info.kind === "card" && isSaved(info.sid, info.k, info.ci);
-        html = '<div class="yt-col">' + railBtn("like", "좋아요", "좋아요", ' aria-pressed="' + lk + '"') + railBtn("why", "왜?", "왜? 보기") + railBtn("share", "공유", "공유") +
-          (info.kind === "card" ? railBtn("save", sv0 ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv0 + '"') : "") +
-          '</div>' +
-          '<div class="yt-info"><div class="yt-ch"><span class="yt-av" aria-hidden="true">' + esc(av) + '</span><b>@' + esc((chName || "StudyTok").replace(/\s+/g, "")) + '</b><button type="button" class="yt-sub' + (sb ? " on" : "") + '" data-act="sub">' + (sb ? "구독중" : "구독") + '</button></div>' +
-          '<p class="yt-t"></p><div class="yt-snd"><span aria-hidden="true">' + IC.note + '</span><em></em></div></div><i class="yt-prog" aria-hidden="true"><b></b></i>';
+        /* 12/18 owner: no side buttons, no music line; channel picture + name go up into the header, the page (p.N)
+           sits small at the bottom right over the short and opens the 원문 note */
+        html = '<div class="yt-top"><span class="yt-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + '</b></div>' +
+          (info.p != null ? '<button type="button" class="tgr-b yt-pg" data-act="src" aria-label="원문 ' + esc(info.p) + '쪽 보기">p.' + esc(info.p) + '</button>' : "") +
+          '<i class="yt-prog" aria-hidden="true"><b></b></i>';
       } else {
         html = '<div class="tgr-ch"><span class="tgr-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + "</b></div>";
         if (info.kind === "card") {
@@ -1032,7 +1032,8 @@
       rail.style.left = g.railX.toFixed(1) + "px";
       rail.style.top = g.railY.toFixed(1) + "px";
       rail.style.width = g.railW.toFixed(1) + "px";
-      rail.style.height = (g.full ? BBF : BB) + "px";
+      rail.style.height = (g.full ? Hh() : BB) + "px";
+      if (g.full) rail.style.top = "0px";
       rail.classList.toggle("yt", !!g.full);
       if (g.full) ytFill(info);
       return g;
