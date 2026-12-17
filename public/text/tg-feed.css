@@ -399,3 +399,21 @@ body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
 /* the "탭하면 멈춤 · 꾹 누르면 2배속" hint sits over the story on short phones (SE, Galaxy S): it shows, then gets out of the way */
 .tgc-up { pointer-events: none; animation: tgc-up-off .5s ease 4.5s forwards; }
 @keyframes tgc-up-off { to { opacity: 0; visibility: hidden; } }
+
+/* 12/18 owner: YouTube Shorts layout. Bottom strip = channel only; save · share hollow, see-through, bottom right over the short */
+.tgrail { justify-content: flex-start !important; overflow: visible; }
+.tgr-ch { display: flex; align-items: center; gap: 9px; min-width: 0; padding-left: 6px; pointer-events: auto; }
+.tgr-ch .tgr-av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 19px; background: color-mix(in srgb, currentColor 10%, transparent); flex: none; }
+.tgr-ch b { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgr-fab { position: absolute; right: 10px; bottom: calc(100% + 14px); display: flex; flex-direction: column; gap: 14px; pointer-events: auto; }
+.tgr-fab .tgr-b { min-height: 0; min-width: 0; gap: 3px; background: none; border: 0; }
+.tgrail .tgr-fab .tgr-b .tgr-c { width: 46px !important; height: 46px !important; border: 0 !important; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .32) !important; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: #fff; }
+.tgrail .tgr-fab .tgr-b .tgr-c svg { width: 24px !important; height: 24px !important; fill: none !important; stroke: #fff; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+.tgr-fab .tgr-b[aria-pressed="true"] .tgr-c svg { fill: #fff !important; }
+.tgr-fab .tgr-l { font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.tgr-sheet { display: flex; justify-content: space-around; margin: 4px 0 10px; }
+.tgr-sheet .tgr-b { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; min-width: 64px; }
+.tgr-sheet .tgr-c svg { width: 24px; height: 24px; }
+
+.tgrail .tgvo { display: none !important; }
+.tgrail { background: transparent !important; border: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

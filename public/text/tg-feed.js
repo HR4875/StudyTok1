@@ -1003,12 +1003,15 @@
       feed && feed.setAttribute("data-tgrail", g.rail ? "1" : "0");
       if (!info || !memoAllowed(info) || !g.rail) { rail.hidden = true; return g; }
       rail.hidden = false;
-      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
+      /* 12/18 owner ("하단 바 빼고 … 유튜브 레이아웃처럼"): the bottom strip shows only the channel (picture + name); save and
+         share float hollow and see-through at the bottom right over the short; 원문·왜?·쇼츠맵 live in the top-right ⋯ sheet */
+      var chs = ST.channels ? ST.channels() : [], ch = null;
+      for (var ci0 = 0; ci0 < chs.length && !ch; ci0++) if (chs[ci0].sid === info.sid) ch = chs[ci0];
+      var chName = ch ? (ch.name || ch.title || "") : "";
+      var html = '<div class="tgr-ch"><span class="tgr-av" aria-hidden="true">' + esc(ch && ST.channelEmoji ? ST.channelEmoji(ch) : "📚") + '</span><b>' + esc(chName || "StudyTok") + "</b></div>";
       if (info.kind === "card") {
         var sv = isSaved(info.sid, info.k, info.ci);
-        html += railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유");
-        var wn = ST.wrongCount ? ST.wrongCount(info.sid) : 0;
-        if (wn > 0) html += railBtn("wrong", "오답 " + wn, "오답노트 " + wn + "개");
+        html += '<div class="tgr-fab">' + railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유") + "</div>";
       }
       if (rail._html !== html) { rail.innerHTML = html; rail._html = html; }
       rail.style.left = g.railX.toFixed(1) + "px";
@@ -1396,6 +1399,26 @@
       }
     }
     document.addEventListener("keydown", onKey, true);
+
+    /* 12/18: 원문 · 왜? · 쇼츠맵 in the ⋯ sheet (the bottom bar is gone) */
+    try {
+      new MutationObserver(function () {
+        var sh = document.querySelector('.setsheet[aria-label="더 보기"]');
+        if (!sh || sh.querySelector(".tgr-sheet")) return;
+        var info = pageInfo(cur()); if (!info || !memoAllowed(info)) return;
+        var row = h("div", "tgr-sheet");
+        row.innerHTML = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
+        row.addEventListener("click", function (e) {
+          var bt = e.target.closest(".tgr-b"); if (!bt) return;
+          var inf = pageInfo(cur()); if (!inf) return;
+          var act = bt.getAttribute("data-act");
+          var bg = document.querySelector(".setsheet-bg, .sheet-bg, .scrim"); try { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); } catch (x) {} if (bg) try { bg.click(); } catch (x) {}
+          setTimeout(function () { if (act === "map") openMap(rail); else memo.open(act, inf, "btn", rail, false); }, 60);
+        });
+        var grip = sh.querySelector(".grip");
+        if (grip && grip.nextSibling) sh.insertBefore(row, grip.nextSibling); else sh.insertBefore(row, sh.firstChild);
+      }).observe(document.body, { childList: true, subtree: true });
+    } catch (x) {}
 
     /* ---------- rail buttons ---------- */
     rail.addEventListener("click", function (e) {
