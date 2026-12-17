@@ -409,7 +409,9 @@
     if (home.classList.contains("fresh")) { row.style.maxHeight = ""; return; }
     var nav = D.querySelector(".tpill"), sc = D.scrollingElement || D.documentElement;
     var top = row.getBoundingClientRect().top + (sc ? sc.scrollTop : 0), lim = nav ? nav.getBoundingClientRect().top : W.innerHeight;
-    var h = Math.max(112, Math.min(360, Math.round(lim - top - 14)));
+    /* 12/17: in PC 웹 the column is CSS-zoomed; screen px → the row's own px */
+    var zf = row.offsetHeight ? row.getBoundingClientRect().height / row.offsetHeight : 1; if (!(zf > 0.2 && zf < 5)) zf = 1;
+    var h = Math.max(112, Math.min(360, Math.round((lim - top) / zf - 14)));
     if (row.style.maxHeight !== h + "px") row.style.maxHeight = h + "px";
   }
   function paintHome() {
