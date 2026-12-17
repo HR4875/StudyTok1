@@ -3018,6 +3018,8 @@
     let sm = typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.storyModel;
     if (sm && window.TG_TEST.fastFirst && !(window.__tgStoryN = (window.__tgStoryN | 0) + 1, window.__tgStoryN > 1)) sm = '';
     const po = { meter, signal: o.signal, model: sm || LIGHT_MODEL, modelTier: sm ? 'complex' : 'quick', tag: (o.given ? '썰 이어쓰기 p.' : '썰 p.') + pg.n };
+    /* 12/18 owner ("첫 쇼츠 20초, Opus는 그대로"): Opus writes without a long think first (effort low, like the site's Opus designer) */
+    if (sm) po.effort = (window.TG_TEST && window.TG_TEST.storyEffort) || 'low';
     const given = o.given && Array.isArray(o.given.scenes) && o.given.scenes.length ? { head: o.given.head || {}, scenes: o.given.scenes.slice(0, 8), slots: o.given.slots | 0 } : null;
     if (o.fresh || o.fix || given) po.cache = false;
     if (img) po.images = [img];
@@ -3075,7 +3077,7 @@
         }
       }
     } catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
-    if (data.skip && figKeep(pg, img, data.skip) && !o.fix) throw { code: 'bad_math', message: '용어 빠짐: 이 쪽은 그림·도식에 시험에 나올 내용이 있다. 건너뛰지 말고 그림 속 이름표를 모두 다룬다', usage: meter };
+    if (data.skip && pg.n > 1 && figKeep(pg, img, data.skip) && !o.fix) throw { code: 'bad_math', message: '용어 빠짐: 이 쪽은 그림·도식에 시험에 나올 내용이 있다. 건너뛰지 말고 그림 속 이름표를 모두 다룬다', usage: meter };
     if (data.skip) return { page: pg.n, skip: data.skip, usage: meter };
     if (data.lint && !o.fix && !o.keepLint && !taken()) throw { code: 'bad_math', message: data.lint, usage: meter };
     /* 12/17 owner (품질경영 p.3: 인질·사도·테러리스트·용병이 시험에 나왔는데 쇼츠에는 용병만): every 「term」 the writer listed in
