@@ -995,6 +995,9 @@
   function unitsOf(R, map, n) {
     var c = map[n];
     if (!c || c.length < 2) return [n];
+    /* 12/18 a page with a story designed ahead (tg/pre1218.js) stays one short: the design already covers the page's concepts,
+       and split units would each get the same design */
+    try { var PR = window.TG_PRESET; if (PR && typeof PR.find === "function" && PR.find(String(R.text[n] || ""), n)) return [n]; } catch (e) {}
     return c.map(function (nm, j) { var u = unitOf(n, j); R.focus[u] = { name: nm, all: c.slice(), i: j }; return u; });
   }
   /* the first line of a page that is only a contents / agenda / objectives heading ("AGENDA & OBJECTIVES", "목차", "학습목표") */
