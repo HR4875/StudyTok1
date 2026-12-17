@@ -3129,7 +3129,8 @@
     const given = o.given && Array.isArray(o.given.scenes) && o.given.scenes.length ? { head: o.given.head || {}, scenes: o.given.scenes.slice(0, 8), slots: o.given.slots | 0 } : null;
     if (o.fresh || o.fix || given) po.cache = false;
     if (img) po.images = [img];
-    const brief = P.pageBrief ? P.pageBrief(pg.n, o.seed | 0) : {};
+    /* 12/18 shorts split from one page (one per concept) each get their own brief, so they don't open on the same picture */
+    const brief = P.pageBrief ? P.pageBrief(pg.n + (o.focus && o.focus.i ? o.focus.i * 4 : 0), o.seed | 0) : {};
     const prompt = P.page(Object.assign({ n: pg.n, title: o.title || '', text, hasImage: !!img, near: o.near || null, prior: Array.isArray(o.prior) ? o.prior.slice(0, 8) : [], learned: Array.isArray(o.learned) ? o.learned.slice(0, 8) : [], formulas: Array.isArray(o.formulas) ? o.formulas.slice(0, 16) : [], fix: o.fix || '', given, focus: o.focus && o.focus.name ? o.focus : null }, brief));
     const live = typeof o.onPart === 'function' && typeof sample === 'function';
     /* taken: the story's first scenes are on the reader's screen (the caller handed them out, or this is a continuation).
