@@ -2848,7 +2848,7 @@
       ln = ln.replace(/^\s*[-•·*]\s*/, '').replace(/\[그림:?[^\]]*\]/g, '').trim();
       ln.split(/[,|/→←↔·:()（）]| - /).forEach((w) => {
         w = w.replace(/["'“”‘’\[\]]/g, '').trim();
-        if (w.length < 2 || w.length > 10 || !/[가-힣A-Za-z]/.test(w) || /^[\d.%\s]+$/.test(w) || /판독|축|위쪽|아래쪽|왼쪽|오른쪽|가운데|라벨|모서리|그래프|곡선|화살표|이름표|제목|높음|낮음|^그림/.test(w)) return;
+        if (w.length < 2 || w.length > 10 || !/[가-힣A-Za-z]/.test(w) || /^[\d.%\s]+$/.test(w) || /판독|축|위쪽|아래쪽|왼쪽|오른쪽|가운데|라벨|모서리|그래프|곡선|화살표|이름표|제목|높음|낮음|세로|가로|표시|^그림/.test(w)) return;
         if (have.indexOf(sq(w)) >= 0 || out.indexOf(w) >= 0) return;
         out.push(w);
       });
@@ -2858,10 +2858,18 @@
   /* 「terms」 written in a page answer's facts that its shown parts (title, open, scenes, quiz) never say */
   function missingTerms(raw) {
     if (!raw || typeof raw !== 'object') return [];
-    const want = []; (Array.isArray(raw.facts) ? raw.facts : []).forEach((f) => { String(f || '').replace(/「([^」]{1,16})」/g, (m, t) => { t = t.trim(); if (t && want.indexOf(t) < 0) want.push(t); return m; }); });
+    const want = []; const add = (t) => { t = String(t || '').trim(); if (t && want.indexOf(t) < 0) want.push(t); };
+    (Array.isArray(raw.facts) ? raw.facts : []).forEach((f) => {
+      f = String(f || '');
+      f.replace(/「([^」]{1,16})」/g, (m, t) => { add(t); return m; });
+      /* 12/18: the writer also lists names as "인질: 충성도 높음, 만족도 낮음" without the corner marks (p.3, second run) */
+      const m = f.match(/^\s*([가-힣A-Za-z][가-힣A-Za-z0-9 ]{0,10}?)\s*[:：]\s*\S/);
+      if (m && !/그림|축|곡선|순서|이름표/.test(m[1]) && m[1].split(' ').length <= 2) add(m[1]);
+    });
     if (!want.length) return [];
     const sq = (x) => String(x || '').replace(/[\s「」=*]/g, '');
-    const shown = sq(JSON.stringify([raw.hook, raw.title, raw.open, raw.scenes, raw.quiz, raw.keep]));
+    /* the closing line (keep) and the quiz are not counted: a name said only there is never explained */
+    const shown = sq(JSON.stringify([raw.hook, raw.title, raw.open, raw.scenes]));
     return want.filter((t) => shown.indexOf(sq(t)) < 0).slice(0, 6);
   }
   async function pageGiven(o, sample) {
@@ -3073,25 +3081,29 @@
        When the feed already holds the page count, they take the last page's place instead of adding one. */
     if (!data.brief) {
       const miss = missingTerms(raw);
+      let lost = [];
       /* labels copied out of the picture that the story never says (and that are not on the page as text) */
       if (labels.length) {
         const sq = (x) => String(x || '').replace(/[\s「」=*]/g, '');
-        const shown = sq(JSON.stringify([raw.hook, raw.title, raw.open, raw.scenes, raw.quiz, raw.keep]));
-        const lost = labels.filter((t) => shown.indexOf(sq(t)) < 0 && miss.indexOf(t) < 0);
+        const shown = sq(JSON.stringify([raw.hook, raw.title, raw.open, raw.scenes]));
+        lost = labels.filter((t) => shown.indexOf(sq(t)) < 0 && miss.indexOf(t) < 0);
         if (lost.length) {
-          lost.slice(0, 8).forEach((t) => miss.push(t));
           raw = Object.assign({}, raw, { facts: arr(raw.facts).concat(['그림 속 이름표: ' + lost.slice(0, 8).join(', ')]) });
           data = Object.assign({}, data, { facts: arr(data.facts).concat(['그림 속 이름표: ' + lost.slice(0, 8).join(', ')]) });
         }
       }
-      if (miss.length) {
+      if (miss.length || lost.length) {
         const facts = Array.isArray(raw.facts) ? raw.facts.map(String) : [];
-        const lines = ['📌 시험에 나오는 이름 ' + miss.length + '개'];
-        miss.forEach((t) => {
-          const f = facts.find((x) => x.indexOf('「' + t + '」') >= 0) || '';
-          let d = f.slice(f.indexOf('「' + t + '」') + t.length + 2).replace(/^[\s:：=·,-]+/, '').replace(/\([^)]*\)/g, '').split(/[;「]/)[0].split(/\s[—–-]\s/).pop().trim();
-          lines.push(clampR(t + (d ? ' = ' + d : ''), 26));
+        const lines = ['📌 시험에 나오는 이름 ' + (miss.length + lost.length) + '개'];
+        miss.slice(0, 5).forEach((t) => {
+          let f = facts.find((x) => x.indexOf('「' + t + '」') >= 0), at = 0;
+          if (f) at = f.indexOf('「' + t + '」') + t.length + 2;
+          else { f = facts.find((x) => x.replace(/^\s+/, '').indexOf(t) === 0) || ''; at = f ? f.indexOf(t) + t.length : 0; }
+          let d = f.slice(at).replace(/^[\s:：=·,-]+/, '').replace(/^(이란|란|은|는|이|가)\s+/, '').replace(/\([^)]*\)/g, '').split(/[;「]/)[0].split(/\s[—–-]\s/).pop().replace(/[,.\s]+$/, '').trim();
+          if (d && (t + d).length > 26) { const c = d.split(/[,，]\s*/)[0].trim(); if (c.length >= 4) d = c; }
+          lines.push(clampR(t + (d ? ' = ' + d : ''), 30));
         });
+        if (lost.length) lines.push(clampR('그림 속 이름: ' + lost.slice(0, 5).join(', '), 30));
         const sc = arr(raw.scenes).slice();
         const page = { lines: lines.slice(0, 7) };
         if ((promised && taken() && sc.length >= promised) || sc.length >= 8) sc[sc.length - 1] = page; else sc.push(page);
