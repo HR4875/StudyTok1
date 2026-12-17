@@ -1018,11 +1018,12 @@
         var lk = liked(info), sb = subbed(info.sid), sv0 = info.kind === "card" && isSaved(info.sid, info.k, info.ci);
         /* 12/18 owner: no side buttons, no music line; channel picture + name go up into the header, the page (p.N)
            sits small at the bottom right over the short and opens the 원문 note */
-        html = '<div class="yt-top"><span class="yt-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + '</b></div>' +
+        /* 12/18 owner: "채널 프로필 사진 및 이름, 클릭하면 채널로 넘어가는거 중요" */
+        html = '<a class="yt-top" href="' + (ch ? "#ch-" + esc(ch.sid) : "#mine") + '" aria-label="' + esc((chName || "StudyTok") + " 채널로 가기") + '"><span class="yt-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + '</b></a>' +
           (info.p != null ? '<button type="button" class="tgr-b yt-pg" data-act="src" aria-label="원문 ' + esc(info.p) + '쪽 보기">p.' + esc(info.p) + '</button>' : "") +
           '<i class="yt-prog" aria-hidden="true"><b></b></i>';
       } else {
-        html = '<div class="tgr-ch"><span class="tgr-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + "</b></div>";
+        html = '<a class="tgr-ch" href="' + (ch ? "#ch-" + esc(ch.sid) : "#mine") + '" aria-label="' + esc((chName || "StudyTok") + " 채널로 가기") + '"><span class="tgr-av" aria-hidden="true">' + esc(av) + '</span><b>' + esc(chName || "StudyTok") + "</b></a>";
         if (info.kind === "card") {
           var sv = isSaved(info.sid, info.k, info.ci);
           html += '<div class="tgr-fab">' + railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유") + "</div>";

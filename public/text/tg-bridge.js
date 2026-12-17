@@ -2278,7 +2278,9 @@
       }]
     }
   ];
-  if (X && X.packs) {
+  /* 12/18 owner: "기존에 만든 예시 채널들은 전부 없애고, 새로 만든거만 3개" (tg/ex1218.js) */
+  if (W.ST_EX1218 && W.ST_EX1218.length) EXS = W.ST_EX1218.slice();
+  else if (X && X.packs) {
     var ORDER = ["kor", "bio", "math", "eng", "hist", "law", "econ", "voca"];
     EXS.push({
       id: "tgx3", kicker: "예시 · 8과목 맛보기", series: "8과목 맛보기 · 자료마다 다른 그림", after: "같은 엔진이 과목마다 다른 그림을 설계하는지 보기",
@@ -2345,6 +2347,7 @@
     { src: "tgx3", deck: "tgx3-2", href: "#w-tgx3-2", name: "광합성", tag: "고등 생명과학 · 예시", head: "과정은 흐름으로,\n움직이며 보여 줘요", body: "그래프, 표, 그림, 공식, 대화 중 이 자료에 맞는 것만 골라요." },
     { src: "tgx2", deck: "tgx2", href: "#w-tgx2-1", name: "민법 제245조 점유취득시효", tag: "자격증 · 민법 · 예시", head: "딱딱한 조문이\n네 칸으로 남아요", body: "지어낸 말 대신, 내 자료 원문을 짚어 설명해요." }
   ];
+  if (W.ST_EX1218_HERO && W.ST_EX1218_HERO.length) ST.heroSlides = W.ST_EX1218_HERO.slice();
 
   /* How it works (demo side panel): the engine pipeline in plain words */
   ST.hiwSteps = [

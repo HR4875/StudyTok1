@@ -1815,7 +1815,7 @@
       const c = v.corners || v.c || {};
       const corners = { tl: T_(c.tl || v.tl, 7), tr: T_(c.tr || v.tr, 7), bl: T_(c.bl || v.bl, 7), br: T_(c.br || v.br, 7) };
       const nc = Object.values(corners).filter(Boolean).length;
-      const curves = list(v.curves || v.lines, 5, (g) => { if (typeof g === 'string') g = { l: g }; const l = T_(g && g.l, 7); let b = Number(g && g.bend); if (!isFinite(b)) return null; b = Math.max(0, Math.min(1, b)); return l ? { l, b } : null; });
+      const curves = list(v.curves || v.lines, 5, (g) => { if (typeof g === 'string') g = { l: g }; const l = T_(g && g.l, 7); let b = Number(g && (g.bend != null ? g.bend : g.b));   /* cleaned twice (cleanPage, then the card): the second time it is b */ if (!isFinite(b)) return null; b = Math.max(0, Math.min(1, b)); return l ? { l, b } : null; });
       const areas = list(v.areas, 2, (a) => { const l = T_(a && a.l, 8), at = String(a && a.at || ''); return l && /^(tl|tr|bl|br)$/.test(at) ? { l, at } : null; });
       let me = null; if (v.me && isFinite(Number(v.me.x)) && isFinite(Number(v.me.y))) me = { x: Math.max(0, Math.min(1, +v.me.x)), y: Math.max(0, Math.min(1, +v.me.y)), l: T_(v.me.l || '나', 6) };
       if (nc < 2 && curves.length < 2) return null;
@@ -2116,7 +2116,7 @@
       const P = (x, y) => [(L + x * pw).toFixed(1), (B - y * ph).toFixed(1)];
       const cn = { tl: [L + 6, T + 4, 'start', 'tl'], tr: [R - 6, T + 4, 'end', 'tr'], bl: [L + 6, B - 6, 'start', 'bl'], br: [R - 6, B - 6, 'end', 'br'] };
       const chip = (k, i) => { const t = v.corners[k]; if (!t) return ''; const [x, y, an] = cn[k]; const w = Math.max(30, t.length * 13 + 14), rx = an === 'end' ? x - w : x, ry = k[0] === 't' ? y : y - 22; return `<g class="qc qc-${k}" data-a="pop" ${D(700 + i * 160)}><rect x="${rx}" y="${ry}" width="${w}" height="22" rx="11"/><text x="${rx + w / 2}" y="${ry + 15.5}" text-anchor="middle">${esc(t)}</text></g>`; };
-      const curves = v.curves.map((g, i) => { const [x0, y0] = P(0, 0), [x1, y1] = P(1, 1), [cx, cy] = P(g.b, 1 - g.b); const t = 0.72, mx = (1 - t) * (1 - t) * +x0 + 2 * t * (1 - t) * +cx + t * t * +x1, my = (1 - t) * (1 - t) * +y0 + 2 * t * (1 - t) * +cy + t * t * +y1; return `<g data-a="fade" ${D(300 + i * 150)}><path class="qv" d="M${x0} ${y0} Q${cx} ${cy} ${x1} ${y1}"/><text class="ql" x="${(mx + 6).toFixed(1)}" y="${(my + 12).toFixed(1)}">${esc(g.l)}</text></g>`; }).join('');
+      const curves = v.curves.map((g, i) => { const [x0, y0] = P(0, 0), [x1, y1] = P(1, 1), [cx, cy] = P(g.b, 1 - g.b); const t = v.curves.length > 2 ? 0.3 + (i * 0.5) / (v.curves.length - 1) : 0.72, mx = (1 - t) * (1 - t) * +x0 + 2 * t * (1 - t) * +cx + t * t * +x1, my = (1 - t) * (1 - t) * +y0 + 2 * t * (1 - t) * +cy + t * t * +y1; return `<g data-a="fade" ${D(300 + i * 150)}><path class="qv" d="M${x0} ${y0} Q${cx} ${cy} ${x1} ${y1}"/><text class="ql" x="${(mx + 6).toFixed(1)}" y="${(my + 12).toFixed(1)}">${esc(g.l)}</text></g>`; }).join('');
       const areas = v.areas.map((a, i) => { const l = a.at[1] === 'l', x = l ? L + 8 : R - 8, y = a.at[0] === 't' ? T + 42 : B - 32; return `<text class="qa" x="${x}" y="${y}" text-anchor="${l ? 'start' : 'end'}" data-a="fade" ${D(500 + i * 150)}>${esc(a.l)}</text>`; }).join('');
       const me = v.me ? (() => { const [x, y] = P(v.me.x, v.me.y); return `<g data-a="pop" ${D(1400)}><circle class="qm" cx="${x}" cy="${y}" r="7"/><text class="qml" x="${(+x + 10).toFixed(1)}" y="${(+y + 4).toFixed(1)}">${esc(v.me.l)}</text></g>`; })() : '';
       const axes = `<g data-a="fade" ${D(0)}><path class="qx" d="M${L} ${T - 8} L${L} ${B} L${R + 8} ${B}"/><path class="qg" d="M${(L + pw / 2).toFixed(1)} ${T} L${(L + pw / 2).toFixed(1)} ${B} M${L} ${(T + ph / 2).toFixed(1)} L${R} ${(T + ph / 2).toFixed(1)}"/>`
@@ -3023,6 +3023,76 @@
     });
     return why.length ? Object.assign({}, raw, { scenes, reviewed: why }) : raw;
   }
+  /* 12/18 owner ("첫 쇼츠 5개는 Opus 5.5로 디자인 템플릿을 미리 만들어놔 … 발표 당일 실제로 그 파일을 넣을때는 Haiku로
+     빠르게"): a page that window.TG_PRESET (tg/pre1218.js) knows has a story designed ahead. The light model is still
+     called, live and streamed: it says the design's captions again in its own words, scene by scene, and each scene it
+     finishes goes to the reader at once. Pictures, quiz, facts and words stay as designed; a scene whose new lines lose a
+     number, a marked term or the line count keeps the designed lines, and a call that fails or is late leaves the design. */
+  const PRESET_WAIT = 14000;
+  function presetLines(mine, want) {
+    if (!Array.isArray(mine) || !Array.isArray(want)) return null;
+    const ls = mine.map((l) => String(l == null ? '' : l).trim()).filter(Boolean);
+    if (ls.length < Math.max(2, want.length - 1) || ls.length > want.length + 1) return null;
+    if (ls.some((l) => lineWide(l.replace(/==|^[!~#]/g, '')) > 19)) return null;
+    const nums = (a) => (a.join(' ').match(/\d[\d,.]*/g) || []).map((x) => x.replace(/[,.]$/, ''));
+    const had = nums(want), got = nums(ls);
+    if (got.some((x) => had.indexOf(x) < 0) || had.some((x) => got.indexOf(x) < 0)) return null;
+    const marks = (a) => (a.join(' ').match(/==([^=]+)==/g) || []).map((x) => x.replace(/\s/g, '')).sort().join('|');
+    if (marks(ls) !== marks(want)) return null;
+    if (want.some((l) => /^!/.test(l)) && !ls.some((l) => /^!/.test(l))) return null;
+    return ls;
+  }
+  async function presetPass(o, sample, pg, text, pre, meter) {
+    const tpl = withOpen(pre.raw), base = arr(tpl.scenes), head = headOf(tpl), N = base.length;
+    const say = (v) => { if (typeof o.onPart === 'function') { try { o.onPart(v); } catch (e) {} } };
+    say({ name: clampR(plainR(tpl.name), 24) });
+    const made = base.map(() => null);
+    /* a story already begun (o.given) keeps the lines the reader saw */
+    arr(o.given && o.given.scenes).forEach((g, i) => { if (i < N && g && Array.isArray(g.lines) && g.lines.length) made[i] = g.lines.slice(); });
+    const join = (k) => Object.assign({}, tpl, { scenes: base.slice(0, k).map((sc, i) => (made[i] ? Object.assign({}, sc, { lines: made[i] }) : sc)) });
+    let sent = 0;
+    const send = (k) => {
+      if (k <= sent || typeof o.onPart !== 'function') return;
+      let part = null;
+      try { part = cleanPage(join(k), pg.n, text, null, null, { partial: k < N }); } catch (e) { part = null; }
+      if (!part || part.skip || !part.scenes.length) return;
+      sent = k;
+      say({ data: part, got: part.scenes.length, slots: N, raw: { head, scenes: join(k).scenes.slice(0, 8) } });
+    };
+    const ask = {
+      task: '아래 design은 이 교재 쪽(p.' + pg.n + ')을 위해 미리 설계·검수된 썰 쇼츠다. page와 맞춰 보며 장면마다 최종 자막(lines)을 확정해 출력하라.',
+      rules: ['장면 수와 순서는 그대로. s[0]이 첫 장면이다.', '자막은 이미 목소리 녹음이 끝난 문장이다. page와 어긋나는 숫자·용어가 있는 줄만 고치고, 나머지 줄은 글자 하나 바꾸지 않고 그대로 옮긴다.', '고치는 줄도 한 줄 6~16자, 숫자·단위·교재 용어는 page 글자 그대로. ==용어==, 줄 앞의 "!"·"~", 괄호 표시는 그대로 둔다.', '사건·인물·결말은 바꾸지 않는다. page에 없는 사실을 넣지 않는다.'],
+      out: '{"s":[["줄","줄"],["줄","줄"]]} 형식의 JSON 하나만 출력한다.',
+      page: clampR(plainR(text), 1400),
+      design: { hook: tpl.hook, title: tpl.title, s: base.map((sc) => ({ pic: sc.v ? sc.v.type : '', lines: sc.lines })) }
+    };
+    const prompt = '[[TGE1203:PRESET p=' + pg.n + ']]\n' + JSON.stringify(ask);
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (o.signal && ctl) { if (o.signal.aborted) ctl.abort(); else o.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
+    const po = { meter, signal: ctl ? ctl.signal : o.signal, model: LIGHT_MODEL, modelTier: 'quick', tag: '썰 p.' + pg.n, cache: false };
+    let first = false, timer = null, closed = false;
+    const take = (items) => {
+      if (closed) return;
+      arr(items).forEach((ls, i) => { if (i < N && !made[i]) { const ok = presetLines(ls, base[i].lines); made[i] = ok || base[i].lines.slice(); } });
+      const k = Math.min(N, arr(items).length);
+      if (k) { first = true; send(k); }
+    };
+    if (!(window.TG_PRESET && window.TG_PRESET.dry)) try {
+      const late = new Promise((res) => { timer = setTimeout(() => res('late'), PRESET_WAIT); });
+      const call = askStream(sample, prompt, po, (t) => { const pj = partialJSON(t); const items = Array.isArray(pj.keys.s) ? pj.keys.s : pj.at === 's' ? pj.items : []; take(items); }).then((v) => { take(v && v.s); return 'done'; });
+      const r = await Promise.race([call.catch((e) => { if (o.signal && o.signal.aborted) throw e; return 'fail'; }), late]);
+      /* late: no caption is back yet, so the reader gets the design now; a call that has started keeps going a little */
+      if (r === 'late') { if (!first) { if (ctl) ctl.abort(); } else { await Promise.race([call.catch(() => 'fail'), new Promise((res) => setTimeout(res, 8000))]); } }
+    } catch (e) {
+      if (o.signal && o.signal.aborted) throw e;
+    } finally { if (timer) clearTimeout(timer); closed = true; }
+    if (ctl && !ctl.signal.aborted) { try { ctl.abort(); } catch (e) {} }
+    for (let i = 0; i < N; i++) if (!made[i]) made[i] = base[i].lines.slice();
+    const raw = join(N);
+    const data = cleanPage(raw, pg.n, text);
+    data.preset = true;
+    return { page: pg.n, data, usage: meter, raw: { head, scenes: arr(raw.scenes).slice(0, 8) } };
+  }
   async function pagePass(o) {
     o = o || {};
     const P = window.PROMPTS1203;
@@ -3031,6 +3101,7 @@
     const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
     const { pg, img, text: text0, blank } = await pageGiven(o, sample);
     if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
+    { const PR = typeof window !== 'undefined' && window.TG_PRESET; const pre = PR && !o.fix && typeof PR.find === 'function' ? PR.find(text0, pg.n) : null; if (pre) return presetPass(o, sample, pg, text0, pre, meter); }
     /* 12/17 owner ("왜 빼먹어?"): asked to read a picture AND write a story at once, the light model wrote the picture's
        labels down only some of the time (p.3: 인질 missing in two of four runs). A picture page is first copied out on
        its own (a plain transcription call, well under 1 won), and the words are handed to the writer as text. */

@@ -1459,3 +1459,21 @@ html[data-tgshorts="on"] .tge .short.tgsh.st-short .z-body, .tge .short.st-short
 .tge .sv2-quad .qm { fill: #ffd23f; stroke: #222; stroke-width: 2; }
 .tge .sv2-quad .qml { font-size: 13px; font-weight: 900; fill: currentColor; }
 .tge .sv2-quad .ql, .tge .sv2-quad .qa, .tge .sv2-quad .qml { paint-order: stroke; stroke: color-mix(in srgb, #fff 80%, transparent); stroke-width: 3.5px; stroke-linejoin: round; }
+
+/* 12/18 owner: "검은 배경은 고정해줄래? … 검정 배경이 아니니까 싸구려티가 나" — every short is drawn on black, like the
+   Shorts the owner showed: black title band (white + yellow), the picture band edge to edge, white captions on black.
+   The per-page palettes still exist in the code but no longer change the background. */
+.tge .short.rd-short, .tge .short.rd-short[class*="pal-"] { --r-bg: #000 !important; --r-ink: #FFFFFF !important; --r-dim: #A7A7A7 !important; --r-hook: #FFE14D !important; --r-hl: #FFE14D !important; --r-onhl: #000000 !important; --r-bad: #FF5A5A !important; }
+.tge .short.rd-short .card::before { display: none !important; }
+.tge .short.rd-short .s-title { -webkit-text-stroke: 0 !important; text-shadow: 0 2px 0 rgba(0, 0, 0, .6) !important; }
+/* 12/18: one picture panel for every short (white, ink, blue + orange), framed by the fixed black */
+.tge .short.rd-short, .tge .short.rd-short[class*="pal-"] { --r-pan: #FFFFFF !important; --r-pi: #141A2E !important; --r-pd: #66718F !important; --r-pl: #E1E7F5 !important; --r-acc: #2F6BFF !important; --r-acc2: #FF8A00 !important; --r-on: #FFFFFF !important; --r-good: #0CA678 !important; --r-pbad: #E03131 !important; --r-glow: rgba(80, 130, 255, .45) !important; }
+/* 12/18: the quad map reads at a glance: each curve its own colour, corner chips in four colours */
+.tge .sv2-quad .qv { stroke-width: 3 !important; opacity: 1 !important; }
+.tge .sv2-quad g:nth-of-type(n) .qv { stroke: #8A94B0; }
+.tge .sv2-quad svg > g:nth-child(4) .qv, .tge .sv2-quad svg > g:nth-child(3) .qv { stroke: #2F6BFF; }
+.tge .sv2-quad .qc-tl rect { fill: #7048E8 !important; } .tge .sv2-quad .qc-tr rect { fill: #0CA678 !important; }
+.tge .sv2-quad .qc-bl rect { fill: #E03131 !important; } .tge .sv2-quad .qc-br rect { fill: #F08C00 !important; }
+.tge .sv2-quad .ql { font-size: 11.5px !important; opacity: 1 !important; }
+/* 12/18: the black frame is fixed for every palette, so the summary card is always the dark one */
+.tge .short.rd-short .rd-sum, .tge .short.rd-short[class*="pal-"] .rd-sum { background: #141414 !important; border-color: rgba(255,255,255,.12) !important; }

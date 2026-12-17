@@ -428,7 +428,7 @@ body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
 .film .watch.feed:has(.tgrail.yt) .fbar .ib svg, .film .watch.feed:has(.tgrail.yt) .tgvol-b svg { stroke: #fff; }
 .film .watch.feed:has(.tgrail.yt) .tgcoach .tgc-tab { display: none; }
 .film .watch.feed:has(.tgcbox.full) .wcol .tgrail.yt, .film .watch.feed .wcol .tgrail.yt { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; display: block !important; z-index: 30; pointer-events: none; color: #fff; }
-.tgrail.yt .yt-top { position: absolute; left: 52px; right: 108px; top: 0; height: 56px; display: flex; align-items: center; gap: 9px; pointer-events: none; font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; }
+.tgrail.yt .yt-top { position: absolute; left: 52px; right: auto; max-width: calc(100% - 160px); top: 0; height: 56px; display: flex; align-items: center; gap: 9px; pointer-events: auto; cursor: pointer; text-decoration: none; -webkit-tap-highlight-color: transparent; font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; }
 .tgrail.yt .yt-av { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 17px; background: #272727; }
 .tgrail.yt .yt-top b { font-size: 16px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tgrail.yt .yt-pg { position: absolute; right: 10px; bottom: 12px; width: auto !important; min-width: 0 !important; min-height: 0 !important; height: auto !important; padding: 2px 6px !important; border: 0; border-radius: 6px; background: rgba(0, 0, 0, .45) !important; color: rgba(255, 255, 255, .92) !important; font: 600 10px/1.3 "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: .01em; pointer-events: auto; display: block !important; }
@@ -436,3 +436,24 @@ body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
 .tgrail.yt .yt-prog b { display: block; height: 100%; background: #FF0033; transition: width .35s ease; }
 /* the short's own channel chip, progress line, 원문 chip and logo give way to the header and the small page mark (no doubles) */
 .film .watch.feed:has(.tgrail.yt) .fitem .tgch, .film .watch.feed:has(.tgrail.yt) .fitem .tgprog, .film .watch.feed:has(.tgrail.yt) .fitem .z-foot .tge-mark, .film .watch.feed:has(.tgrail.yt) .fitem .z-foot .src-chip { display: none !important; }
+.tgr-ch { color: inherit; text-decoration: none; cursor: pointer; }
+/* 12/18 owner: the quiz between shorts in the same black frame as the shorts (it was a white sheet on the projector) */
+.film .watch.feed .fitem[data-kind="quiz"], .film .watch.feed .fitem[data-kind="quiz"] .flayer, .film .watch.feed .fitem[data-kind="quiz"] .tquiz, .film .watch.feed .fitem[data-kind="quiz"] .tqcard { background: #000 !important; color: #fff; }
+.film .watch.feed .fitem[data-kind="quiz"] .tsheet, .film .watch.feed .fitem[data-kind="quiz"] .tsheet-body { background: #000 !important; color: #fff !important; box-shadow: none !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .tscrim { background: transparent !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .tgrab span { background: #3a3a3c !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .tsheet-body > .tblue:first-child { color: #FFE14D !important; font-weight: 800; letter-spacing: .02em; }
+.film .watch.feed .fitem[data-kind="quiz"] .tq { color: #fff !important; font-size: clamp(19px, 2.9vh, 25px) !important; line-height: 1.38 !important; font-weight: 800 !important; letter-spacing: -.03em; word-break: keep-all; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt { background: #1C1C1E !important; border: 1.5px solid #2C2C2E !important; color: #fff !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt .t { color: #fff !important; font-weight: 600; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt .n { background: #3A3A3C !important; color: #fff !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt.right { background: rgba(48, 209, 88, .16) !important; border-color: #30D158 !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt.right .n { background: #30D158 !important; color: #000 !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt.right .ok { color: #30D158 !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt.wrong, .film .watch.feed .fitem[data-kind="quiz"] .opt.bad, .film .watch.feed .fitem[data-kind="quiz"] .opt.no { background: rgba(255, 69, 58, .16) !important; border-color: #FF453A !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .opt.dim { opacity: .45; }
+.film .watch.feed .fitem[data-kind="quiz"] .tres { color: #fff !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .tres.ok > .t4 { color: #30D158 !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .tres:not(.ok) > .t4 { color: #FF6B5E !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .twhy { background: #1C1C1E !important; color: #E5E5EA !important; }
+.film .watch.feed .fitem[data-kind="quiz"] .tsub { color: #8E8E93 !important; }

@@ -117,7 +117,7 @@
   /* ---------- 썰 목소리: the browser's built-in speech (Web Speech API), 0원 ---------- */
   var SS = W.speechSynthesis;
   function voOn() { return !!pref("tts9"); }
-  function rate() { var r = +pref("vrate"); return r >= 0.8 && r <= 1.8 ? r : 1.25; }
+  function rate() { var r = +pref("vrate"); return r >= 0.8 && r <= 1.8 ? r : 1.4; }   /* 12/18 owner: 쇼츠 속도감 (clips are read at 1.25: 1.12x) */
   var koVoice = null;
   function pickVoice() {
     if (!SS) return null;
@@ -599,7 +599,7 @@
          the decisive line jumps further, with a hit */
       var hot = ph.tone === "red" || ph.tone === "big";
       var inn = P.sh.querySelector(".rd-in");
-      if (inn) { P.beat = ph.si === P.zsi ? (P.beat || 0) + 1 : 0; P.zsi = ph.si; inn.style.setProperty("--pzz", hot ? "1.1" : P.beat ? String(Math.min(1.08, 1 + P.beat * 0.04)) : P.shown > 1 ? "1.03" : "1"); }
+      if (inn) { P.beat = ph.si === P.zsi ? (P.beat || 0) + 1 : 0; P.zsi = ph.si; inn.style.setProperty("--pzz", hot ? "1.06" : P.beat ? String(Math.min(1.05, 1 + P.beat * 0.025)) : P.shown > 1 ? "1.02" : "1"); }
       /* 12/11 owner: the stock sounds of shorts, quiet. One hit per decisive line (the first of a scene is the deep
          boom), a soft pop when a new story line starts, a typing tick on the phrases in between */
       if (hot) { sfxPlay(P.hits ? "dudung" : "boom"); P.hits = (P.hits || 0) + 1; }
