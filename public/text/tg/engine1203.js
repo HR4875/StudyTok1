@@ -2549,10 +2549,17 @@
   /* 12/10 v3: the writer hands over the first scene on its own ("open") before it lists the facts and plans the rest, so
      the reader has something to read at once. Here it becomes scene 1 again (a writer that repeats it in scenes: once). */
   const sameScene = (x, y) => !!x && !!y && typeof x === 'object' && typeof y === 'object' && arr(x.lines).length > 0 && JSON.stringify(arr(x.lines)) === JSON.stringify(arr(y.lines));
-  function withOpen(raw) {
+  /* 12/18 owner: "맨날 2초에 채팅 형식 이렇게 획일화되면 안된다고". A writer that still opens with a chat gets its talk shown
+     as a timeline of who said what, so no short opens on the same chat bubbles (designs made ahead keep their own opening) */
+  function unChat(op) {
+    if (!op || typeof op !== 'object' || !op.v || op.v.type !== 'chat' || !Array.isArray(op.v.msgs)) return op;
+    const ev = op.v.msgs.slice(0, 4).map((m) => ({ t: String((m && m.who) || '').slice(0, 8), l: String((m && m.t) || '').replace(/\s+/g, ' ').trim() })).filter((e) => e.l);
+    return ev.length >= 2 ? Object.assign({}, op, { v: { type: 'timeline', ev } }) : op;
+  }
+  function withOpen(raw, keep) {
     if (!raw || typeof raw !== 'object' || !raw.open || typeof raw.open !== 'object' || Array.isArray(raw.open)) return raw;
-    const rest = arr(raw.scenes), out = Object.assign({}, raw);
-    out.scenes = [raw.open].concat(sameScene(raw.open, rest[0]) ? rest.slice(1) : rest);
+    const rest = arr(raw.scenes), out = Object.assign({}, raw), op = keep ? raw.open : unChat(raw.open);
+    out.scenes = [op].concat(sameScene(raw.open, rest[0]) ? rest.slice(1) : rest);
     delete out.open;
     return out;
   }
@@ -3043,7 +3050,7 @@
     return ls;
   }
   async function presetPass(o, sample, pg, text, pre, meter) {
-    const tpl = withOpen(pre.raw), base = arr(tpl.scenes), head = headOf(tpl), N = base.length;
+    const tpl = withOpen(pre.raw, true), base = arr(tpl.scenes), head = headOf(tpl), N = base.length;
     const say = (v) => { if (typeof o.onPart === 'function') { try { o.onPart(v); } catch (e) {} } };
     say({ name: clampR(plainR(tpl.name), 24) });
     const made = base.map(() => null);
@@ -3147,7 +3154,7 @@
           if (typeof K.plot === 'string' && K.plot.trim() && !given) tell('plot', { note: '썰을 짰어요 · 제목을 뽑는 중' });
           if (typeof K.hook === 'string' && K.hook.trim() && typeof K.title === 'string' && K.title.trim() && !given) tell('title', { note: '「' + clampR(plainR(K.hook + ' ' + K.title), 30) + '」 첫 장면을 쓰는 중' });
           let sc = Array.isArray(K.scenes) ? K.scenes : pj.at === 'scenes' ? pj.items : [];
-          if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [K.open].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
+          if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [unChat(K.open)].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
           if (!sc.length) return;
           const head = given ? Object.assign(headOf(K), headOf(given.head)) : headOf(K);
           let all = sc;
@@ -3241,7 +3248,7 @@
   function pagePartial(text) {
     const pj = partialJSON(text), K = pj.keys;
     let sc = Array.isArray(K.scenes) ? K.scenes : pj.at === 'scenes' ? pj.items : [];
-    if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [K.open].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
+    if (K.open && typeof K.open === 'object' && !Array.isArray(K.open)) sc = [unChat(K.open)].concat(sameScene(K.open, sc[0]) ? sc.slice(1) : sc);
     return sc.length ? { head: headOf(K), scenes: sc.slice(0, 8) } : null;
   }
 
