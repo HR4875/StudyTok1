@@ -2848,8 +2848,9 @@
       ln = ln.replace(/^\s*[-•·*]\s*/, '').replace(/\[그림:?[^\]]*\]/g, '').trim();
       ln.split(/[,|/→←↔·:()（）]| - /).forEach((w) => {
         w = w.replace(/["'“”‘’\[\]]/g, '').trim();
-        if (w.length < 2 || w.length > 10 || !/[가-힣A-Za-z]/.test(w) || /^[\d.%\s]+$/.test(w) || /판독|축|위쪽|아래쪽|왼쪽|오른쪽|가운데|라벨|모서리|그래프|곡선|화살표|이름표|제목|높음|낮음|세로|가로|표시|^그림/.test(w)) return;
-        if (have.indexOf(sq(w)) >= 0 || out.indexOf(w) >= 0) return;
+        if (w.length < 2 || w.length > 10 || !/[가-힣A-Za-z]/.test(w) || /^[\d.%\s]+$/.test(w) || /판독|축|위쪽|아래쪽|왼쪽|오른쪽|가운데|라벨|모서리|그래프|곡선|화살표|이름표|제목|높음|낮음|세로|가로|표시|^위$|^아래$|^그림/.test(w)) return;
+        /* 12/18: a name printed in the page text too is still checked (p.3: the four customer types are in both) */
+        if (out.indexOf(w) >= 0) return;
         out.push(w);
       });
     });
@@ -3094,12 +3095,14 @@
       }
       if (miss.length || lost.length) {
         const facts = Array.isArray(raw.facts) ? raw.facts.map(String) : [];
+        /* a picture label the facts explain ("테러리스트: ...") gets its meaning line too, not only a place in the label list */
+        lost = lost.filter((t) => { const def = facts.some((x) => x.indexOf('「' + t + '」') >= 0 || x.replace(/^\s+/, '').indexOf(t) === 0); if (def && miss.indexOf(t) < 0) { miss.unshift(t); return false; } return true; });
         const lines = ['📌 시험에 나오는 이름 ' + (miss.length + lost.length) + '개'];
         miss.slice(0, 5).forEach((t) => {
           let f = facts.find((x) => x.indexOf('「' + t + '」') >= 0), at = 0;
           if (f) at = f.indexOf('「' + t + '」') + t.length + 2;
           else { f = facts.find((x) => x.replace(/^\s+/, '').indexOf(t) === 0) || ''; at = f ? f.indexOf(t) + t.length : 0; }
-          let d = f.slice(at).replace(/^[\s:：=·,-]+/, '').replace(/^(이란|란|은|는|이|가)\s+/, '').replace(/\([^)]*\)/g, '').split(/[;「]/)[0].split(/\s[—–-]\s/).pop().replace(/[,.\s]+$/, '').trim();
+          let d = f.slice(at).replace(/\([^)]*\)/g, '').replace(/^[\s:：=·,-]+/, '').replace(/^(이란|란|은|는|이|가)\s+/, '').replace(/^[\s:：=·,-]+/, '').split(/[;「]/)[0].split(/\s[—–-]\s/).pop().replace(/[,.\s]+$/, '').trim();
           if (d && (t + d).length > 26) { const c = d.split(/[,，]\s*/)[0].trim(); if (c.length >= 4) d = c; }
           lines.push(clampR(t + (d ? ' = ' + d : ''), 30));
         });
