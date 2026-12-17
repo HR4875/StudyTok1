@@ -81,3 +81,10 @@ html.st-blog .film .watch.feed .tgrail, html.st-blog .film .watch.feed .tgdock, 
 .tgb .tgb-classic .tgb-card { width: auto !important; margin: 8px 14px; border-radius: 20px; overflow: hidden; background: #fff; }
 .tgb .tgb-classic .tge .short { background: #fff !important; color: #191F28; padding: 14px 4px 10px !important; }
 .tgb .tgb-classic .tge .short .z-foot, .tgb .tgb-classic .tge .short .s-foot { display: none !important; }
+
+/* the page as read: every fact the writer took off the page, picture labels included */
+.tgb-facts { margin: 10px 0 18px; padding: 16px 16px 8px; border-radius: 16px; background: rgba(124, 92, 255, .1); border: 1px solid rgba(124, 92, 255, .4); }
+.tgb-fk { margin: 0 0 10px; font-size: 14px; font-weight: 800; color: #C9BCFF; }
+.tgb-facts ul { margin: 0; padding: 0 0 0 18px; }
+.tgb-facts li { margin: 0 0 9px; font-size: 15.5px; line-height: 1.55; }
+.tgb-facts li b { color: #FFD84D; font-weight: 800; }

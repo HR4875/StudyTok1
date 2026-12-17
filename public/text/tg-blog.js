@@ -112,6 +112,18 @@
     });
     /* the line to keep, once, under the story */
     var end = box.querySelector(".tgb-end");
+    /* 12/17 owner ("왜 빼먹어?"): what the writer read off the page, picture labels included, as it is. Nothing it read is
+       left off the screen even when the story dropped it. */
+    var facts = [];
+    cards.forEach(function (c) { (c.tge && c.tge.facts || []).forEach(function (f) { f = plain(f); if (f && facts.indexOf(f) < 0) facts.push(f); }); });
+    if (facts.length) {
+      var fx = D.createElement("section"); fx.className = "tgb-facts tgb-in";
+      fx.innerHTML = '<p class="tgb-fk">📌 교재 그대로 핵심' + (p != null ? " · p." + esc(p) : "") + "</p><ul>" + facts.map(function (f) {
+        var m = /^([^:：]{1,20})[:：]\s*(.+)$/.exec(f);
+        return "<li>" + (m ? "<b>" + esc(m[1]) + "</b> " + esc(m[2]) : esc(f)) + "</li>";
+      }).join("") + "</ul>";
+      end.appendChild(fx);
+    }
     if (keep) {
       var kt = function (sel) { var x = keep.querySelector(sel); return x ? plain(x.textContent) : ""; };
       var kw = D.createElement("div"); kw.className = "tgb-keep tgb-in";

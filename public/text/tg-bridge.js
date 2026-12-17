@@ -1450,6 +1450,8 @@
       if (sh) card.tge = packShort(sh);   /* S: the feed already has a page for this scene, so it stays (as plain lines) even when it cannot be drawn */
       cards.push(card);
     });
+    /* 12/17 owner ("왜 빼먹어?"): the page as read (picture labels included) rides on its last written scene */
+    if (d.facts && d.facts.length) { var lc = cards.filter(function (c) { return c && c.tge; }).pop(); if (lc) lc.tge.facts = d.facts.slice(0, 10); }
     var quiz = [];
     if (d.quiz) {
       var right = d.quiz.opts[d.quiz.a], wrong = d.quiz.opts.filter(function (x, i) { return i !== d.quiz.a; });

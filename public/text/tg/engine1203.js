@@ -2575,6 +2575,9 @@
     const name = clampR(plainR((card && card.name) || raw.name), 24) || title || 'p.' + n;
     const quiz = cleanQuiz(raw.quiz);
     const out = { name, easy: clampR(plainR(raw.easy || (card && card.core)), 70), keep: clampR(plainR(raw.keep), 44), hook, title: title || name, scenes, quiz };
+    /* 12/17 owner ("왜 빼먹어?"): what the writer read off the page, picture labels included, is kept and shown as it is,
+       so a term that never made it into the story is still on screen. */
+    out.facts = arr(raw.facts).map((f) => clampR(plainR(String(f || '').replace(/[「」]/g, '')), 140)).filter(Boolean).slice(0, 10);
     if (words.length) out.words = words;
     const formulas = card ? arr(card.formulas) : cleanFormulas(raw.facts, raw.keep);
     if (formulas.length) out.formulas = formulas;
@@ -2824,6 +2827,34 @@
     if (/목차|차례|표지|빈 ?쪽|간지|감사|참고문헌|끝|Q ?& ?A|질문/.test(String(why || ''))) return false;
     return !!(img || (pg && (pg.fig || (pg.chars | 0) < 150)));
   }
+  /* 12/17: one picture page copied out as text (memo per page, so a retry or a continuation does not pay again) */
+  const FIG_OCR = new Map();
+  async function figText(sample, P, pg, img, meter, signal) {
+    const key = pg.n + ':' + (pg.chars | 0) + ':' + (img && img.size ? img.size : 0);
+    if (FIG_OCR.has(key)) return FIG_OCR.get(key);
+    let out = '';
+    try {
+      const res = await askJSON(sample, P.transcribe({ pages: [pg.n], figs: [pg.n] }), { meter, signal, model: LIGHT_MODEL, modelTier: 'quick', images: [img], tag: '그림 글자 p.' + pg.n });
+      out = arr(res && res.pages).map((x) => String((x && x.text) || '')).join('\n').trim().slice(0, 3000);
+    } catch (e) { if (e && e.code === 'cancelled') throw e; out = ''; }
+    FIG_OCR.set(key, out);
+    return out;
+  }
+  /* the names written in a picture (label lines and short items), less what the page's own text already says */
+  function labelsOf(ocr, text0) {
+    const sq = (x) => String(x || '').replace(/\s+/g, '');
+    const have = sq(text0), out = [];
+    String(ocr || '').split(/\n/).forEach((ln) => {
+      ln = ln.replace(/^\s*[-•·*]\s*/, '').replace(/\[그림:?[^\]]*\]/g, '').trim();
+      ln.split(/[,|/→←↔·:()（）]| - /).forEach((w) => {
+        w = w.replace(/["'“”‘’\[\]]/g, '').trim();
+        if (w.length < 2 || w.length > 10 || !/[가-힣A-Za-z]/.test(w) || /^[\d.%\s]+$/.test(w) || /판독|축|위쪽|아래쪽|왼쪽|오른쪽|가운데|라벨|모서리|그래프|곡선|화살표|이름표|제목|높음|낮음|^그림/.test(w)) return;
+        if (have.indexOf(sq(w)) >= 0 || out.indexOf(w) >= 0) return;
+        out.push(w);
+      });
+    });
+    return out.slice(0, 12);
+  }
   /* 「terms」 written in a page answer's facts that its shown parts (title, open, scenes, quiz) never say */
   function missingTerms(raw) {
     if (!raw || typeof raw !== 'object') return [];
@@ -2961,8 +2992,16 @@
     if (!P || !P.page) throw { code: 'no_prompts', message: 'prompts1203.js가 없어요' };
     const sample = await getSample(o.sample);
     const meter = { calls: 0, input: 0, output: 0, images: 0, usd: 0 };
-    const { pg, img, text, blank } = await pageGiven(o, sample);
+    const { pg, img, text: text0, blank } = await pageGiven(o, sample);
     if (blank) return { page: pg.n, skip: '빈 쪽', usage: meter };
+    /* 12/17 owner ("왜 빼먹어?"): asked to read a picture AND write a story at once, the light model wrote the picture's
+       labels down only some of the time (p.3: 인질 missing in two of four runs). A picture page is first copied out on
+       its own (a plain transcription call, well under 1 won), and the words are handed to the writer as text. */
+    let text = text0, labels = [];
+    if (img && P.transcribe) {
+      const ocr = await figText(sample, P, pg, img, meter, o.signal);
+      if (ocr) { text = (text0 + '\n[그림 속 글자, 사진에서 옮겨 적음]\n' + ocr).slice(0, 9000); labels = labelsOf(ocr, text0); }
+    }
     /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
     /* 12/11 시각자료 테스트 아티팩트: window.TG_TEST.storyModel lets one page hand the story and its pictures to another model (Opus 5.5) */
     const sm = typeof window !== 'undefined' && window.TG_TEST && window.TG_TEST.storyModel;
@@ -3034,6 +3073,17 @@
        When the feed already holds the page count, they take the last page's place instead of adding one. */
     if (!data.brief) {
       const miss = missingTerms(raw);
+      /* labels copied out of the picture that the story never says (and that are not on the page as text) */
+      if (labels.length) {
+        const sq = (x) => String(x || '').replace(/[\s「」=*]/g, '');
+        const shown = sq(JSON.stringify([raw.hook, raw.title, raw.open, raw.scenes, raw.quiz, raw.keep]));
+        const lost = labels.filter((t) => shown.indexOf(sq(t)) < 0 && miss.indexOf(t) < 0);
+        if (lost.length) {
+          lost.slice(0, 8).forEach((t) => miss.push(t));
+          raw = Object.assign({}, raw, { facts: arr(raw.facts).concat(['그림 속 이름표: ' + lost.slice(0, 8).join(', ')]) });
+          data = Object.assign({}, data, { facts: arr(data.facts).concat(['그림 속 이름표: ' + lost.slice(0, 8).join(', ')]) });
+        }
+      }
       if (miss.length) {
         const facts = Array.isArray(raw.facts) ? raw.facts.map(String) : [];
         const lines = ['📌 시험에 나오는 이름 ' + miss.length + '개'];
