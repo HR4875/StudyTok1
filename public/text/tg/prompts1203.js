@@ -251,7 +251,8 @@ ${source}
       '첫 장면의 사건을 방금 일어난 일처럼 급하게 전한다',
       '주인공이 한 변명이나 장담을 한마디로 옮긴다',
       '주인공이 남의 말을 안 듣고 저지른 행동을 말한다'],
-    PAGE_OPENS: [['chat', 'big'], ['receipt', 'chat'], ['big', 'emoji'], ['chat', 'vs'], ['line', 'big'], ['cast', 'chat'], ['bars', 'chat'], ['emoji', 'receipt'], ['vs', 'big'], ['chat', 'gauge']],
+    /* 12/18 owner: "맨날 2초에 채팅 형식 이렇게 획일화되면 안된다고". The opening picture rotates page by page and is never chat */
+    PAGE_OPENS: [['receipt', 'timeline'], ['big', 'vs'], ['gauge', 'list'], ['timeline', 'bars'], ['vs', 'receipt'], ['flow', 'big'], ['bars', 'gauge'], ['list', 'scale'], ['scale', 'flow'], ['line', 'receipt'], ['cast', 'timeline'], ['stack', 'vs']],
     /* no bets and no contests: the judges found every one of them contrived (12/9, 4 of 18) */
     PAGE_PLOTS: ['들통: 숨기던 것이 숫자 때문에 들킨다', '착각: 이득인 줄 알았는데 따져 보니 손해였다', '역전: 망한 줄 알았는데 따져 보니 살았다',
       '속을 뻔: 그럴듯한 말에 넘어가기 직전에 눈치챈다', '다툼: 같은 숫자를 두고 둘의 말이 엇갈린다', '실수: 작은 실수 하나로 일이 커진다', '소문: 다들 믿던 말이 사실은 달랐다',
@@ -419,7 +420,8 @@ ${body}`;
       const head = { name: c.name, easy: o.easy, facts, len: scenes.length, quiz: o.quiz, ideas: o.ideas, pick: o.pick, odd: o.odd, plot: this.PLOT_STYLE === 'slots' ? o.plan : o.tell || o.plan, hook: o.hook, title: o.title };
       return J(head).slice(0, -1) + ',\n"open":' + scenes[0] + ',\n"words":' + J(rest) + ',"cuts":' + J(cuts.slice(1)) + ',"scenes":[\n' + scenes.slice(1).join(',\n') + '],\n"keep":' + J(o.keep) + '}';
     },
-    page({ n, title, text, hasImage, near, prior, learned, formulas, fix, given, focus }) {
+    page({ n, title, text, hasImage, near, prior, learned, formulas, fix, given, focus, open }) {
+      const opens = Array.isArray(open) && open.length ? open : ['receipt', 'timeline'];
       const P = this.PART_LINES, shot = this.pageShot(n, text), shot2 = this.SHOT2 === false ? null : this.pageShot2(n, text, shot);
       const parts = Object.keys(P).map((k) => P[k]).join('\n');
       const J = JSON.stringify;
@@ -489,7 +491,7 @@ ${plotLine}
   · 앞 장면에서 한 일·가진 것·아는 것과 뒤 장면이 어긋나지 않는다. 앞에 없던 돈·사람·물건이 뒤에서 갑자기 나오지 않는다.
 
 4. 장면 쓰기 (open과 scenes)
-- open은 쇼츠의 첫 3초다. 인사도 배경 설명도 없이, 제목에서 바로 이어지는 일 한가운데서 시작한다. 누구에게 무슨 일이 터졌고 무엇이 걸렸는지가 숫자와 함께 보이고, 마지막 줄에서 다음 장면이 궁금해진다. 부품은 그 순간을 가장 잘 보여 주는 것으로 고른다(오간 말, 갈린 결과, 기운 저울, 남은 양, 벌어진 차례. big은 그 숫자 자체가 충격일 때만).
+- open은 쇼츠의 첫 3초다. 인사도 배경 설명도 없이, 제목에서 바로 이어지는 일 한가운데서 시작한다. 누구에게 무슨 일이 터졌고 무엇이 걸렸는지가 숫자와 함께 보이고, 마지막 줄에서 다음 장면이 궁금해진다. 부품은 이 쪽에서는 ${opens.join(' 또는 ')} 가운데 이 순간을 가장 잘 보여 주는 것으로 고른다. 첫 장면에 chat(대화)은 절대 쓰지 않는다: 쇼츠마다 첫 화면이 달라야 한다. 예시의 첫 장면 부품도 따라 하지 않는다.
 - scenes는 cuts와 같은 개수·순서·부품으로 쓴다. 설계에 없는 사람·돈·사건을 새로 만들지 않는다.
 - 누군가에게 실제로 벌어진 일처럼 쓴다. 썰을 푸는 목소리는 처음부터 끝까지 하나다(내가 겪은 썰이면 '나', 전해 들은 썰이면 끝까지 같은 이름. chat의 "me"는 주인공의 말에만 붙인다). 까닭을 밝히는 장면도 그 목소리 그대로, 썰 속의 물건·숫자를 들고 말한다. 인물도 썰 속 물건도 없이 내용만 설명하는 장면은 실패다.
 - 틀린 믿음은 주인공의 생각으로만 나오고 사실처럼 말하지 않는다.
@@ -522,7 +524,7 @@ ${plotLine}
 ${parts}
 
 출력: JSON 하나만. 설명·코드블록 없이. 키는 이 순서 그대로 쓴다.
-{"name":"","easy":"","facts":["",""],"len":6,"quiz":{"q":"","opts":["정답","오답","오답","오답"],"why":""},"ideas":["","",""],"pick":1,"odd":"","plot":"","hook":"","title":"","open":{"v":{"type":"…"},"lines":["",""],"w":["용어 = 쉬운 말"]},"words":["용어 = 쉬운 말"],"cuts":["역할 · 부품 · f1 · 누가 무엇을 해서 무엇이 드러나는지"],"scenes":[{"v":{"type":"…"},"lines":["",""]},{"v":{"type":"…"},"lines":[""],"after":true}],"keep":""}
+{"name":"","easy":"","facts":["",""],"len":6,"quiz":{"q":"","opts":["정답","오답","오답","오답"],"why":""},"ideas":["","",""],"pick":1,"odd":"","plot":"","hook":"","title":"","open":{"v":{"type":"${opens.join('|')}"},"lines":["",""],"w":["용어 = 쉬운 말"]},"words":["용어 = 쉬운 말"],"cuts":["역할 · 부품 · f1 · 누가 무엇을 해서 무엇이 드러나는지"],"scenes":[{"v":{"type":"…"},"lines":["",""]},{"v":{"type":"…"},"lines":[""],"after":true}],"keep":""}
 
 <예시>
 다른 과목의 예시다. 쪽의 내용이 어떻게 썰이 되고, 설계의 한 줄이 어떻게 한 장면이 되는지, 말맛과 형식만 본다. 무대·인물·사건·문구는 가져다 쓰지 않고, 썰의 꼴도 이 쪽에 맞는 것으로 새로 잡는다.
