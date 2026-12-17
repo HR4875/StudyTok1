@@ -4493,6 +4493,10 @@
        Same path as scans: up to maxImg photos ride with the plan; more than that → each page is read into text first
        (figure pages keep their own text and get the photo's labels, tables and captions added). */
     let scans = pages.filter((p) => p.imageBlob && (p.chars < 40 || p.fig));
+    /* 12/18 owner ("첫 쇼츠가 왜 2분 넘게?"): with photos allowed, a deck with many figure pages read every one of them here,
+       one call after another, before the first short. A figure page already has its own text, and its writer reads the
+       picture itself (figText), so only true scans (no text layer) are read up front when they do not all fit. */
+    if (maxImg && scans.length > maxImg) scans = scans.filter((p) => p.chars < 40).concat(scans.filter((p) => p.chars >= 40).slice(0, Math.max(0, maxImg - scans.filter((p) => p.chars < 40).length)));
     if (maxImg && scans.length > maxImg) {
       for (let i = 0; i < scans.length; i += maxImg) {
         if (o.signal && o.signal.aborted) throw { code: 'cancelled' };
