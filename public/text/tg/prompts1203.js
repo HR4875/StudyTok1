@@ -630,13 +630,14 @@ ${rows.join('\n')}
       cast: 'cast {"type":"cast","items":[{"e":"👑","t":"왕","d":"명령하는 쪽"},{"e":"🛡️","t":"신하","d":"따르는 쪽"}],"links":["세금 바침"]} 인물·대상의 관계. 2~3개, t ≤6자, d ≤8자, links는 사이마다 하나(≤8자)',
       gauge: 'gauge {"type":"gauge","v":82,"t":"82%","l":"배터리 잔량","bad":false} 위험도·비율 계기판. v는 0~100',
       timeline: 'timeline {"type":"timeline","ev":[{"t":"월요일","l":"주문 버튼 누름"},{"t":"목요일","l":"택배 도착"}]} 시간 순서. 2~5개, t ≤6자, l ≤14자',
+      quad: 'quad {"type":"quad","x":{"t":"만족도","lo":"매우 불만족","hi":"매우 만족"},"y":{"t":"충성도","lo":"낮음","hi":"높음"},"corners":{"tl":"인질","tr":"사도","bl":"테러리스트","br":"용병"},"curves":[{"l":"지역전화","bend":0.05},{"l":"병원","bend":0.3},{"l":"자동차","bend":0.85}],"areas":[{"l":"비경쟁 영역","at":"tl"},{"l":"심한 경쟁","at":"br"}],"me":{"x":0.8,"y":0.3,"l":"나"}} 두 축 위의 지도(사분면·포지셔닝 맵·두 변수 그래프). 교재 그림에 가로축·세로축이 있으면 표 대신 반드시 이것으로 그림을 다시 그린다. 모서리 이름(≤6자)은 교재 그림 그대로, curves의 bend는 0(왼쪽 위로 붙음)~1(오른쪽 아래로 붙음), me는 썰 속 인물의 자리(0~1)',
       tree: 'tree {"type":"tree","root":"동물","kids":[{"e":"🐕","t":"포유류","d":"새끼를 낳음"},{"e":"🐍","t":"파충류","d":"알을 낳음"}]} 분류·종류. 2~5개, t ≤8자, d ≤12자'
     },
     READ_SKIP: `배울 내용이 없는 쪽이면 {"skip":"이유"}만 출력한다(이유 ≤8자). 건너뛰는 쪽: 표지, 목차, 강의 일정·주차 계획, 부·장 제목만 있는 쪽, 참고문헌, 제목만 있고 풀이 칸이 빈 쪽, 빈 쪽. 그림·도식·그래프·표가 있는 쪽은 글자가 제목 한 줄뿐이어도 건너뛰지 않는다: 그림 속 이름표와 화살표가 배울 내용이다(12/17 owner: 도식 한 장짜리 쪽이 시험에 나왔다).
 정의·공식·숫자·사례·문제 중 하나라도 있으면 건너뛰지 않는다. 제목과 항목 이름만 있고 그 아래가 비어 있는 쪽(풀 자료도 풀이도 없는 답안 칸)은 '문제'가 아니라 '풀이 칸이 빈 쪽'이다. 건너뛴다.`,
     /* the designer's menu: what each part is for. The writer then gets the full line (PART_LINES) of the parts the design picked.
        No "term" card here: a dictionary card makes a lecture scene, and the engine already puts a footnote where a term first appears. */
-    PART_MENU: 'big 말이 안 되는 숫자 하나 · chat 대화 · vs 둘을 맞붙임 · bars 크기 비교 · line 변화, 두 선이 만나는 점 · donut 전체 속의 몫 · stack 전체가 무엇으로 이루어졌나(기둥 둘이면 전과 후) · eq 공식과 그 계산 · flow 순서, 원인과 결과, 되풀이 · list 조건·체크 · table 경우 나누기, 결과 표 · receipt 더하고 빼는 계산서 · scale 저울(어느 쪽이 큰가) · range 구간·문턱 · quote 교재 문장 그대로 · parse 문장·조문 뜯어보기 · code 코드와 실행 결과 · cast 인물·대상의 관계 · gauge 비율·위험도 · timeline 시간 순서 · tree 분류·종류',
+    PART_MENU: 'big 말이 안 되는 숫자 하나 · quad 두 축 지도(사분면·포지셔닝, 교재 그림에 축이 있으면 이것) · chat 대화 · vs 둘을 맞붙임 · bars 크기 비교 · line 변화, 두 선이 만나는 점 · donut 전체 속의 몫 · stack 전체가 무엇으로 이루어졌나(기둥 둘이면 전과 후) · eq 공식과 그 계산 · flow 순서, 원인과 결과, 되풀이 · list 조건·체크 · table 경우 나누기, 결과 표 · receipt 더하고 빼는 계산서 · scale 저울(어느 쪽이 큰가) · range 구간·문턱 · quote 교재 문장 그대로 · parse 문장·조문 뜯어보기 · code 코드와 실행 결과 · cast 인물·대상의 관계 · gauge 비율·위험도 · timeline 시간 순서 · tree 분류·종류',
     SHOTS: [
     { id: 'density', kind: '공식', open: 'vs',
       page: '밀도(density): 물질의 질량을 부피로 나눈 값. 밀도 = 질량 ÷ 부피 (단위 g/cm³). 물의 밀도는 1 g/cm³이며, 물보다 밀도가 작은 물체는 물에 뜨고 큰 물체는 가라앉는다. 예) 질량 9,000 g, 부피 10,000 cm³인 수박의 밀도는 0.9 g/cm³.',

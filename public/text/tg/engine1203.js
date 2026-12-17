@@ -1781,7 +1781,7 @@
     return Array.from(e).slice(0, 2).join('');
   };
   const nval = (x) => { if (typeof x === 'number') return isFinite(x) ? x : NaN; const m = str(x).replace(/[,\s]/g, '').replace(/[−–]/g, '-').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
-  const SV_ALIAS = { bar: 'bars', chart: 'bars', graph: 'line', pie: 'donut', compare: 'vs', formula: 'eq', equation: 'eq', steps: 'flow', number: 'big', dict: 'term', word: 'term', check: 'list', checklist: 'list', people: 'cast', actors: 'cast', balance: 'scale', seesaw: 'scale', meter: 'gauge', bill: 'receipt', calc: 'receipt', message: 'chat', talk: 'chat', kakao: 'chat', class: 'tree', kinds: 'tree', program: 'code', python: 'code', ranges: 'range', bracket: 'range', brackets: 'range', sentence: 'parse', annotate: 'parse', stacks: 'stack', layers: 'stack' };
+  const SV_ALIAS = { quadrant: 'quad', map2: 'quad', axes: 'quad', plane: 'quad', bar: 'bars', chart: 'bars', graph: 'line', pie: 'donut', compare: 'vs', formula: 'eq', equation: 'eq', steps: 'flow', number: 'big', dict: 'term', word: 'term', check: 'list', checklist: 'list', people: 'cast', actors: 'cast', balance: 'scale', seesaw: 'scale', meter: 'gauge', bill: 'receipt', calc: 'receipt', message: 'chat', talk: 'chat', kakao: 'chat', class: 'tree', kinds: 'tree', program: 'code', python: 'code', ranges: 'range', bracket: 'range', brackets: 'range', sentence: 'parse', annotate: 'parse', stacks: 'stack', layers: 'stack' };
   const SVF = {
     big: (v) => { const n = T_(v.n !== undefined ? v.n : v.w, 12); return n ? { n, t: T_(v.t, 26), bad: !!v.bad } : null; },
     chat: (v) => { const msgs = list(v.msgs || v.items, 4, (m) => { if (typeof m === 'string') m = { t: m }; const t = clampR(m && (m.t || m.text), 42); return t ? { who: T_(m.who, 8) || (m.me ? '나' : '?'), e: emo(m.e), t, me: !!m.me } : null; }); return msgs.length ? { msgs } : null; },
@@ -1808,6 +1808,19 @@
     code: (v) => { const lines = arr(v.lines || v.code).slice(0, 7).map((x) => String(x == null ? '' : x).replace(/\t/g, '    ').replace(/\s+$/, '').slice(0, 36)).filter((x) => x.trim()); return lines.length ? { lines, hi: Number.isInteger(v.hi) && v.hi >= 0 && v.hi < lines.length ? v.hi : -1, out: clampR(str(v.out), 30) } : null; },
     range: (v) => { const segs = list(v.segs || v.items, 5, (g) => { if (typeof g === 'string') g = { l: g }; const l = T_(g && g.l, 10); return l ? { l, to: T_(g.to, 10) } : null; }); return segs.length >= 2 ? { title: T_(v.title, 20), segs, at: Number.isInteger(v.at) && v.at >= 0 && v.at < segs.length ? v.at : -1 } : null; },
     parse: (v) => { const t = clampR(plainR(v.t || v.s), 96); if (!t) return null; const marks = list(v.marks || v.items, 3, (m) => { const w = clampR(plainR(m && m.w), 32), g = T_(m && m.s, 18); return w && g && t.indexOf(w) >= 0 ? { w, s: g } : null; }); return marks.length ? { t, marks } : null; },
+    /* 12/18 owner (품질경영 p.3: "그래프를 그려야지"): a map on two axes. Four corner names (인질·사도·테러리스트·용병), curves
+       from bottom-left to top-right bent toward a corner (bend 0 = hugs top-left, 1 = hugs bottom-right), and an optional dot. */
+    quad: (v) => {
+      const ax = (a) => { a = a && typeof a === 'object' && !Array.isArray(a) ? a : { t: a }; const lh = Array.isArray(a.lh) ? a.lh : [a.lo, a.hi]; return { t: T_(a.t || a.l, 8), lo: T_(lh[0], 8), hi: T_(lh[1], 8) }; };
+      const c = v.corners || v.c || {};
+      const corners = { tl: T_(c.tl || v.tl, 7), tr: T_(c.tr || v.tr, 7), bl: T_(c.bl || v.bl, 7), br: T_(c.br || v.br, 7) };
+      const nc = Object.values(corners).filter(Boolean).length;
+      const curves = list(v.curves || v.lines, 5, (g) => { if (typeof g === 'string') g = { l: g }; const l = T_(g && g.l, 7); let b = Number(g && g.bend); if (!isFinite(b)) return null; b = Math.max(0, Math.min(1, b)); return l ? { l, b } : null; });
+      const areas = list(v.areas, 2, (a) => { const l = T_(a && a.l, 8), at = String(a && a.at || ''); return l && /^(tl|tr|bl|br)$/.test(at) ? { l, at } : null; });
+      let me = null; if (v.me && isFinite(Number(v.me.x)) && isFinite(Number(v.me.y))) me = { x: Math.max(0, Math.min(1, +v.me.x)), y: Math.max(0, Math.min(1, +v.me.y)), l: T_(v.me.l || '나', 6) };
+      if (nc < 2 && curves.length < 2) return null;
+      return { title: T_(v.title, 20), x: ax(v.x), y: ax(v.y), corners, curves, areas, me };
+    },
     stack: (v) => { const cols = list(v.cols, 2, (c) => { const items = list(c && c.items, 4, (it) => { const l = T_(it && it.l, 10), n = nval(it && it.n); return l && n > 0 ? { l, n, t: T_(it.t, 10) } : null; }); return items.length ? { t: T_(c.t, 12), items } : null; }); return cols.length && cols.some((c) => c.items.length >= 2) ? { title: T_(v.title, 20), cols } : null; }
   };
   /* the gap written on a bar graph must be true: its one number is the difference, the ratio ("…배") or the % difference of
@@ -2098,6 +2111,21 @@
        parse: the sentence itself with its pieces coloured, and each piece named underneath in the same colour.
        stack: one or two columns built from their parts; two columns stand on the same floor so their heights compare. */
     code: (v, D) => `<div class="sv2 sv2-code"><div class="cw" data-a="rise" ${D(0)}><div class="cb"><i></i><i></i><i></i></div>${v.lines.map((l, i) => `<div class="cl${i === v.hi ? ' hi' : ''}" data-a="fade" ${D(180 + i * 110)}><span class="no">${i + 1}</span><code>${esc(l)}</code></div>`).join('')}</div>${v.out ? `<div class="co" data-a="pop" ${D(300 + v.lines.length * 110)}><span>실행 결과</span><b>${esc(v.out)}</b></div>` : ''}</div>`,
+    quad: (v, D) => {
+      const W = 300, H = 230, L = 40, T = 26, R = 260, B = 196, pw = R - L, ph = B - T;
+      const P = (x, y) => [(L + x * pw).toFixed(1), (B - y * ph).toFixed(1)];
+      const cn = { tl: [L + 6, T + 4, 'start', 'tl'], tr: [R - 6, T + 4, 'end', 'tr'], bl: [L + 6, B - 6, 'start', 'bl'], br: [R - 6, B - 6, 'end', 'br'] };
+      const chip = (k, i) => { const t = v.corners[k]; if (!t) return ''; const [x, y, an] = cn[k]; const w = Math.max(30, t.length * 13 + 14), rx = an === 'end' ? x - w : x, ry = k[0] === 't' ? y : y - 22; return `<g class="qc qc-${k}" data-a="pop" ${D(700 + i * 160)}><rect x="${rx}" y="${ry}" width="${w}" height="22" rx="11"/><text x="${rx + w / 2}" y="${ry + 15.5}" text-anchor="middle">${esc(t)}</text></g>`; };
+      const curves = v.curves.map((g, i) => { const [x0, y0] = P(0, 0), [x1, y1] = P(1, 1), [cx, cy] = P(g.b, 1 - g.b); const t = 0.72, mx = (1 - t) * (1 - t) * +x0 + 2 * t * (1 - t) * +cx + t * t * +x1, my = (1 - t) * (1 - t) * +y0 + 2 * t * (1 - t) * +cy + t * t * +y1; return `<g data-a="fade" ${D(300 + i * 150)}><path class="qv" d="M${x0} ${y0} Q${cx} ${cy} ${x1} ${y1}"/><text class="ql" x="${(mx + 6).toFixed(1)}" y="${(my + 12).toFixed(1)}">${esc(g.l)}</text></g>`; }).join('');
+      const areas = v.areas.map((a, i) => { const l = a.at[1] === 'l', x = l ? L + 8 : R - 8, y = a.at[0] === 't' ? T + 42 : B - 32; return `<text class="qa" x="${x}" y="${y}" text-anchor="${l ? 'start' : 'end'}" data-a="fade" ${D(500 + i * 150)}>${esc(a.l)}</text>`; }).join('');
+      const me = v.me ? (() => { const [x, y] = P(v.me.x, v.me.y); return `<g data-a="pop" ${D(1400)}><circle class="qm" cx="${x}" cy="${y}" r="7"/><text class="qml" x="${(+x + 10).toFixed(1)}" y="${(+y + 4).toFixed(1)}">${esc(v.me.l)}</text></g>`; })() : '';
+      const axes = `<g data-a="fade" ${D(0)}><path class="qx" d="M${L} ${T - 8} L${L} ${B} L${R + 8} ${B}"/><path class="qg" d="M${(L + pw / 2).toFixed(1)} ${T} L${(L + pw / 2).toFixed(1)} ${B} M${L} ${(T + ph / 2).toFixed(1)} L${R} ${(T + ph / 2).toFixed(1)}"/>`
+        + (v.x.t ? `<text class="qt" x="${(L + pw / 2).toFixed(1)}" y="${B + 30}" text-anchor="middle">${esc(v.x.t)} →</text>` : '')
+        + (v.x.lo ? `<text class="qs" x="${L}" y="${B + 14}">${esc(v.x.lo)}</text>` : '') + (v.x.hi ? `<text class="qs" x="${R}" y="${B + 14}" text-anchor="end">${esc(v.x.hi)}</text>` : '')
+        + (v.y.t ? `<text class="qt" transform="translate(${L - 24} ${(T + ph / 2).toFixed(1)}) rotate(-90)" text-anchor="middle">${esc(v.y.t)} →</text>` : '')
+        + (v.y.hi ? `<text class="qs" x="${L - 4}" y="${T + 4}" text-anchor="end">${esc(v.y.hi)}</text>` : '') + (v.y.lo ? `<text class="qs" x="${L - 4}" y="${B}" text-anchor="end">${esc(v.y.lo)}</text>` : '') + '</g>';
+      return `<div class="sv2 sv2-quad">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}<svg viewBox="0 0 ${W} ${H + 12}" role="img">${axes}${areas}${curves}${['tl', 'tr', 'bl', 'br'].map(chip).join('')}${me}</svg></div>`;
+    },
     range: (v, D) => {
       const tall = v.segs.length > 3 || v.segs.some((g) => g.l.length > 5 || (g.to || '').length > 6);
       return `<div class="sv2 sv2-range ${tall ? 'v' : 'h'}">${v.title ? `<p class="tt" data-a="rise" ${D(0)}>${esc(v.title)}</p>` : ''}<div class="rg">${v.segs.map((g, i) => `<div class="sg${i === v.at ? ' at' : ''}" data-a="rise" ${D(120 + i * 170)}><b>${esc(g.l)}</b>${i === v.at ? '<i class="pin">여기</i>' : ''}</div>${i < v.segs.length - 1 ? `<span class="bd" data-a="fade" ${D(220 + i * 170)}>${g.to ? `<small>${esc(g.to)}</small>` : ''}</span>` : ''}`).join('')}</div></div>`;
@@ -3009,7 +3037,7 @@
     let text = text0, labels = [];
     if (img && P.transcribe) {
       const ocr = await figText(sample, P, pg, img, meter, o.signal);
-      if (ocr) { text = (text0 + '\n[그림 속 글자, 사진에서 옮겨 적음]\n' + ocr + '\n[주의: 그림 속 이름표(유형·영역·칸 이름)는 시험에 그대로 나온다. 썰 장면 안에서 이름표 하나하나를 이름과 뜻으로 말하고, 축·곡선·칸이 있는 그림은 글로 풀지 말고 그래프로 그린다]').slice(0, 9400); labels = labelsOf(ocr, text0); }
+      if (ocr) { text = (text0 + '\n[그림 속 글자, 사진에서 옮겨 적음]\n' + ocr + '\n[주의: 그림 속 이름표(유형·영역·칸 이름)는 시험에 그대로 나온다. 썰 장면 안에서 이름표 하나하나를 이름과 뜻으로 말하고, 축·곡선·칸이 있는 그림은 글이나 표로 풀지 말고 quad 부품으로 그 그림을 그대로 다시 그린다(네 모서리 이름, 곡선, 축 이름 모두)]').slice(0, 9400); labels = labelsOf(ocr, text0); }
     }
     /* owner 12/9: "Haiku로 값싸게, 100쪽에 1000원". A host that only takes a tier gets the cheapest one. */
     /* 12/11 시각자료 테스트 아티팩트: window.TG_TEST.storyModel lets one page hand the story and its pictures to another model (Opus 5.5) */
@@ -4635,6 +4663,7 @@
     version: VERSION,
     LIGHT, LIGHT_PER, mount, generate, planPass, batchPass, pagePass, conceptPass, pagePartial, partialJSON, skipPass, readPass, designPass, plotPass, writePass, editPass, cleanCard, cleanDesign, lintDesign, applyPlot, cleanPage, lintStory, applyEdit, lineWide, palOf, PALS, mathBad, repeatedLines, pageText, validate, untangleTexts, planView, streamConcepts, sanitizeSVG, renderShort, mountShort, fit, play, arm, readTime, buildRecap, errText,
     rich, plain, mathHTML, colorToken,
+    renderSV(v) { const o = fixSV(v); return o && SVR[o.type] ? SVR[o.type](o, () => '') : ''; },
     get exampleDeck() {
       const ex = window.TGE1203_EXAMPLES;
       if (!ex) return { v: 2, title: '예시', shorts: [] };

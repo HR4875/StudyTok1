@@ -1442,3 +1442,20 @@ html[data-tgshorts="on"] .tge .short.tgsh.st-short .z-body, .tge .short.st-short
 .tge .rd-bar.drag .rd-bar-t { height: 6px; }
 .tge .rd-bar.drag .rd-bar-t b { transform: scale(1.5); }
 .tge .rd-bar:focus-visible { outline: 2px solid var(--r-hl); outline-offset: 2px; border-radius: 6px; }
+/* 12/18 quad: a map on two axes (사분면·포지셔닝 맵) */
+.tge .sv2-quad { width: 100%; }
+.tge .sv2-quad .tt { margin: 0 0 6px; font-size: 14px; font-weight: 800; color: var(--r-pd); text-align: left; }
+.tge .sv2-quad svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tge .sv2-quad .qx { fill: none; stroke: currentColor; stroke-width: 2.2; opacity: .85; }
+.tge .sv2-quad .qg { fill: none; stroke: currentColor; stroke-width: 1; stroke-dasharray: 4 4; opacity: .25; }
+.tge .sv2-quad .qv { fill: none; stroke: var(--r-pd); stroke-width: 2.6; stroke-linecap: round; opacity: .9; }
+.tge .sv2-quad .ql { font-size: 11px; font-weight: 700; fill: currentColor; opacity: .85; }
+.tge .sv2-quad .qa { font-size: 12px; font-weight: 800; fill: var(--r-pd); opacity: .55; }
+.tge .sv2-quad .qt { font-size: 12.5px; font-weight: 800; fill: currentColor; }
+.tge .sv2-quad .qs { font-size: 10.5px; font-weight: 600; fill: currentColor; opacity: .6; }
+.tge .sv2-quad .qc rect { fill: var(--r-pd); }
+.tge .sv2-quad .qc text { font-size: 12.5px; font-weight: 800; fill: #fff; }
+.tge .sv2-quad .qc-tr rect, .tge .sv2-quad .qc-bl rect { fill: color-mix(in srgb, var(--r-pd) 55%, #6a4bff); }
+.tge .sv2-quad .qm { fill: #ffd23f; stroke: #222; stroke-width: 2; }
+.tge .sv2-quad .qml { font-size: 13px; font-weight: 900; fill: currentColor; }
+.tge .sv2-quad .ql, .tge .sv2-quad .qa, .tge .sv2-quad .qml { paint-order: stroke; stroke: color-mix(in srgb, #fff 80%, transparent); stroke-width: 3.5px; stroke-linejoin: round; }
