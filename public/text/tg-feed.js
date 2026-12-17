@@ -82,6 +82,8 @@
   /* saved cards (저장) */
   var SVK = "st.tg.saved";
   function savedList() { return ls(SVK) || []; }
+  ST.isSaved = function (sid, k, ci) { return isSaved(sid, k, ci); };
+  ST.toggleSaved = function (info) { return toggleSaved(info); };
   function isSaved(sid, k, ci) { return savedList().some(function (x) { return x.sid === sid && x.k === k && x.ci === ci; }); }
   function toggleSaved(info) {
     var L = savedList(), i = -1;
