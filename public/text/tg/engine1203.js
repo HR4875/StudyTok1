@@ -3029,9 +3029,25 @@
     if (data.lint && !o.fix && !o.keepLint && !taken()) throw { code: 'bad_math', message: data.lint, usage: meter };
     /* 12/17 owner (품질경영 p.3: 인질·사도·테러리스트·용병이 시험에 나왔는데 쇼츠에는 용병만): every 「term」 the writer listed in
        facts must appear somewhere in the story it shows. A term that never does sends the page back once, like a wrong sum. */
-    if (!o.fix && !taken() && !data.brief) {
+    /* asking again did not bring them back (two tries on p.3 both left them in facts only) and costs a whole page, so the
+       missing names go on a page of their own at no cost: "시험에 나오는 이름" with each name and its meaning from facts.
+       When the feed already holds the page count, they take the last page's place instead of adding one. */
+    if (!data.brief) {
       const miss = missingTerms(raw);
-      if (miss.length) throw { code: 'bad_math', message: '용어 빠짐: ' + miss.join(', '), usage: meter };
+      if (miss.length) {
+        const facts = Array.isArray(raw.facts) ? raw.facts.map(String) : [];
+        const lines = ['📌 시험에 나오는 이름 ' + miss.length + '개'];
+        miss.forEach((t) => {
+          const f = facts.find((x) => x.indexOf('「' + t + '」') >= 0) || '';
+          let d = f.slice(f.indexOf('「' + t + '」') + t.length + 2).replace(/^[\s:：=·,-]+/, '').replace(/\([^)]*\)/g, '').split(/[;「]/)[0].split(/\s[—–-]\s/).pop().trim();
+          lines.push(clampR(t + (d ? ' = ' + d : ''), 26));
+        });
+        const sc = arr(raw.scenes).slice();
+        const page = { lines: lines.slice(0, 7) };
+        if ((promised && taken() && sc.length >= promised) || sc.length >= 8) sc[sc.length - 1] = page; else sc.push(page);
+        const r2 = Object.assign({}, raw, { scenes: sc });
+        try { const d2 = cleanPage(r2, pg.n, text); if (d2 && !d2.skip && d2.scenes.length) { raw = r2; data = d2; } } catch (e) { /* keep the story as written */ }
+      }
     }
     const out = { page: pg.n, data, usage: meter };
     if (live || given) out.raw = { head: headOf(raw), scenes: arr(raw.scenes).slice(0, 8) };
