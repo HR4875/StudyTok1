@@ -2248,8 +2248,15 @@
     if (!q || typeof q !== 'object') return null;
     const qq = clampR(q.q, 100), opts = list(q.opts || q.choices, 4, (x) => clampR(plainR(x), 56));
     /* the prompt asks for the right answer first (the app shuffles); an explicit index still wins */
-    const a = Number.isInteger(q.a) ? q.a : Number.isInteger(q.answer) ? q.answer : 0;
+    let a = Number.isInteger(q.a) ? q.a : Number.isInteger(q.answer) ? q.answer : 0;
     if (!qq || opts.length < 2 || a < 0 || a >= opts.length) return null;
+    /* 12/17 (red team): now and then the writer put the right answer elsewhere than first, so a false statement was marked
+       right ("만기에 거래를 반드시 이행해야 한다 · 정답" while why explained option 3). When why shares almost nothing
+       with the marked option and most of its words with another one, that other one is the answer. */
+    const bg = (t) => { const n = String(t || '').replace(/[\s\p{P}\p{S}]+/gu, ''); const o = new Set(); for (let i = 0; i + 1 < n.length; i++) o.add(n.slice(i, i + 2)); return o; };
+    const wb = bg(q.why), sc = opts.map((o) => { const b = bg(o); let h = 0; b.forEach((x) => { if (wb.has(x)) h++; }); return b.size ? h / b.size : 0; });
+    let best = 0; sc.forEach((v, i) => { if (v > sc[best]) best = i; });
+    if (wb.size && best !== a && sc[a] < 0.12 && sc[best] >= 0.5) { try { console.info('[quiz] 정답 위치 바로잡음: ' + a + ' → ' + best + ' · ' + opts[best]); } catch (e) {} a = best; }
     return { q: qq, opts, a, why: clampR(q.why, 130) };
   }
   const normQ = (t) => String(t || '').replace(/[\s ·•‧∙'"“”‘’`ü=]/g, '').replace(/[‐-―−]/g, '-').toLowerCase();

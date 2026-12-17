@@ -688,7 +688,7 @@
         /* headlines the series already has (nearest pages first), so this page picks another incident and stage */
         var prior = Object.keys(R.done).map(Number).filter(function (k) { return k !== n && R.done[k] && R.done[k].data && !R.done[k].data.brief; })
           .sort(function (x, y) { return Math.abs(x - n) - Math.abs(y - n); }).slice(0, 8)
-          .map(function (k) { var d = R.done[k].data; return clip(flat([d.hook, d.title].filter(Boolean).join(" · ")), 34); }).filter(Boolean);
+          .map(function (k) { var d = R.done[k].data; var h = clip(flat([d.hook, d.title].filter(Boolean).join(" · ")), 34); return h && d.quiz && d.quiz.q ? h + " (문제: " + clip(flat(d.quiz.q), 40) + ")" : h; }).filter(Boolean);
         /* what earlier pages already taught (nearest earlier page first, one per concept): the same easy words, and a name for what an exercise page computes */
         var seenName = {}; var learned = [];
         Object.keys(R.done).map(Number).filter(function (k) { return k < n && R.done[k] && R.done[k].data && R.done[k].data.name && !R.done[k].data.brief; })
