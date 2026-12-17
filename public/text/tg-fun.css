@@ -150,7 +150,7 @@ body:has(.watch.feed) .sd-open { right: auto !important; left: 50% !important; t
 .wcol:has(.tgmemo) .tgvol { display: none; }
 .tgvc-open { display: none !important; }
 
-/* 12/17 owner (StudyTok Text): note mode. A scene is a page of notes: everything on it pops in within about 0.1 s,
+/* 12/17 owner (StudyTok Text, studytok-text.vercel.app): note mode. A scene is a page of notes: everything on it pops in within about 0.1 s,
    in reading order, and stays. No intro board, no play bar. */
 html.st-note .tge .rd-intro, html.st-note .tge .rd-bar { display: none !important; }
 html.st-note .tge .short.play [data-a] { animation-duration: 140ms !important; animation-delay: calc(var(--d, 0ms) * 0.05) !important; }
