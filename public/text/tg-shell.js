@@ -99,11 +99,17 @@
   /* ---------------- prefs (text feed only; speed/sound/review stay in the bundle's film.prefs) ---------------- */
   var PK = "st.tg.prefs";
   /* memo: 추가 정보 여는 법 (both | swipe | button, owner 12/4 A/B test); dev: 카드 개발 정보. Stored pace / speed are ignored. */
-  var prefDefault = { tts: false, again: true, tsize: "m", memo: "both", dev: false, cram: false };
+  var prefDefault = { tts9: true, vrate: 1.25, font: "jua", again: true, tsize: "m", memo: "both", dev: false, cram: false, shorts: true, sfx: true }; /* 12/9 owner: 썰 목소리 기본 켬, 빠른 속도, 쇼츠 폰트 */
+  /* a learner who already told the bundle an exam date ("이번 주") made a choice: it stands */
+  function examSet() { try { var st = JSON.parse(localStorage.getItem("film.study") || "null"); return !!(st && +st.exam > 0); } catch (e) { return false; } }
   ST.pref = function (k, v) {
     var p = Object.assign({}, prefDefault, ls(PK) || {});
+    /* 12/10 owner: "퀴즈 틀려도 복습 창에 안 뜬다" — a wrong answer was booked for tomorrow, so 복습 showed 0.
+       Wrong answers now come back today (the bundle reads this pref when it books one) until the learner picks
+       an exam date in settings; an old stored cram:false from before this change does not count as a choice. */
+    if (!p.cramSet && !examSet()) p.cram = true;
     if (arguments.length === 1) return p[k];
-    p[k] = v; ls(PK, p);
+    p[k] = v; if (k === "cram") p.cramSet = 1; ls(PK, p);
     try { W.dispatchEvent(new CustomEvent("st-pref", { detail: { k: k, v: v } })); } catch (e) {}
     return v;
   };
@@ -116,20 +122,27 @@
     var words = [], subsW = [];
     function clean(w) {
       w = String(w == null ? "" : w).replace(/==|\*\*|\{\{|\}\}|\$/g, "").replace(/\s*[(（][^)）]*[)）]?/g, "").replace(/\s+/g, " ").trim();
-      return w.length >= 2 && w.length <= 7 && /[가-힣A-Za-z]/.test(w) ? w : "";
+      return w.length >= 2 && w.length <= 12 && /[가-힣A-Za-z]/.test(w) ? w : "";
     }
+    var defs = {};
     W.StudyTokGame = {
       addWords: function (list) {
         var added = 0;
-        (list || []).forEach(function (x) { var w = clean(x); if (w && words.indexOf(w) < 0 && words.length < 40) { words.push(w); added++; } });
+        (list || []).forEach(function (x) {
+          /* red team #2: {w, d} items carry the concept's one-line meaning, so the games can ask '이런 뜻의 개념은?' */
+          var d = x && typeof x === "object" ? String(x.d || "").replace(/==|\*\*|\{\{|\}\}|\$/g, "").trim().slice(0, 60) : "";
+          var w = clean(x && typeof x === "object" ? x.w : x);
+          if (w && d && !defs[w]) { defs[w] = d; if (words.indexOf(w) >= 0) added++; }
+          if (w && words.indexOf(w) < 0 && words.length < 40) { words.push(w); added++; }
+        });
         if (added) {
           subsW.slice().forEach(function (f) { try { f(added); } catch (e) {} });
           try { W.dispatchEvent(new CustomEvent("st-game-words", { detail: { added: added, words: words.slice() } })); } catch (e) {}
         }
         return added;
       },
-      words: function () { return words.slice(); },
-      reset: function () { words = []; },
+      words: function () { return words.map(function (w) { return defs[w] ? { w: w, d: defs[w] } : w; }); },
+      reset: function () { words = []; defs = {}; },
       on: function (fn) { subsW.push(fn); return function () { subsW = subsW.filter(function (f) { return f !== fn; }); }; }
     };
   })();
@@ -147,9 +160,10 @@
         host = el;
         var g = "A"; try { g = localStorage.getItem("st.arcade.game") || "A"; } catch (e) {}
         try {
-          inst = W.StudyTokArcade.mount(el, { game: g, words: W.StudyTokGame.words(), theme: themeOf(el), title: "기다리는 동안 한 판 해볼까요?",
+          inst = W.StudyTokArcade.mount(el, { game: g, words: W.StudyTokGame.words(), theme: themeOf(el), title: "기다리며 한 판",
             onEvent: function (e) { if (e && e.type === "switch") { try { localStorage.setItem("st.arcade.game", e.game); } catch (x) {} } } });
           unsub = W.StudyTokGame.on(function () { try { inst && inst.addWords(W.StudyTokGame.words()); } catch (e) {} });
+          try { var sx = ST.mountStrip && ST.mountStrip(el); if (sx) { var u0 = unsub; unsub = function () { u0(); sx(); }; } } catch (e) {}
           var t = el.closest("[data-theme]") || document.documentElement;
           mo = new MutationObserver(function () { try { inst && inst.setTheme(themeOf(el)); } catch (e) {} });
           mo.observe(t, { attributes: true, attributeFilter: ["data-theme"] });
@@ -298,7 +312,8 @@
     if (!n) return { n: 0, ok: 0, head: "", miss: "" };
     var when = ST.pref && ST.pref("cram") ? "오늘 안에" : "내일";
     if (!miss) return { n: n, ok: ok, head: wrong ? "이번엔 다 맞혔어요" : "다 맞혔어요, 잘했어요", miss: wrong ? "전에 틀린 " + wrong + "개는 " + when + " 다시 나와요" : "" };
-    return { n: n, ok: ok, head: n + "문제 중 " + ok + "개 맞혔어요", miss: "틀린 " + miss + "개는 오답노트에 담았어요 · " + when + " 다시 나와요" };
+    /* red team: the 오답노트 count is the truth (a retried and fixed question is no longer waiting) */
+    return { n: n, ok: ok, head: n + "문제 중 " + ok + "개 맞혔어요", miss: wrong ? "틀린 " + wrong + "개는 오답노트에 담았어요 · " + when + " 다시 나와요" : "틀린 문제는 다시 풀어서 오답노트에서 뺐어요" };
   };
   ST.noteText = function () { return "오답노트에 담았어요 · " + (ST.pref("cram") ? "오늘 안에 다시 나와요" : "내일 다시 나와요"); };
   var comboEl = null, comboT = 0;
@@ -337,9 +352,39 @@
   ST.storageFull = function () {
     if (pruneOldest()) toast("저장 공간이 부족해 가장 오래된 자료 1개를 정리했어요");
   };
+  /* ---------------- range to study first (12/9 owner) ----------------
+     "저 교재는 1-23까지는 인트로고 24쪽부터 본격적으로 시작. 그럼 24-34 공부해볼까요? 라고 제안하고 만드는 거지".
+     A long material is studied RANGE pages at a time. The first suggestion skips the front matter: cover, 목차/차례,
+     머리말, 이 책의 구성, 시험 안내… are found by their words (and a table of contents by its dotted leaders / runs of
+     page numbers); the main text starts at the first full page after the last such page in the front part of the book. */
+  /* owner 12/9 요금제(1쪽 1크레딧): 가벼운 모드는 한 범위를 100쪽까지 한 번에 설계한다. ?full=1 이면 예전 11쪽 */
+  ST.RANGE = /[?&]full=1\b/.test(W.location && W.location.search || "") ? 11 : 100;
+  var INTRO = /(목\s*차|차\s*례|CONTENTS|머\s*리\s*말|서\s*문|들어가며|들어가는\s*글|이\s*책의\s*(구성|특징|활용|차례|학습)|시험\s*(안내|정보|일정|개요)|출제\s*(기준|경향|분석)|합격\s*(전략|수기|후기)|저자\s*(소개|약력)|PREFACE|GUIDE|INFORMATION|학습\s*(계획|플랜|전략)|무료\s*(강의|동영상)|일러두기|Copyright|ISBN|발행인|펴낸)/i;
+  function introLike(t) {
+    t = String(t || "");
+    var chars = t.replace(/\s/g, "").length;
+    if (chars < 120) return "short";
+    if (INTRO.test(t.slice(0, 600))) return "word";
+    var dots = (t.match(/[·.…]{4,}\s*\d{1,3}/g) || []).length;
+    var nums = (t.match(/\s\d{1,3}(?=\s|$)/g) || []).length;
+    if (dots >= 4 || (nums >= 12 && nums * 30 > chars)) return "toc";
+    return "";
+  }
+  ST.suggestRange = function (pages, from) {
+    var ps = (pages || []).filter(function (p) { return p && p.n != null; });
+    if (!ps.length || ps.length <= ST.RANGE) return null;
+    /* owner 12/9: "그냥 모든 페이지를 하라니까" — never skip front pages on our own (a lecture PDF defined options on p.3
+       and was told 1–7 is intro). Start at page 1; a cover / 목차 / blank page still becomes a one-line skip short in
+       the design step, so every page is accounted for. */
+    var first = ps[0].n, last = ps[ps.length - 1].n, start = from || first, intro = null;
+    var to = Math.min(last, start + ST.RANGE - 1);
+    return { from: start, to: to, last: last, intro: intro, range: start + "-" + to };
+  };
+  ST.nextRange = function (from, last) { return from + "-" + Math.min(last, from + ST.RANGE - 1); };
+
   ST.saveText = function (doc, pages, plan) {
     var rec = { at: Date.now(), pages: {}, plan: plan || null };
-    var budget = 60000;
+    var budget = 160000;
     (pages || []).forEach(function (p) { if (budget > 0) { var t = String(p.text || "").slice(0, budget); rec.pages[p.n] = t; budget -= t.length; } });
     if (!ls(TK + doc, rec)) { if (pruneOldest()) { toast("저장 공간이 부족해 가장 오래된 자료 1개를 정리했어요"); ls(TK + doc, rec); } }
     mem[doc] = rec;
@@ -403,7 +448,7 @@
     var cards = Array.isArray(d.cards) ? d.cards.filter(function (c) { return c && typeof c === "object"; }) : [];
     cards = cards.slice(0, 14).map(function (c, i) {
       var o = Object.assign({}, c);
-      o.k = c.k === "hook" || c.k === "recap" || (c.k === "quiz" && c.tge) ? c.k : i === 0 ? "hook" : "concept";
+      o.k = c.k === "hook" || c.k === "recap" || (c.k === "quiz" && c.tge) ? c.k : i === 0 && !(c.tge && c.k === "concept") ? "hook" : "concept"; /* 12/9: an engine short may open the episode (no intro card) */
       o.title = String(c.title || "").slice(0, o.k === "hook" ? 80 : 40);
       if (Array.isArray(c.lines)) o.lines = c.lines.map(String).slice(0, 4);
       if (c.p != null && !isFinite(+c.p)) delete o.p;
@@ -422,6 +467,8 @@
       usd: d.usd || 0,
       model: d.model || "",
       ex: !!d.ex,
+      skip: !!d.skip,
+      next: d.next ? String(d.next).slice(0, 80) : "",
       tge: d.tge && typeof d.tge === "object" ? d.tge : undefined
     };
   }
@@ -459,12 +506,16 @@
     }
     var pdfPages = pages.map(function (n) { return { n: n, text: txt[n] || "" }; });
     var deck, usd = 0, model = "";
-    if (W.TG && typeof W.TG.generateEpisode === "function") {
+    var basic = !(W.TG && typeof W.TG.generateEpisode === "function");
+    if (!basic) {
       say("이 자료에 맞는 화면을 설계하는 중");
       var plan = (ST.getText(o.doc) || {}).plan || null;
-      deck = await W.TG.generateEpisode(Object.assign({}, o, { pdfPages: pdfPages, plan: plan }));
-      usd = (deck && deck.usd) || 0; model = (deck && deck.model) || "";
-    } else {
+      try {
+        deck = await W.TG.generateEpisode(Object.assign({}, o, { pdfPages: pdfPages, plan: plan }));
+        usd = (deck && deck.usd) || 0; model = (deck && deck.model) || "";
+      } catch (e) { if (e && e.code === "no_concept") basic = true; else throw e; }
+    }
+    if (basic) {
       say("쉬운 말 카드로 옮기는 중");
       if (!o.ask) throw new Err("이 화면에서는 Claude를 부를 수 없어요.", "NO_KEY");
       var range = pages.length ? "p." + pages[0] + (pages.length > 1 ? "–" + pages[pages.length - 1] : "") : "";
@@ -474,8 +525,11 @@
       usd = (res.usage && (res.usage.usd || 0)) || 0; model = res.model || "";
     }
     deck = normalizeDeck(deck, pages);
-    if (deck.cards.length < 2) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
+    if (deck.cards.length < 1) throw new Err("이 쪽으로는 카드를 거의 만들지 못했어요. 다시 눌러 주세요 (오류: THIN)", "THIN");
     deck.usd = usd; deck.model = model;
+    /* 12/10 쓰는 대로 채우기: a story handed over from its first scene. The app keeps THIS object, so it joins its fill
+       now and the scenes that arrive later are written into it (tg-bridge.js: TG.bindFill). */
+    if (deck.tge && deck.tge.fill && W.TG && W.TG.bindFill) { try { W.TG.bindFill(deck); } catch (e) {} }
     say("카드를 맞춰 보는 중");
     return { script: deck, raw: rawOf(deck), usd: usd, secs: Math.round((Date.now() - t0) / 1000), model: model, v: "tg", pages: pages };
   };
@@ -494,7 +548,37 @@
     if (deck && deck.pages && deck.pages.length) return "원문 p." + deck.pages[0];
     return "";
   }
+  /* 12/9 owner: the episode opener is a 썰 channel intro (짧주 style): a black band with a two-line headline
+     (white, then yellow), a white 'community post' capture with the hook title, and today's concepts on black. */
+  function clip(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+  function bandLines(card) {
+    if (Array.isArray(card.band) && card.band.length) return [plain(card.band[0] || ""), plain(card.band[1] || "")];
+    var t = plain(String(card.title || "")).replace(/\s+/g, " ").trim();
+    if (t.length <= 12) return ["", t];
+    var w = t.split(" "), best = [t, ""], bd = 1e9;
+    for (var i = 1; i < w.length; i++) { var a = w.slice(0, i).join(" "), b = w.slice(i).join(" "), d = Math.abs(a.length - b.length); if (d < bd) { bd = d; best = [a, b]; } }
+    return best;
+  }
+  function renderIntro(card, el, rc) {
+    var items = [];
+    var bl = bandLines(card), m = Math.max(bl[0].length, bl[1].length, 8);
+    var fs = Math.max(18, Math.min(34, Math.floor(318 / m)));
+    var band = h("div", "tgi-band", (bl[0] ? '<b>' + esc(bl[0]) + "</b>" : "") + '<b class="y">' + esc(bl[1]) + "</b>");
+    band.style.setProperty("--bfs", fs + "px");
+    el.appendChild(band); items.push(band);
+    var post = h("div", "tgi-post", '<p class="tgi-board"><span aria-hidden="true">🔥</span>| ' + esc(clip(plain(card.board || "전공"), 14)) + ' · 썰 게시판 ›</p><p class="tgi-t">' + String(card.title || "").split("\n").map(function (s) { return esc(plain(s)); }).join("<br>") + "</p>");
+    el.appendChild(post); items.push(post);
+    var now = (card.route && card.route.now) || [];
+    if (now.length) {
+      var lr = h("div", "tgi-learn", '<p>오늘 배울 것 <b>' + now.length + "개</b></p><ol>" + now.slice(0, 4).map(function (c) { return "<li><b>" + esc(plain(c.n)) + "</b>" + (c.w >= 3 ? "<em>★ 시험</em>" : "") + (c.p ? "<small>p." + esc(c.p) + "</small>" : "") + "</li>"; }).join("") + "</ol>");
+      el.appendChild(lr); items.push(lr);
+    }
+    var go = h("p", "tgi-go", "↑ 올리면 본론 시작");
+    el.appendChild(go); items.push(go);
+    return items;
+  }
   function renderBasic(card, el, rc) {
+    if (card.k === "hook" && card.route) { var nd = el.closest && el.closest(".tgc"); if (nd) nd.classList.add("intro"); return renderIntro(card, el, rc); }
     var items = [];
     function add(node) { el.appendChild(node); items.push(node); return node; }
     var k = card.k;
@@ -536,6 +620,24 @@
       an = null;
     }
     if (Array.isArray(card.lines)) card.lines.forEach(function (s) { add(h("p", k === "hook" && card.tease !== undefined ? "tgl tgcap" : "tgl", rich(s, rc))); });
+    if (k === "hook" && card.route && card.route.now && card.route.now.length) {
+      var rt = h("div", "tgroute");
+      el.appendChild(rt);
+      var rh = h("p", "tgr-h", "오늘 배울 것 <b>" + card.route.now.length + "개</b>");
+      rt.appendChild(rh); items.push(rh);
+      var rol = h("ol", "tgr-now"); rt.appendChild(rol);
+      card.route.now.slice(0, 4).forEach(function (c, i) {
+        var li = h("li", c.w >= 3 ? "star" : "", "<i>" + (i + 1) + "</i><div><b>" + esc(plain(c.n)) + (c.w >= 3 ? ' <em>★ 시험</em>' : "") + "</b>" + (c.d ? "<span>" + rich(c.d, rc) + "</span>" : "") + "</div>" + (c.p ? "<small>p." + esc(c.p) + "</small>" : ""));
+        rol.appendChild(li); items.push(li);
+      });
+      var eps = card.route.eps || [];
+      if (eps.length > 1) {
+        var ni = -1; eps.forEach(function (e, i) { if (e.now) ni = i; });
+        var path = h("div", "tgr-eps", '<p>시리즈 지도 · ' + (ni >= 0 ? (ni + 1) + "/" : "") + eps.length + "편</p><ol>" + eps.map(function (e, i) { return '<li class="' + (e.now ? "now" : ni >= 0 && i < ni ? "done" : "") + '"><i>' + (ni >= 0 && i < ni ? "✓" : i + 1) + "</i><span>" + esc(plain(e.t)) + "</span></li>"; }).join("") + "</ol>");
+        rt.appendChild(path); items.push(path);
+        setTimeout(function () { var n = path.querySelector("li.now"); if (n && path.querySelector("ol").scrollTo) { var ol = path.querySelector("ol"); ol.scrollLeft = Math.max(0, n.offsetLeft - 24); } }, 50);
+      }
+    }
     if (k === "hook" && card.tease && /^<svg[\s>]/.test(card.tease)) {
       var tz = h("div", "tgtease");
       tz.setAttribute("aria-hidden", "true");
@@ -595,7 +697,7 @@
   /* ---------------- TTS (읽어 주기, off by default) ---------------- */
   function speak(text, rate) {
     try {
-      if (!ST.pref("tts") || !W.speechSynthesis) return;
+      if (!ST.pref("tts9") || !W.speechSynthesis) return;
       W.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.lang = "ko-KR"; u.rate = clamp(rate || 1, 0.6, 1.6);
@@ -815,7 +917,7 @@
   /* 내 시리즈 header: '숏폼 N편 · 약 X원' (cost only when something was recorded) */
   ST.usageLine = function () {
     var u = ST.usage(); if (!u.files) return "";
-    return "숏폼 " + u.shorts + "편" + (u.usd > 0 ? " · 약 " + won(u.usd) : "");
+    return "숏폼 " + u.shorts + "편" + (u.usd > 0 && ST.pref("dev") ? " · 약 " + won(u.usd) : ""); /* 12/3: cost only in the debug view */
   };
   ST.usageText = function () {
     var u = ST.usage(), out = ["StudyTok 사용 기록 (" + day(Date.now()) + " · 이 기기)", "자료 " + u.files + "개 · 숏폼 " + u.shorts + "편 · Claude 비용 " + costText(u.usd, u.missing, u.usd > 0), "비용: Vercel에서는 서버가 받은 실제 토큰 × 모델 요금(Claude Console 청구 기준), claude.ai 안에서는 글자 수 추정, 1달러 = " + KRW.toLocaleString("ko-KR") + "원", ""];
@@ -895,4 +997,49 @@
 
   /* side demo tabs show on phones only with ?demo=1 or ?debug=1 */
   try { if (qs.get("demo") === "1" || qs.get("debug") === "1") document.documentElement.classList.add("st-demo"); } catch (e) {}
+})();
+
+/* 12/9 owner: "왜 원본 pdf를 왼쪽에 틀어놓지 않는거야" — keep the uploaded PDF itself on this device (IndexedDB), so the
+   real page can be drawn again after a reload or for an older series. app.js calls keepPdf when it opens a PDF and
+   loadPdf when a page picture is missing. The 5 most recent PDFs are kept. */
+(function () {
+  "use strict";
+  var W = window, ST = W.StudyTok || (W.StudyTok = {});
+  var DBN = "studytok-src", STO = "pdf", MAX = 5, dbp = null, opened = {};
+  function db() {
+    return dbp || (dbp = new Promise(function (res) {
+      try { var r = indexedDB.open(DBN, 1); r.onupgradeneeded = function () { r.result.createObjectStore(STO); };
+        r.onsuccess = function () { res(r.result); }; r.onerror = function () { res(null); }; } catch (e) { res(null); }
+    }));
+  }
+  function tx(mode, fn) {
+    return db().then(function (d) { if (!d) return null; return new Promise(function (res) {
+      try { var t = d.transaction(STO, mode), st = t.objectStore(STO), out = fn(st); t.oncomplete = function () { res(out && out.result); }; t.onerror = t.onabort = function () { res(null); }; } catch (e) { res(null); }
+    }); });
+  }
+  ST.keepPdf = function (doc, pdf) {
+    if (!doc || !pdf || !pdf.getData) return;
+    opened[doc] = pdf;
+    tx("readonly", function (st) { return st.get(doc); }).then(function (have) {
+      if (have) { tx("readwrite", function (st) { have.at = Date.now(); st.put(have, doc); }); return; }
+      return pdf.getData().then(function (bytes) {
+        var rec = { at: Date.now(), blob: new Blob([bytes], { type: "application/pdf" }) };
+        return tx("readwrite", function (st) { st.put(rec, doc); }).then(function () {
+          return tx("readonly", function (st) { return st.getAllKeys(); });
+        }).then(function (keys) {
+          if (!keys || keys.length <= MAX) return;
+          return Promise.all(keys.map(function (k) { return tx("readonly", function (st) { return st.get(k); }).then(function (r) { return { k: k, at: r && r.at || 0 }; }); }))
+            .then(function (all) { all.sort(function (a, b) { return a.at - b.at; }); var drop = all.slice(0, all.length - MAX);
+              return tx("readwrite", function (st) { drop.forEach(function (x) { st.delete(x.k); }); }); });
+        });
+      });
+    }).catch(function (e) { console.warn("[keepPdf]", e); });
+  };
+  ST.loadPdf = function (doc) {
+    if (!doc) return Promise.resolve(null);
+    return tx("readonly", function (st) { return st.get(doc); }).then(function (rec) {
+      if (!rec || !rec.blob || !ST.openPdf) return null;
+      return rec.blob.arrayBuffer().then(function (b) { return ST.openPdf(b); });
+    }).catch(function () { return null; });
+  };
 })();

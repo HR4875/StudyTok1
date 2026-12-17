@@ -6,6 +6,7 @@ import { AiError, callText, type Effort } from "@/lib/server/claude";
 import { clientIp } from "@/lib/server/http";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { findModel } from "@/lib/models";
+import { callGemini, geminiEnabled, geminiPlanModel } from "@/lib/server/gemini";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,17 +19,19 @@ const MAX_IMAGE_BYTES = 5_000_000;
 const MAX_BODY_BYTES = 60_000_000;
 const MEDIA = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-// 숏폼 엔진: 설계 Sonnet, 제작 Haiku (12/7 결정: 비용을 낮추고 300초 타임아웃을 피한다)
-// 생각(thinking)은 모든 단계에서 끈다. 생각 토큰도 출력 요금이고 시간이 오래 걸린다
+// 숏폼 엔진: 설계 Opus, 제작 Haiku (12/9 오너 결정: "Opus 설계 + Haiku 제작")
+// Opus 5.5는 생각(thinking)을 끌 수 없다. 그래서 설계는 effort low로 생각 길이를 줄인다 (생각 토큰도 출력 요금 $20/M)
+// 제작·옮겨 적기(Haiku)는 생각을 끄고 effort medium
 // Vercel 환경변수로 단계별 모델을 바꿀 수 있다: TEXT_MODEL_PLAN(설계 = complex), TEXT_MODEL_MAKE(제작·옮겨 적기 = default·quick)
-// 앱 주소의 ?plan=haiku / ?make=haiku 로 한 번만 바꿔 시험할 수도 있다 (Sonnet·Haiku만 허용, Opus는 막는다)
+// 앱 주소의 ?plan=haiku|sonnet / ?make=haiku|sonnet 로 한 번만 바꿔 시험할 수도 있다 (주소로는 Opus를 고를 수 없다: 비용 보호)
 const CHEAP = new Set(["claude-sonnet-5-5", "claude-haiku-5-5"]);
-// 12/7 결정: 설계는 Sonnet, 제작·옮겨 적기는 Haiku, 노력(effort)은 모두 medium
-const envModel = (v: string | undefined, d: string) => (v && CHEAP.has(v) ? v : d);
+const ALLOWED = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+const envModel = (v: string | undefined, d: string) => (v && ALLOWED.has(v) ? v : d);
+const envEffort = (v: string | undefined, d: Effort): Effort => (v === "low" || v === "medium" || v === "high" ? (v as Effort) : d);
 const TIERS = {
   quick: { model: envModel(process.env.TEXT_MODEL_MAKE, "claude-haiku-5-5"), think: false, maxTokens: 16000, effort: "medium" as Effort },
   default: { model: envModel(process.env.TEXT_MODEL_MAKE, "claude-haiku-5-5"), think: false, maxTokens: 16000, effort: "medium" as Effort },
-  complex: { model: envModel(process.env.TEXT_MODEL_PLAN, "claude-sonnet-5-5"), think: false, maxTokens: 16000, effort: "medium" as Effort },
+  complex: { model: envModel(process.env.TEXT_MODEL_PLAN, "claude-opus-5-5"), think: false, maxTokens: 24000, effort: envEffort(process.env.TEXT_PLAN_EFFORT, "low") },
 };
 type Tier = keyof typeof TIERS;
 
@@ -71,9 +74,29 @@ interface Body {
   modelTier?: unknown;
   effort?: unknown;
   model?: unknown;
+  provider?: unknown;
 }
 
 const isMockMode = () => process.env.TEXT_SAMPLE_MOCK === "1";
+
+/** 12/11 운영: 쇼츠 한 편마다 보내는 글의 97%는 매번 똑같은 작가 지침(규칙 + 예시)이고, 교재 내용은 맨 끝 <이번 쪽> 뒤에만 있다.
+ *  앞의 지침을 따로 떼어 캐시 표시를 달면 5분 안의 다음 호출부터 그 부분을 캐시 읽기 요금으로 낸다.
+ *  맨 앞의 [[TGE1203:… p=N]] 표시는 쪽마다 달라서 앞부분에 두면 캐시가 깨진다. 그래서 뒤쪽(교재 부분)으로 옮긴다.
+ *  짧은 글이나 <이번 쪽>이 없는 글은 그대로 보낸다. */
+const CACHE_MARK = "\n<이번 쪽>\n";
+const CACHE_MIN_CHARS = 8000;
+function splitForCache(input: string): { prefix: string; user: string } | null {
+  const at = input.lastIndexOf(CACHE_MARK);
+  if (at < CACHE_MIN_CHARS) return null;
+  let prefix = input.slice(0, at + 1);
+  let user = input.slice(at + 1);
+  const tag = /^\[\[TGE1203:[^\]\n]*\]\]\n/.exec(prefix);
+  if (tag) {
+    prefix = prefix.slice(tag[0].length);
+    user = tag[0] + user;
+  }
+  return prefix.length >= CACHE_MIN_CHARS ? { prefix, user } : null;
+}
 
 export async function POST(req: Request) {
   const mock = isMockMode();
@@ -111,8 +134,11 @@ export async function POST(req: Request) {
   // Haiku는 한 호출 입력이 커지면 단가가 크게 오른다: 추정 9만 토큰을 넘으면 그 호출만 Sonnet으로
   if (tier.model === "claude-haiku-5-5" && estTokens(input) + images.length * 1600 > 90_000) tier = { ...tier, model: "claude-sonnet-5-5" };
   if (!findModel(tier.model)) return fail(500, "upstream_error", "AI 모델 설정이 잘못됐어요");
-  // 12/7: 노력은 항상 medium (앱이 보낸 effort는 쓰지 않는다)
+  // 노력은 서버가 정한다 (설계 low, 제작 medium). 앱이 보낸 effort는 쓰지 않는다
   const effort: Effort = tier.effort;
+  // 설계(complex)는 Gemini로 (12/9 오너 결정: "Hydrogen 설계 + Haiku 작성"). Vercel에 GEMINI_API_KEY만 넣으면 켜진다.
+  // 다시 Claude로 설계하려면 DESIGN_PROVIDER=claude. 키가 없거나 Gemini가 글을 하나도 못 주면 Claude로 설계한다
+  const useGemini = tierName === "complex" && geminiEnabled() && process.env.DESIGN_PROVIDER !== "claude";
 
   if (!mock) {
     // lib/rateLimit.ts: IP당 하루 한도 (DAILY_LIMIT, 기본 150). 생각을 켜는 complex는 2회로 센다
@@ -141,11 +167,49 @@ export async function POST(req: Request) {
           return;
         }
         let sent = 0;
+        const onText = (seen: string) => {
+          if (seen.length > sent) {
+            write({ t: seen.slice(sent) });
+            sent = seen.length;
+          }
+        };
+        let geminiNote = "";
+        if (tierName === "complex" && !useGemini) geminiNote = geminiEnabled() ? "DESIGN_PROVIDER=claude" : "GEMINI_API_KEY 없음";
+        if (useGemini) {
+          try {
+            // 12/9 로그: 설계자 여럿이 동시에 부르면 Gemini가 가끔 503(과부하)을 준다. 글을 받기 전이면 잠깐 쉬고 두 번까지 다시 부른다
+            let g: Awaited<ReturnType<typeof callGemini>> | null = null;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                g = await callGemini({ model: geminiPlanModel(), user: input, images, maxTokens: tier.maxTokens, deadlineMs: 285_000, signal: req.signal, onText });
+                break;
+              } catch (re) {
+                const rerr = re instanceof AiError ? re : null;
+                const busy = rerr && (rerr.code === "BUSY" || /\((503|500|502|504)\)/.test(rerr.message));
+                if (!busy || sent > 0 || attempt >= 2 || req.signal.aborted) throw re;
+                console.warn("[text/sample] Gemini 바쁨, 다시 시도", attempt + 1, rerr?.message);
+                await new Promise((r) => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 800));
+              }
+            }
+            if (!g) throw new AiError("Gemini 응답이 없어요", "UPSTREAM", 502);
+            if (g.text.length > sent) write({ t: g.text.slice(sent) });
+            write({ done: true, truncated: g.truncated, model: g.model, usage: g.usage });
+            return;
+          } catch (ge) {
+            // 글을 하나도 못 받았으면 Claude 설계로 넘어간다 (받은 뒤라면 그대로 오류)
+            const gerr = ge instanceof AiError ? ge : null;
+            if (sent > 0 || gerr?.code === "CANCELLED" || gerr?.code === "REFUSED") throw ge;
+            console.warn("[text/sample] Gemini 실패, Claude로 설계", gerr?.code, gerr?.message);
+            geminiNote = `Gemini 실패: ${gerr?.code ?? ""} ${String(gerr?.message ?? ge).slice(0, 160)}`;
+          }
+        }
+        const cut = splitForCache(input);
         const res = await callText({
           model: tier.model,
           effort,
           system: "",
-          user: input,
+          user: cut ? cut.user : input,
+          ...(cut ? { cached: { text: cut.prefix } } : {}),
           images,
           think: tier.think,
           maxTokens: tier.maxTokens,
@@ -161,7 +225,8 @@ export async function POST(req: Request) {
         });
         if (res.text.length > sent) write({ t: res.text.slice(sent) });
         // usage: Anthropic이 돌려준 실제 토큰과 그 값으로 센 달러 (Claude Console 청구와 같은 기준)
-        write({ done: true, truncated: res.truncated, model: res.model, usage: res.usage });
+        // 설계(complex)가 Claude로 갔으면 왜 Gemini가 아니었는지 함께 보낸다 (디버그 기록에서 보임)
+        write({ done: true, truncated: res.truncated, model: res.model, usage: res.usage, ...(geminiNote ? { note: geminiNote } : {}) });
       } catch (e) {
         const err = e instanceof AiError ? e : null;
         if (!err) console.error("[text/sample]", e);

@@ -232,3 +232,76 @@ html[data-theme="dark"] .tgsheet .tgx { color: #9E9EA4; }
 /* wait-screen arcade slot (owner 12/4): the ABCD game card brings its own light-blue card */
 .trun.tarcw { padding: 0; background: none; }
 .tarc { min-height: 120px; }
+
+/* 12/9 owner: the opener is a '오늘 배울 것' map (no blurred '?' teaser) */
+.tgroute { margin-top: calc(var(--k) * 10px); display: flex; flex-direction: column; gap: calc(var(--k) * 10px); }
+.tgr-h { margin: 0; font: 800 max(13px, calc(var(--k) * 14px))/1.2 "Pretendard Variable", Pretendard, sans-serif; color: #0A5FC4; letter-spacing: -0.01em; }
+.tgr-h b { color: #191F28; }
+.tgr-now { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--k) * 8px); }
+.tgr-now li { display: flex; align-items: center; gap: calc(var(--k) * 10px); padding: calc(var(--k) * 11px) calc(var(--k) * 12px); border-radius: 16px; background: #fff; box-shadow: 0 1px 0 #E5E8EB, 0 4px 14px rgba(10, 95, 196, .06); }
+.tgr-now li.star { box-shadow: inset 0 0 0 2px #FFD43B, 0 4px 14px rgba(10, 95, 196, .06); }
+.tgr-now i { flex: none; width: calc(var(--k) * 28px); height: calc(var(--k) * 28px); border-radius: 50%; background: #0A5FC4; color: #fff; display: grid; place-items: center; font: 800 max(13px, calc(var(--k) * 14px))/1 "Pretendard Variable", Pretendard, sans-serif; font-style: normal; }
+.tgr-now div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tgr-now b { font: 800 max(15px, calc(var(--k) * 17px))/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; letter-spacing: -0.02em; }
+.tgr-now b em { font-style: normal; font-size: .72em; color: #B7791F; background: #FFF6D6; border-radius: 6px; padding: 1px 5px; vertical-align: 2px; }
+.tgr-now span { font: 500 max(12.5px, calc(var(--k) * 13.5px))/1.4 "Pretendard Variable", Pretendard, sans-serif; color: #4E5968; }
+.tgr-now small { flex: none; font: 700 12px/1 "Pretendard Variable", Pretendard, sans-serif; color: #0A5FC4; background: #EAF3FE; border-radius: 999px; padding: 5px 8px; }
+.tgr-eps p { margin: 0 0 6px; font: 700 12px/1.2 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; }
+.tgr-eps ol { list-style: none; margin: 0; padding: 2px 0 4px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.tgr-eps ol::-webkit-scrollbar { display: none; }
+.tgr-eps li { flex: none; display: flex; align-items: center; gap: 6px; max-width: 168px; padding: 6px 10px 6px 6px; border-radius: 999px; background: #F2F4F6; color: #6B7684; font: 600 12px/1.2 "Pretendard Variable", Pretendard, sans-serif; }
+.tgr-eps li i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: #D1D6DB; color: #fff; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 11px; }
+.tgr-eps li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tgr-eps li.done i { background: #2BB673; }
+.tgr-eps li.now { background: #0A5FC4; color: #fff; }
+.tgr-eps li.now i { background: #fff; color: #0A5FC4; }
+
+/* 12/9 owner: 보기 설정 matches light / dark (design lead: Toss grey chips on white, #202027 sheet on dark) */
+.toss .film .setsheet .chipbtn:not([aria-pressed="true"]) { background: #F2F4F6; color: #333D4B; }
+.toss .film .setsheet .glabel { color: #4E5968; font-weight: 700; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .toss .film .setsheet { background: #17171C; color: #E4E4E5; }
+  html:not([data-theme="light"]) .toss .film .setsheet .chipbtn:not([aria-pressed="true"]) { background: #2C2C35; color: #E4E4E5; }
+  html:not([data-theme="light"]) .toss .film .setsheet .glabel { color: #9E9EA4; }
+}
+html[data-theme="dark"] .toss .film .setsheet { background: #17171C; color: #E4E4E5; }
+html[data-theme="dark"] .toss .film .setsheet .chipbtn:not([aria-pressed="true"]) { background: #2C2C35; color: #E4E4E5; }
+html[data-theme="dark"] .toss .film .setsheet .glabel { color: #9E9EA4; }
+
+/* ---------- 썰 채널 인트로 (12/9 owner: 짧주식 편집 그대로) ---------- */
+.tgc.intro { background: #000; padding: 0; grid-template-rows: 0 1fr auto; }
+.tgc.intro .tghead { visibility: hidden; min-height: 0; height: 0; overflow: hidden; }
+.tgc.intro .tgfoot { color: #5C6370; padding-bottom: calc(var(--u, 1) * 12px); }
+.tgc.intro .tgbody { padding: 0; gap: 0; justify-content: flex-start; }
+.tgi-band { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .12em; padding: calc(var(--u, 1) * 30px) 14px calc(var(--u, 1) * 24px); background: #000; text-align: center; font-family: var(--tg-shorts-font, "BMJUA", "Jua", sans-serif); }
+.tgi-band b { display: block; font-weight: 400; font-size: calc(var(--bfs, 28px) * var(--u, 1)); line-height: 1.18; color: #fff; letter-spacing: -.01em; white-space: nowrap; }
+.tgi-band b.y { color: #FFE500; }
+.tgi-post { background: #fff; padding: calc(var(--u, 1) * 44px) calc(var(--u, 1) * 26px) calc(var(--u, 1) * 50px); }
+.tgi-board { margin: 0 0 calc(var(--u, 1) * 12px); font: 500 calc(var(--u, 1) * 14px)/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #2E9E6A; letter-spacing: -.01em; }
+.tgi-board span { margin-right: 4px; }
+.tgi-t { margin: 0; font: 400 calc(var(--u, 1) * 26px)/1.42 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; letter-spacing: -.03em; word-break: keep-all; }
+.tgi-learn { padding: calc(var(--u, 1) * 20px) calc(var(--u, 1) * 24px) 0; color: #fff; }
+.tgi-learn p { margin: 0 0 8px; font-size: calc(var(--u, 1) * 13px); color: #9EA4AD; font-weight: 700; }
+.tgi-learn p b { color: #FFE500; }
+.tgi-learn ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; counter-reset: tgi; }
+.tgi-learn li { counter-increment: tgi; display: flex; align-items: baseline; gap: 8px; font-size: calc(var(--u, 1) * 16px); line-height: 1.35; }
+.tgi-learn li::before { content: counter(tgi); flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; background: #FFE500; color: #000; font: 800 12px/20px sans-serif; text-align: center; transform: translateY(-1px); }
+.tgi-learn li b { font-weight: 700; }
+.tgi-learn li em { font-style: normal; font-size: 12px; color: #FFE500; }
+.tgi-learn li small { margin-left: auto; color: #6B7280; font-size: 12px; }
+.tgi-go { margin: auto 0 0; padding: 10px 0 4px; text-align: center; color: #8B95A1; font-size: calc(var(--u, 1) * 13px); font-weight: 700; animation: tgi-go 1.6s ease-in-out infinite; }
+@keyframes tgi-go { 0%, 100% { transform: translateY(0); opacity: .7; } 50% { transform: translateY(-5px); opacity: 1; } }
+.tgc.intro .tgi-post.tgi, .tgc.intro .tgi-band.tgi { transition-duration: .25s; }
+@media (prefers-reduced-motion: reduce) { .tgi-go { animation: none; } }
+/* red team: a transformed .thome made the fixed '화면 색' sheet size to the whole page (bottom options off screen) */
+.toss .film .thome:has(.tsheet-wrap) { transform: none !important; animation: none !important; filter: none !important; }
+/* 12/9 owner: the big upload box is the whole home. No three rows under it, no scrolling; 요금제 small at the bottom. */
+.tgcard.tstag { display: none !important; }
+.thlinks { margin-top: 6px !important; padding: 0 !important; }
+.thlinks .textbtn { font-size: 12px !important; opacity: .7; padding: 4px 8px !important; min-height: 0 !important; }
+.thome.fresh { height: 100%; min-height: 0 !important; display: flex; flex-direction: column; box-sizing: border-box; padding-bottom: 76px !important; overflow: hidden; }
+.thome.fresh > * { flex-shrink: 0; }
+.thome.fresh .thvid { flex: 0 1 300px; min-height: 120px; overflow: hidden; }
+.thome.fresh .tgdrop { flex: 1 1 200px; min-height: 150px; display: flex; flex-direction: column; }
+.thome.fresh .tgdrop-in { flex: 1 1 auto; min-height: 0 !important; height: auto !important; }
+.thome.fresh .thlinks { flex: none; text-align: center; margin-top: auto !important; }

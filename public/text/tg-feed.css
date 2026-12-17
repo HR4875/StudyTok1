@@ -179,7 +179,7 @@ html[data-theme="dark"] .tgc-rail { color: #9E9EA4; }
 /* memo paper is flat (no shadows), hidden hints stay hidden, engine small labels keep the 12px floor after card scaling */
 .tgmemo, .tgmemo-bg { box-shadow: none !important; }
 .tgm-hint[hidden] { display: none !important; }
-.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--u, 1))) !important; }
+.tgpage .tgew .sticker .wob, .tgpage .tgew .ex-mark, .tgpage .tgew .mt-b .mt-n { font-size: max(12px, calc(12.2px / var(--ue, var(--u, 1)))) !important; }
 /* diagram text: the SVG draws at ~0.75x inside a 338px card, so 17px units keep it ≥12px on screen */
 .tgpage .tge .v-scene svg.scene, .tgpage .tge .scene .t-body, .tgpage .tge .scene .t-cap { font-size: 17px; }
 .tgm-x:focus-visible { outline-offset: -3px; }
@@ -217,3 +217,185 @@ html .tgu .tgu-dh h3, #dbg .tgu .tgu-dh h3 { margin: 0; font: 700 14px/1.3 "Pret
 html .tgu .tgu-x { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #6B7684; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
 .tgu-body { padding: 0 16px 8px; }
 @media (prefers-reduced-motion: reduce) { .tgu-drawer, .tgu[data-open] .tgu-drawer, .tgu .tgu-chev { transition: none; } }
+
+/* 12/9: 원문 확대 + 개념 체크 지도 */
+.tgz { position: relative; margin: 0 0 4px; }
+.tgz-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 0 0 8px; background: inherit; }
+.tgz-bar button { min-width: 40px; min-height: 36px; padding: 0 10px; border: 1px solid #D5E3F5; border-radius: 10px; background: #FFFFFF; color: #0A5FC4; font: 800 16px/1 "Pretendard Variable", Pretendard, sans-serif; cursor: pointer; }
+.tgz-bar .tgz-fit { font-size: 13px; }
+.tgz-v { min-width: 44px; text-align: center; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; font-variant-numeric: tabular-nums; }
+.tgm-pimg { max-height: 62vh; overflow: auto; touch-action: pan-y pinch-zoom; }
+.tgm-pimg.zoomed { touch-action: none; cursor: grab; }
+.tgm-pimg img { max-width: none; }
+.tgcc { margin: 18px 0 8px; padding: 14px; border-radius: 14px; background: #F5F9FF; border: 1px solid #DCE6F2; }
+.tgcc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.tgcc-h b { font: 800 15px/1.3 "Wanted Sans Variable", "Wanted Sans", "Pretendard Variable", sans-serif; color: #191F28; }
+.tgcc-h span { font: 700 12px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #0A5FC4; }
+.tgcc-bar { height: 6px; margin: 8px 0 10px; border-radius: 3px; background: #DCE6F2; overflow: hidden; }
+.tgcc-bar i { display: block; height: 100%; background: #0A5FC4; border-radius: 3px; }
+.tgcc-g { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tgcc-g li { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 6px; align-items: center; padding: 7px 8px; border-radius: 10px; background: #FFFFFF; border: 1.5px solid transparent; }
+.tgcc-g li.here { border-color: #0A5FC4; }
+.tgcc-g i { grid-row: span 2; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #B0C4DE; }
+.tgcc-g .cc-ok i { background: #0A5FC4; border-color: #0A5FC4; }
+.tgcc-g .cc-seen i { background: #C9E2FF; border-color: #0A5FC4; }
+.tgcc-g .cc-no i { background: #FFFFFF; border-color: #F04452; }
+.tgcc-g b { font: 700 13px/1.25 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgcc-g small { font: 600 11px/1.2 "Pretendard Variable", Pretendard, sans-serif; color: #8B95A1; }
+.tgcc-g .cc-no small { color: #F04452; } .tgcc-g .cc-ok small { color: #0A5FC4; }
+.tgcc-k { margin: 10px 0 0; font: 600 11px/1.6 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; }
+.tgcc-k .k { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 6px; border-radius: 50%; border: 2px solid #B0C4DE; vertical-align: -1px; }
+.tgcc-k .k:first-child { margin-left: 0; }
+.tgcc-k .k.ok { background: #0A5FC4; border-color: #0A5FC4; } .tgcc-k .k.seen { background: #C9E2FF; border-color: #0A5FC4; } .tgcc-k .k.no { border-color: #F04452; }
+
+/* ---------- 12/9 owner: reels feel + tools in a bottom bar ---------- */
+.film .tgcbox.full { border-radius: 0; outline: none !important; }
+.film .watch.feed[data-tgrail="1"] .fitem[data-kind="quiz"] .tquiz { padding-right: 0; padding-bottom: 68px; }
+.tgrail { flex-direction: row; justify-content: space-around; align-items: center; gap: 0; padding: 0 8px; box-sizing: border-box;
+  background: rgba(255, 255, 255, .92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-top: 1px solid #E5E8EB; pointer-events: auto; }
+.tgr-b { width: auto; min-width: 50px; min-height: 52px; flex-direction: column; justify-content: center; gap: 2px; }
+.tgr-c { width: 32px; height: 32px; border: 0; background: transparent; }
+.tgr-c svg { width: 23px; height: 23px; }
+.tgr-l { font-size: 13px; }
+.tgcbox:not(.full) ~ .tgrail, .film .watch.feed:not(:has(.tgcbox.full)) .tgrail { border-radius: 16px; border: 1px solid #E5E8EB; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .tgrail { background: rgba(23, 23, 28, .92); border-color: #2C3036; }
+  html:not([data-theme="light"]) .tgr-c { background: transparent; }
+}
+html[data-theme="dark"] .tgrail { background: rgba(23, 23, 28, .92); border-color: #2C3036; }
+html[data-theme="dark"] .tgr-c { background: transparent; }
+
+/* red team 12/9 */
+.tgz-in { position: relative; width: 100%; }
+.tgz-in img { display: block; width: 100%; height: auto; max-width: none; }
+.tgz-bar { background: #fff; border-radius: 12px; padding: 4px 0 8px; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .tgz-bar { background: #202027; } }
+html[data-theme="dark"] .tgz-bar { background: #202027; }
+/* #1: the game + concept strip block is taller than a phone screen; sticky would hide everything under it */
+.toss .film .twait .trun:has(.tgx) { position: relative; top: auto; }
+/* #8: nothing may widen the phone page */
+html, body { overflow-x: clip; }
+
+/* 12/9 owner '도파민': the analogy is the star of a card. A yellow sticky note with a 💡, popping in. */
+.tgstage .tge .z-ana { position: relative; margin-top: 12px; padding: 12px 14px 12px 14px; border-radius: 16px; background: #FFF6D6; box-shadow: inset 0 0 0 2px #FFD43B; grid-template-columns: 1fr; row-gap: 6px; }
+.tgstage .tge .z-ana .ana-k { justify-self: start; background: #191F28; color: #FFD43B; font-size: 12px; padding: 3px 8px; border-radius: 999px; }
+.tgstage .tge .z-ana .ana-k::before { content: "💡 "; }
+.tgstage .tge .z-ana .ana-t { font-size: calc(17px * var(--tge-scale, 1)); font-weight: 800; color: #191F28; line-height: 1.45; word-break: keep-all; }
+.tgstage .tge .z-ana .ana-lim { grid-column: 1; font-size: 12.5px; color: #6B5B1E; }
+.tgstage .tge .z-ana.on, .tgstage .tge .z-ana[data-on] { animation: tgAnaPop .5s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes tgAnaPop { 0% { transform: scale(.92) rotate(-1deg); opacity: 0; } 60% { transform: scale(1.03) rotate(.5deg); opacity: 1; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tgstage .tge .z-ana { animation: none !important; } }
+
+/* ---------- 개념맵 (12/9 owner): vertical map of the whole series, tap to jump ---------- */
+.tgmap { position: absolute; inset: 0; z-index: 40; }
+.tgmap-scrim { position: absolute; inset: 0; background: rgba(10, 14, 24, .5); animation: tgmap-f .2s both; }
+.tgmap-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 82%; display: flex; flex-direction: column; background: #fff; color: #191F28; border-radius: 22px 22px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .2); animation: tgmap-up .28s cubic-bezier(.2, .9, .3, 1) both; }
+.tgmap-h { display: flex; align-items: baseline; gap: 8px; padding: 18px 20px 10px; }
+.tgmap-h b { font-size: 20px; font-weight: 800; }
+.tgmap-h span { font-size: 13px; color: #6B7684; }
+.tgmap-x { margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 18px; background: #F2F4F6; color: #4E5968; font-size: 15px; cursor: pointer; align-self: center; }
+.tgmap-eps { list-style: none; margin: 0; padding: 0 16px 24px; overflow: auto; overscroll-behavior: contain; }
+.tgmap-ep { margin-top: 10px; }
+.tgmap-et { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 8px 4px; text-align: left; font: 800 16px/1.3 inherit; color: #191F28; cursor: pointer; }
+.tgmap-et i { font-style: normal; font-size: 12px; font-weight: 800; color: #fff; background: #191F28; border-radius: 8px; padding: 3px 7px; }
+.tgmap-ep.now .tgmap-et i { background: #3182F6; }
+.tgmap-ep > ol { list-style: none; margin: 0 0 0 18px; padding: 0 0 0 14px; border-left: 2px solid #E5E8EB; }
+.tgmap-ep > ol > li > button { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; border: 0; background: none; padding: 9px 8px; border-radius: 12px; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.tgmap-ep > ol > li > button:hover, .tgmap-ep > ol > li > button:focus-visible { background: #F2F4F6; outline: none; }
+.tgmap-ep .dot { position: absolute; left: -22px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #C9CDD2; }
+.tgmap-ep li.done .dot { background: #3182F6; border-color: #3182F6; }
+.tgmap-ep li.here .dot { background: #FFE500; border-color: #191F28; transform: scale(1.25); }
+.tgmap-ep li.here > button { background: #FFF9C4; }
+.tgmap-ep li b { font-size: 15px; font-weight: 700; }
+.tgmap-ep li b em { font-style: normal; color: #F59F00; }
+.tgmap-ep li small { font-size: 13px; color: #6B7684; line-height: 1.35; }
+.tgmap-ep li.q b { color: #3182F6; }
+@keyframes tgmap-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes tgmap-f { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .tgmap-sheet { background: #17171C; color: #E4E4E5; } html:not([data-theme="light"]) .tgmap-et { color: #E4E4E5; } html:not([data-theme="light"]) .tgmap-x { background: #2C2C35; color: #C9CDD2; } html:not([data-theme="light"]) .tgmap-ep > ol { border-color: #2C3036; } html:not([data-theme="light"]) .tgmap-ep > ol > li > button:hover { background: #202027; } html:not([data-theme="light"]) .tgmap-ep .dot { background: #17171C; } html:not([data-theme="light"]) .tgmap-ep li.here > button { background: #3A3520; } }
+html[data-theme="dark"] .tgmap-sheet { background: #17171C; color: #E4E4E5; } html[data-theme="dark"] .tgmap-et { color: #E4E4E5; } html[data-theme="dark"] .tgmap-x { background: #2C2C35; color: #C9CDD2; } html[data-theme="dark"] .tgmap-ep > ol { border-color: #2C3036; } html[data-theme="dark"] .tgmap-ep .dot { background: #17171C; } html[data-theme="dark"] .tgmap-ep li.here > button { background: #3A3520; }
+@media (prefers-reduced-motion: reduce) { .tgmap-sheet, .tgmap-scrim { animation: none; } }
+/* 12/9 re-open the original PDF instead of showing our own text */
+.tgm-reat { padding: 22px 20px; border-radius: 14px; border: 2px dashed #B0B8C1; background: #F9FAFB; text-align: center; margin-bottom: 12px; }
+.tgm-drop .tgm-reat { border-color: #3182F6; background: #E8F3FF; }
+.tgm-reat.busy { opacity: .6; pointer-events: none; }
+.tgm-reat-t { margin: 0 0 6px; font-size: 17px; font-weight: 800; color: #191F28; }
+.tgm-reat-d { margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #4E5968; }
+.tgm-reat-b { display: inline-block; padding: 12px 22px; border-radius: 12px; background: #3182F6; color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; }
+.tgm-reat-b input { display: none; }
+.tgm-reat-h { margin: 10px 0 0; font-size: 12px; color: #8B95A1; }
+.tgm-txt summary { cursor: pointer; font-size: 13px; font-weight: 700; color: #6B7684; margin: 4px 0 8px; }
+/* 12/9 owner: a 썰 short plays like a video; the icon bar underneath is gone */
+.film .wcol:has(.fitem.is-active .short.st-short) .tgrail { display: none !important; }
+
+/* ---------- 12/10: 스크롤 방식 스위치 (시험판) + '다음 개념' 알림 ---------- */
+.tgsw { position: absolute; z-index: 8; display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(16, 18, 21, .78); color: #fff; font: 600 12px/1 var(--f-body, system-ui, sans-serif); box-shadow: 0 2px 10px rgba(0, 0, 0, .25); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.tgsw span { padding: 0 6px 0 8px; opacity: .72; }
+.tgsw button { appearance: none; border: 0; margin: 0; min-height: 28px; padding: 0 10px; border-radius: 999px; background: transparent; color: #fff; font: inherit; cursor: pointer; opacity: .78; }
+.tgsw button[aria-pressed="true"] { background: #fff; color: #101215; opacity: 1; }
+.tgsw button:focus-visible { outline: 2px solid #7CB7FF; outline-offset: 1px; }
+.tghop { position: absolute; z-index: 8; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; max-width: 78%; padding: 8px 14px; border-radius: 14px; background: rgba(16, 18, 21, .86); color: #fff; text-align: center; pointer-events: none; opacity: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); transition: background-color .12s; }
+.tghop small { font: 600 11px/1.2 var(--f-body, system-ui, sans-serif); opacity: .8; }
+.tghop b { font: 700 14px/1.25 var(--f-body, system-ui, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tghop.go { background: #0A5FC4; }
+/* 12/11: where the scene card does not reach the edge of its box by a few px (rounding, a very tall or squat screen), the box
+   shows through. Behind a dark scene it is dark, so no white strip appears above or under the card. */
+.film .tgcbox:has(.rd-short) { background: #0E0F13; }
+.film .tgcbox:has(.rd-short.pal-paper), .film .tgcbox:has(.rd-short.pal-mint) { background: #F5F9FF; }
+
+/* ---------- 12/11 owner: 쇼츠 화면 정리 ---------- */
+/* "화면 오른쪽 상단 스크롤 ui도 없애고" */
+.film .wcol > .tgind { display: none !important; }
+/* "화면 하단 버튼 ui … 토스 느낌으로 기존에 만든거": the same floating white bar as the app's tab bar */
+.film .watch.feed:has(.tgcbox.full) .tgrail { left: 12px !important; width: calc(100% - 24px) !important; height: 58px !important; margin-top: -4px; padding: 5px 6px; gap: 2px; border: 0; border-radius: 22px; background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .22), 0 0 0 1px rgba(0, 0, 0, .04) !important; justify-content: stretch; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b { flex: 1 1 0; min-width: 0; min-height: 48px; height: 48px; border-radius: 16px; gap: 1px; color: #333D4B; transition: background-color .12s; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b:active { background: #F2F4F6; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b .tgr-c { width: 26px; height: 26px; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b .tgr-c svg { width: 22px; height: 22px; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b .tgr-l { font: 600 11.5px/1.2 "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: -.01em; color: #4E5968; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b[aria-pressed="true"] { background: #E8F3FF; color: #0A5FC4; }
+.film .watch.feed:has(.tgcbox.full) .tgr-b[aria-pressed="true"] .tgr-l { color: #0A5FC4; }
+/* "확인문제 ui도 화면 전체로": the question takes the whole screen under the header, not a half sheet */
+.toss .film .watch.feed .tsheet-wrap { top: 56px; }
+.toss .film .watch.feed .tsheet-wrap .tscrim { background: var(--t-card, #fff) !important; opacity: 1 !important; animation: none !important; }
+.toss .film .watch.feed .tsheet-wrap .tsheet { top: 0; max-width: none; max-height: none !important; height: auto !important; border-radius: 0; box-shadow: none; animation: tgq-in .2s ease-out both; transform: none !important; }
+.toss .film .watch.feed .tsheet-wrap .tsheet .tgrab { display: none; }
+.toss .film .watch.feed .tsheet-wrap .tsheet-body { padding-top: 18px; }
+@keyframes tgq-in { from { opacity: 0; } to { opacity: 1; } }
+/* "말 그대로 pdf를 그냥 볼 수 있게": the source note on a phone is a full-screen reader */
+.tgmemo.tgm-pdf { top: 0; bottom: 0; left: 0 !important; right: 0 !important; width: 100%; border: 0; border-radius: 0; background: #525659; }
+.tgmemo.tgm-pdf .tgm-tab { display: none; }
+.tgmemo.tgm-pdf .tgm-head { flex-direction: row !important; align-items: center; gap: 2px; padding: 6px 12px 6px 4px !important; background: #fff; border-bottom: 1px solid #E5E8EB; }
+.tgmemo.tgm-pdf .tgm-x svg path { d: path("M15 5l-7 7 7 7"); }
+.tgmemo.tgm-pdf .tgm-ht { padding: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tgmemo.tgm-pdf .tgm-ht b { flex: none; font: 800 17px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #191F28; }
+.tgmemo.tgm-pdf .tgm-file { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.3 "Pretendard Variable", Pretendard, sans-serif; color: #6B7684; }
+.tgpv-n { flex: none; margin-left: auto; padding: 5px 9px; border-radius: 999px; background: #F2F4F6; font: 700 12.5px/1 "Pretendard Variable", Pretendard, sans-serif; color: #333D4B; font-variant-numeric: tabular-nums; }
+.tgpv-z { flex: none; margin-left: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: #F2F4F6; font: 700 13px/1 "Pretendard Variable", Pretendard, sans-serif; color: #333D4B; cursor: pointer; }
+.tgmemo.tgm-pdf .tgm-body { padding: 8px 0 24px; background: #525659; background-image: none; touch-action: pan-x pan-y; }
+.tgmemo.tgm-pdf .tgm-in { font-size: 0; }
+.tgpv { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 0 auto; }
+.tgpv-p { position: relative; background: #fff; min-height: 80px; aspect-ratio: 16 / 9; }
+.tgpv-p:has(img) { aspect-ratio: auto; min-height: 0; }
+.tgpv-p img { display: block; width: 100%; height: auto; max-width: none; user-select: none; -webkit-user-drag: none; }
+.tgpv-p > span { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 4px 8px; border-radius: 999px; background: rgba(17, 19, 24, .6); color: #fff; font: 700 11px/1 system-ui, sans-serif; }
+.tgpv-p.cur > span { background: #0A5FC4; }
+.tgpv-p.cur > span::after { content: " · 이 개념"; }
+.tgpv-p.none { display: none; }
+body:has(.sd-open) .tgmemo.tgm-pdf .tgm-head { padding-right: 92px !important; }
+.film .watch.feed .fitem:has(.tsheet-wrap) { z-index: 9 !important; }
+
+/* 12/11 쇼츠맵: the concept words of the material, one per row (finger → opens it, full height like the PDF) */
+.tgmemo.tgm-map, .tgmemo.tgm-map .tgm-body { background: #fff; }
+.tgmemo.tgm-map .tgm-body { padding: 4px 0 32px; }
+.tgmemo.tgm-map .tgm-in { font-size: 16px; }
+.tgmp { list-style: none; margin: 0; padding: 0; }
+.tgmp button { width: 100%; display: flex; align-items: center; gap: 14px; border: 0; background: none; text-align: left; padding: 15px 20px; cursor: pointer; color: #191F28; min-height: 56px; }
+.tgmp i { flex: none; width: 26px; font: 600 13px/1 "Pretendard Variable", Pretendard, sans-serif; font-style: normal; color: #B0B8C1; font-variant-numeric: tabular-nums; text-align: right; }
+.tgmp b { flex: 1; min-width: 0; font: 700 18px/1.35 "Pretendard Variable", Pretendard, sans-serif; word-break: keep-all; }
+.tgmp li.done b { color: #8B95A1; font-weight: 600; }
+.tgmp li.here button { background: #F2F7FF; } .tgmp li.here b { color: #1B64DA; } .tgmp li.here i { color: #1B64DA; }
+.tgmp button:focus-visible { outline: 2px solid #3182F6; outline-offset: -2px; }
+/* the "탭하면 멈춤 · 꾹 누르면 2배속" hint sits over the story on short phones (SE, Galaxy S): it shows, then gets out of the way */
+.tgc-up { pointer-events: none; animation: tgc-up-off .5s ease 4.5s forwards; }
+@keyframes tgc-up-off { to { opacity: 0; visibility: hidden; } }

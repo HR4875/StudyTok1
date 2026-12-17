@@ -22,7 +22,7 @@
   var qs = (function () { try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(""); } })();
 
   /* finger direction → which note. The coach mark reads '← 원문 · 왜? →' (arrows = finger direction). */
-  var MEMO_SIDES = { right: "why", left: "src" };
+  var MEMO_SIDES = { right: "map", left: "src" };   /* 12/11 owner: "오른쪽으로 슬라이드 하면 … 수직 창 … 개념맵" */
   ST.MEMO_SIDES = MEMO_SIDES;
 
   /* ---------------- helpers ---------------- */
@@ -44,6 +44,14 @@
   function memoMode() { var m = ST.pref("memo"); return m === "swipe" || m === "button" ? m : "both"; }
   function devOn() { return ST.pref("dev") === true || qs.get("debug") === "1"; }
   function snapAt() { var v = +ST.pref("snap"); return v === 0.12 || v === 0.25 ? v : 0.18; }
+  /* 12/10 owner ("스크롤하면 다음 개념 이런건가?" → 둘 다 써 보고 고르기): what a vertical swipe / wheel turns.
+     "scene" (default, 12/9 "스크롤 하면 다음 설명으로") = the next scene; "concept" = the first scene of the next concept, with the
+     scenes and the quiz inside one concept turned by taps. Kept in memory too: storage can be blocked where this runs. */
+  var scrollPick = null;
+  function scrollMode() { var m = scrollPick || ST.pref("scroll"); return m === "scene" ? "scene" : "concept"; }   /* 12/10 owner: scroll = next concept is the default */
+  function setScrollMode(m) { scrollPick = m === "scene" ? "scene" : "concept"; ST.pref("scroll", scrollPick); }
+  function scrollSwitchOn() { return !!(W.TG_TEST && W.TG_TEST.scrollSwitch) || ST.pref("scrollsw") === true; }
+  ST.scrollMode = scrollMode;
   ST.memoMode = memoMode;
 
   /* experiment counters (this device only, never sent): how notes were opened, pages moved */
@@ -51,7 +59,7 @@
   function expGet() { var e = ls(EXK) || {}; return { src: e.src || { swipe: 0, btn: 0, key: 0 }, why: e.why || { swipe: 0, btn: 0, key: 0 }, pages: e.pages || 0 }; }
   function expAdd(kind, how) {
     var e = expGet();
-    if (kind === "pages") e.pages++; else { e[kind][how] = (e[kind][how] || 0) + 1; }
+    if (kind === "pages") e.pages++; else { e[kind] = e[kind] || {}; e[kind][how] = (e[kind][how] || 0) + 1; }
     ls(EXK, e); emit("st-exp", e);
   }
   ST.expStats = expGet;
@@ -63,6 +71,11 @@
   function markReach(sid, k, ci) {
     var key = sid + ":" + k, a = reachMem[key] || (reachMem[key] = []);
     if (a.indexOf(ci) < 0) { a.push(ci); ls(RK, reachMem); }
+  }
+  /* a page that was visited while its scene was still being written: the scene's first real visit plays its entrance */
+  function unReach(sid, k, ci) {
+    var a = reachMem[sid + ":" + k], i = a ? a.indexOf(ci) : -1;
+    if (i >= 0) { a.splice(i, 1); ls(RK, reachMem); }
   }
   ST.reachedCards = function (sid, k) { return (reachMem[sid + ":" + k] || []).slice(); };
 
@@ -82,8 +95,17 @@
 
   /* decks are normalized once per stored object */
   var normCache = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  /* 12/10 쓰는 대로 채우기: a deck that was handed over while its story was still being written (deck.tge.fill) joins
+     its fill here, so the scenes that arrive are written into this very object (tg-bridge.js: TG.bindFill). Each change
+     is announced with 'st-fill': the normalized copy is dropped, and the mounted pages of that deck read it again. */
+  function bindFill(raw) { try { if (raw && raw.tge && raw.tge.fill && W.TG && W.TG.bindFill) W.TG.bindFill(raw); } catch (e) {} }
+  W.addEventListener("st-fill", function (e) {
+    var os = (e.detail && e.detail.objs) || [];
+    if (normCache) os.forEach(function (o) { try { normCache.delete(o); } catch (x) {} });
+  });
   function deckOf(raw, sid, k) {
     if (!raw) return null;
+    bindFill(raw);
     if (normCache && normCache.has(raw)) return normCache.get(raw);
     var d = ST.normalizeDeck(raw, raw.pages || []);
     if (!d.cards.length) d.cards = [{ k: "hook", title: d.title || "빈 카드", lines: ["이 편은 카드가 없어요."] }];
@@ -92,18 +114,31 @@
     return d;
   }
   ST.feedDeck = function (sid, k) { return ST.deckOf ? deckOf(ST.deckOf(sid, k), sid, k) : null; };
-  ST.cardCount = function (raw) { return raw && Array.isArray(raw.cards) && raw.cards.length ? raw.cards.length : 1; };
+  /* 12/9 owner: "목차·표지는 넘어가도 돼". A page its writer skipped (cover, contents, empty answer sheet) has a deck (so
+     the series keeps its numbering) but no page in the feed: the reader goes straight to the next real card. */
+  function skipDeckRaw(raw) { return !!(raw && raw.skip && Array.isArray(raw.cards) && raw.cards[0] && raw.cards[0].skipPage); }
+  ST.cardCount = function (raw) { if (skipDeckRaw(raw)) return 0; bindFill(raw); return raw && Array.isArray(raw.cards) && raw.cards.length ? raw.cards.length : 1; };
 
   /* ---------------- geometry: card + rail column ---------------- */
   var BAR = 56, RAILW = 44;
   function railOn() { return memoMode() !== "swipe"; }
+  /* 12/9 owner: reels feel. On a phone the card fills the whole page (edge to edge, top to bottom), so the next card is
+     glued to this one while you drag; the header floats over its top and the tools sit in a bar over its bottom.
+     Wider screens keep a 9:16 card with the same bar under it. g.pad = the card's own safe area (header / bar). */
+  var BB = 64;
   function geom(Wd, Hd) {
-    var rail = railOn();
-    var areaTop = BAR + 4, areaH = Math.max(160, Hd - areaTop - 14);
-    var w = Math.max(160, Math.min(Wd - (rail ? 52 : 16), (areaH * 9) / 16));
-    var hh = (w * 16) / 9;
-    var left = rail ? Math.max(4, (Wd - RAILW - 4 - w) / 2) : (Wd - w) / 2;
-    return { w: w, h: hh, left: left, top: areaTop + Math.max(0, (areaH - hh) / 2), rail: rail, railX: left + w + 4 };
+    var rail = railOn(), bb = rail ? BB : 0;
+    /* 12/10 owner: "길쭉한 폰에서 봐도, 심지어 비율이 1:1인 폰에서 봐도 어색함이 없게". A portrait phone (any length) is
+       edge to edge. Anything squarer or wider gets a card as big as the space allows, its shape kept between 9:16
+       (tall) and 3:4 (squat): a square phone is no longer a thin 9:16 strip in the middle of the screen. */
+    if (Wd <= 600 && Hd >= Wd * 1.45) {
+      return { w: Wd, h: Hd, left: 0, top: 0, rail: rail, full: true, pt: BAR, pb: bb + 6, railX: 0, railY: Hd - bb, railW: Wd };
+    }
+    var areaTop = BAR + 4, areaH = Math.max(160, Hd - areaTop - 10 - bb);
+    var w = Math.max(160, Math.min(Wd - 16, (areaH * 3) / 4));
+    var hh = Math.min(areaH, (w * 16) / 9);
+    var left = (Wd - w) / 2, top = areaTop + Math.max(0, (areaH - hh) / 2);
+    return { w: w, h: hh, left: left, top: top, rail: rail, full: false, pt: 0, pb: 0, railX: left, railY: top + hh + 4, railW: w };
   }
   ST.feedGeom = geom;
 
@@ -147,18 +182,36 @@
       var Wd = el.clientWidth, Hd = el.clientHeight;
       if (!Wd || !Hd) return;
       var g = geom(Wd, Hd);
+      /* 12/10 owner ("맨 위 하얀색 배경이 보이는게 어색해"): edge to edge, the card starts right under the header bar as
+         it really is (its height changes with the window and the zoom), so no strip of the box shows between them */
+      if (g.full) { try { var fb = el.closest(".watch") && el.closest(".watch").querySelector(".fbar"); if (fb && fb.offsetHeight) { var gap = fb.getBoundingClientRect().bottom - el.getBoundingClientRect().top; if (gap > 0 && gap < 140) g.pt = Math.round(gap); } } catch (e) {} }
+      /* 12/11 모바일: the original PDF page sits under the header (tg-pc.js); the card works in the room below it */
+      if (g.full && ST.topH > 0) g.pt += ST.topH;
       box.style.left = g.left.toFixed(1) + "px"; box.style.top = g.top.toFixed(1) + "px";
       box.style.width = g.w.toFixed(1) + "px"; box.style.height = g.h.toFixed(1) + "px";
-      root.style.setProperty("--u", (g.w / 360).toFixed(4));
+      box.classList.toggle("full", !!g.full);
+      root.style.top = g.pt + "px"; root.style.bottom = g.pb + "px";
+      /* 12/10 owner (any screen shape): an engine card is drawn 360 wide and as tall as the screen's shape asks
+         (--ch, 480~860 instead of a fixed 640), then scaled by --u. A tall phone gets a taller card, not empty bands;
+         a square screen a squatter one. Past those limits the card is centred in its box (--cx, --cy). */
+      var aw = g.w, ah = Math.max(1, g.h - g.pt - g.pb), u = aw / 360, ch = ah / u;
+      var chMin = g.full && ST.topH > 0 ? 420 : 480;   /* under the original page the card may be a little squatter before it narrows */
+      if (ch < chMin) { ch = chMin; u = ah / chMin; } else if (ch > 860) ch = 860;
+      root.style.setProperty("--ue", u.toFixed(4));
+      root.style.setProperty("--u", Math.min(aw / 360, ah / 640).toFixed(4));   /* the app's own cards keep their 360 x 640 rule */
+      root.style.setProperty("--ch", ch.toFixed(1) + "px");
+      root.style.setProperty("--cx", ((aw - 360 * u) / 2).toFixed(1) + "px");
+      root.style.setProperty("--cy", ((ah - ch * u) / 2).toFixed(1) + "px");
       ST.fit(b.node);
       if (ext && ext.refit) ext.refit();
     }
     /* 원문 chip on the card → 원문 노트 */
-    if (b.chip) b.chip.addEventListener("click", function (ev) { ev.stopPropagation(); var pg = pagerOf(); if (pg) pg.openMemo("src", "chip", b.chip); });
+    function chipClick(ev) { ev.stopPropagation(); var pg = pagerOf(); if (pg) pg.openMemo("src", "chip", b.chip); }
+    if (b.chip) b.chip.addEventListener("click", chipClick);
     root.addEventListener("tg-next", function () { var pg = pagerOf(); if (pg) pg.next(); });
     function pagerOf() { var sc = el.closest(".fscroll"); return sc && sc.__pager; }
     layout();
-    var first0 = !reached(sid, k, ci);
+    var first0 = true /* 12/10 owner: the pop-in plays every time a card is opened, not only the first time */;
     if (ext && ext.prepare) ext.prepare(first0);
     else if (first0 && !reduce()) allOff(); else allOn(true);
     var ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(layout) : null;
@@ -166,9 +219,51 @@
     function onPref(e) {
       var d = e.detail || {};
       if (d.k === "tsize") { root.classList.remove("ts-s", "ts-m", "ts-l"); root.classList.add("ts-" + d.v); layout(); }
-      if (d.k === "memo") layout();
+      if (d.k === "memo" || d.k === "toph") layout();
     }
     W.addEventListener("st-pref", onPref);
+    /* 12/10 쓰는 대로 채우기: this deck's story is still being written. When a scene arrives the card of this page is read
+       again: a page that showed "쓰는 중" plays the new scene's entrance (now when it is on screen, else on its first
+       visit), a page whose details changed is redrawn as it stands. The page and its place in the feed stay. */
+    var fillId = o.deck && o.deck.tge && o.deck.tge.fill ? String(o.deck.tge.fill.id || "") : "";
+    function rebuild(fresh) {
+      clearT();
+      if (ext && ext.destroy) { try { ext.destroy(); } catch (x) {} }
+      var nb = ST.buildCard(card, deck, ci, n);
+      if (b.node.parentNode === root) root.replaceChild(nb.node, b.node); else root.appendChild(nb.node);
+      b = nb; ext = b.ext;
+      ctrl.text = b.text; ctrl.isQuiz = card.k === "quiz";
+      if (b.chip) b.chip.addEventListener("click", chipClick);
+      layout();
+      if (active) {
+        if (ext && ext.activate) ext.activate(fresh);
+        else if (fresh && !reduce()) stagger(); else allOn(true);
+        if (fresh) ST.speak(b.text, 1);
+      } else {
+        if (fresh) unReach(sid, k, ci);
+        var f0 = true /* 12/10 owner: the pop-in plays every time a card is opened, not only the first time */;
+        if (ext && ext.prepare) ext.prepare(f0);
+        else if (f0 && !reduce()) allOff(); else allOn(true);
+      }
+    }
+    function onFill(e) {
+      var d = e.detail || {};
+      if (!alive || d.id !== fillId) return;
+      var nd = deckOf(o.deck, sid, k);
+      if (!nd) return;
+      var nc = nd.cards[clamp(ci, 0, nd.cards.length - 1)], was = card;
+      deck = nd; n = nd.cards.length; ctrl.deck = nd; ctrl.n = n;
+      if (!nc || nc === was) return;
+      var same = false;
+      try { same = JSON.stringify(nc) === JSON.stringify(was); } catch (x) {}
+      card = nc; ctrl.card = nc;
+      if (!same) rebuild(!!was.pend && !nc.pend);
+    }
+    if (fillId) {
+      W.addEventListener("st-fill", onFill);
+      /* nobody is writing it any more (a reload, a stopped run): the story is taken up again while its page is near */
+      setTimeout(function () { try { if (alive && W.TG && W.TG.fillWant) W.TG.fillWant(o.deck); } catch (x) {} }, 0);
+    }
 
     var ctrl = {
       sid: sid, k: k, ci: ci, deck: deck, card: card, n: n,
@@ -179,14 +274,20 @@
       activate: function () {
         if (!alive || active) return;
         active = true; wasActive = true;
-        var first = !reached(sid, k, ci);
+        var first = true /* 12/10 owner: the pop-in plays every time a card is opened, not only the first time */;
         markReach(sid, k, ci);
         layout();
         if (ext && ext.activate) ext.activate(first);
         else if (first && !reduce()) stagger(); else allOn(true);
         /* position memory + seen: the episode counts as seen when its last card is reached */
         try {
-          if (ci >= n - 1) { ST.savePos(sid, k, null); H.ba && H.ba(sid, k, { done: true, at: Date.now() }); }
+          if (ci >= n - 1) {
+            ST.savePos(sid, k, null); H.ba && H.ba(sid, k, { done: true, at: Date.now() });
+            /* the skipped pages right after this episode have no card of their own: they are seen with it */
+            if (ST.deckOf && H.ba) for (var kk = k + 1; kk < k + 12 && skipDeckRaw(ST.deckOf(sid, kk)); kk++) H.ba(sid, kk, { done: true, at: Date.now() });
+            /* the reader is at the end of this story: the next one, if it is still being written, is handed over from its first scene */
+            emit("st-reader", { sid: sid, k: k, end: true });
+          }
           else ST.savePos(sid, k, ci);
         } catch (e) {}
         ST.speak(b.text, 1);
@@ -209,6 +310,7 @@
       destroy: function () {
         if (active) ctrl.deactivate();
         alive = false; clearT(); if (ro) ro.disconnect(); W.removeEventListener("st-pref", onPref);
+        if (fillId) W.removeEventListener("st-fill", onFill);
         if (ext && ext.destroy) try { ext.destroy(); } catch (e) {}
         el.innerHTML = "";
         var s = el.closest(".fitem"); if (s && s.__tgpage === ctrl) s.__tgpage = null;
@@ -217,6 +319,109 @@
     var sec = el.closest(".fitem"); if (sec) sec.__tgpage = ctrl;
     return ctrl;
   };
+
+  /* ======================= 개념 체크 (12/9 운영) =======================
+     카드를 지나가면 '봤어요', 카드 안 문제나 편 끝 문제를 맞히면 '맞혔어요', 틀리면 '다시 볼 것'으로 이 기기에 남겨요.
+     원문 노트(왼쪽으로 밀기) 아래에 시리즈 전체 개념을 칸으로 보여 주고, 지금 보는 쪽의 개념에는 테두리를 둘러요. */
+  var CCK = "st.tg.ccheck";
+  function ccAll() { return ls(CCK) || {}; }
+  function ccMark(sid, names, f) {
+    if (!sid || !names || !names.length) return;
+    var A = ccAll(), S = A[sid] || (A[sid] = {}), ch = false;
+    names.forEach(function (n) { n = plain(n); if (!n) return; var r = S[n] || (S[n] = {}); var o = JSON.stringify(r); f(r); if (JSON.stringify(r) !== o) ch = true; });
+    if (ch) { var ks = Object.keys(A); if (ks.length > 40) delete A[ks[0]]; ls(CCK, A); }
+  }
+  function cardConcepts(deck, card) {
+    var cs = deck && deck.tge && deck.tge.cs ? deck.tge.cs : [], ids = card && card.tge && card.tge.c ? card.tge.c : [];
+    return cs.filter(function (c) { return ids.indexOf(c.id) >= 0; }).map(function (c) { return c.name; });
+  }
+  ST.ccSeen = function (sid, deck, card) { if (card && card.k !== "hook") ccMark(sid, cardConcepts(deck, card), function (r) { r.s = 1; }); };
+  (function () {
+    var qa = ST.quizAnswer;
+    if (!qa) return;
+    var inQA = false;
+    ST.quizAnswer = function (o) {
+      try { var at = o && o.deck && o.deck._at; if (at) ccMark(at.sid, cardConcepts(o.deck, o.card), function (r) { r.s = 1; if (o.ok) { r.ok = 1; r.no = 0; } else r.no = 1; }); } catch (e) {}
+      inQA = true;
+      try { return qa.apply(this, arguments); } finally { inQA = false; }
+    };
+    /* red team #3: the episode-end quiz page calls ST.quizHit straight from the bundle: mark that episode's concepts */
+    var qh = ST.quizHit;
+    if (qh) ST.quizHit = function (ok) {
+      try {
+        var cur = ST._feedCur;
+        if (!inQA && cur && cur.kind === "quiz" && cur.sid) {
+          var dk = ST.feedDeck(cur.sid, cur.k);
+          var names = (dk && dk.tge && dk.tge.cs || []).map(function (c) { return c.name; });
+          ccMark(cur.sid, names, function (r) { r.s = 1; if (ok) { r.ok = 1; r.no = 0; } else r.no = 1; });
+        }
+      } catch (e) {}
+      return qh.apply(this, arguments);
+    };
+  })();
+  function seriesConcepts(sid) {
+    var out = [], seen = {};
+    for (var k = 1; k <= 40; k++) {
+      var d = null; try { d = ST.feedDeck(sid, k); } catch (e) { d = null; }
+      if (!d) { if (k > 1) break; else continue; }
+      (d.tge && d.tge.cs || []).forEach(function (c) { var n = plain(c.name); if (n && !seen[n]) { seen[n] = 1; out.push({ n: n, w: +c.w || +c.weight || 0, p: c.pages || [], k: k }); } });
+    }
+    return out;
+  }
+  function ccMapHTML(sid, p, hereNames) {
+    var cs = seriesConcepts(sid);
+    if (!cs.length) return "";
+    var S = ccAll()[sid] || {}, here = (hereNames || []).map(plain), ok = 0, seenN = 0;
+    var cells = cs.map(function (c) {
+      var r = S[c.n] || {}, st = r.no ? "no" : r.ok ? "ok" : r.s ? "seen" : "todo";
+      if (r.s || r.ok) seenN++; if (r.ok && !r.no) ok++;
+      var on = here.indexOf(c.n) >= 0 || (p != null && c.p.indexOf(+p) >= 0);
+      var lab = st === "ok" ? "맞혔어요" : st === "no" ? "다시 볼 것" : st === "seen" ? "봤어요" : "아직";
+      return '<li class="cc-' + st + (on ? " here" : "") + '" title="' + esc(c.n + " · " + lab) + '"><i aria-hidden="true"></i><b>' + (c.w >= 3 ? "★" : "") + esc(c.n) + "</b><small>" + c.k + "편 · " + lab + "</small></li>";
+    }).join("");
+    var pct = Math.round(seenN / cs.length * 100);
+    return '<section class="tgcc" aria-label="개념 체크"><div class="tgcc-h"><b>개념 체크</b><span>' + seenN + " / " + cs.length + " 확인 · 맞힌 개념 " + ok + '</span></div><div class="tgcc-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div><ol class="tgcc-g">' + cells + '</ol><p class="tgcc-k"><span class="k ok"></span>맞혔어요 <span class="k seen"></span>봤어요 <span class="k no"></span>다시 볼 것 <span class="k todo"></span>아직 · 테두리는 이 쪽 개념</p></section>';
+  }
+  ST.ccMapHTML = ccMapHTML;
+  /* 원문 그림 확대: 두 손가락으로 벌리기, 두 번 탭, +/- 버튼. 확대한 동안에는 손가락이 그림을 옮기고 노트를 닫지 않아요. */
+  function zoomable(pimg) {
+    var im = pimg.querySelector("img"); if (!im) return;
+    var inn = pimg.querySelector(".tgz-in") || im; /* the image and its yellow marker zoom together (red team #4) */
+    var z = 1, pts = {}, d0 = 0, z0 = 1, lastTap = 0;
+    var wrap = h("div", "tgz"); pimg.parentNode.insertBefore(wrap, pimg); wrap.appendChild(pimg);
+    var bar = h("div", "tgz-bar", '<button type="button" data-z="-1" aria-label="작게">−</button><span class="tgz-v">100%</span><button type="button" data-z="1" aria-label="크게">+</button><button type="button" data-z="0" class="tgz-fit">맞춤</button>');
+    wrap.insertBefore(bar, pimg);
+    function set(nz, cx, cy) {
+      nz = clamp(nz, 1, 4);
+      var r = pimg.getBoundingClientRect();
+      if (cx == null) { cx = z <= 1.01 ? r.left + 8 : r.left + pimg.clientWidth / 2; cy = z <= 1.01 ? r.top + 8 : r.top + pimg.clientHeight / 3; }
+      var fx = cx == null ? 0.5 : (cx - r.left + pimg.scrollLeft) / (pimg.scrollWidth || 1), fy = cy == null ? 0.3 : (cy - r.top + pimg.scrollTop) / (pimg.scrollHeight || 1);
+      z = nz; inn.style.width = (z * 100) + "%"; pimg.classList.toggle("zoomed", z > 1.01);
+      bar.querySelector(".tgz-v").textContent = Math.round(z * 100) + "%";
+      pimg.scrollLeft = fx * pimg.scrollWidth - (cx == null ? pimg.clientWidth / 2 : cx - r.left);
+      pimg.scrollTop = fy * pimg.scrollHeight - (cy == null ? pimg.clientHeight / 3 : cy - r.top);
+    }
+    bar.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; var v = +b.dataset.z; set(v === 0 ? 1 : z * (v > 0 ? 1.5 : 1 / 1.5)); });
+    function stop(e) { if (z > 1.01 || Object.keys(pts).length > 1) e.stopPropagation(); }
+    pimg.addEventListener("pointerdown", function (e) {
+      pts[e.pointerId] = [e.clientX, e.clientY];
+      var ids = Object.keys(pts);
+      if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); z0 = z; }
+      if (ids.length === 1) { var now = e.timeStamp; if (now - lastTap < 300) { set(z > 1.01 ? 1 : 2.2, e.clientX, e.clientY); lastTap = 0; } else lastTap = now; }
+      stop(e);
+    });
+    pimg.addEventListener("pointermove", function (e) {
+      if (!pts[e.pointerId]) return;
+      var prev = pts[e.pointerId]; pts[e.pointerId] = [e.clientX, e.clientY];
+      var ids = Object.keys(pts);
+      if (ids.length === 2 && d0) { var a = pts[ids[0]], b = pts[ids[1]]; set(z0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / d0, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); e.preventDefault(); }
+      else if (z > 1.01) { pimg.scrollLeft -= e.clientX - prev[0]; pimg.scrollTop -= e.clientY - prev[1]; e.preventDefault(); }
+      stop(e);
+    });
+    function end(e) { delete pts[e.pointerId]; if (Object.keys(pts).length < 2) d0 = 0; stop(e); }
+    pimg.addEventListener("pointerup", end); pimg.addEventListener("pointercancel", end);
+    pimg.addEventListener("wheel", function (e) { if (!e.ctrlKey) return; e.preventDefault(); set(z * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY); }, { passive: false });
+  }
 
   /* ======================= memo notes ======================= */
   function sect(label, html, cls) { return html ? '<section class="tgm-sec' + (cls ? " " + cls : "") + '"><h4>' + esc(label) + "</h4>" + html + "</section>" : ""; }
@@ -320,28 +525,105 @@
     (card.lines || []).join(" ").replace(/==([^=]+)==/g, function (m, a) { keys.push(a); });
     return keys.slice(0, 3);
   }
+
+  /* example decks that come from a real textbook: render that PDF's page here (pdf.js), mark the quoted line */
+  var D = document, EXPDF = { tgx4: "test/deriv.pdf" };
+  var exDocs = {}, exImgs = {};
+  ST.exPdf = EXPDF;
+  /* the example's own PDF page as a picture, with the box of a quoted line (the strip at the top of the phone uses it) */
+  ST.exPageOf = function (info, p, quote) {
+    var exm = info && info.deck && info.deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(info.deck.sid || ""));
+    return exm && EXPDF[exm[0]] && p != null ? exPage(EXPDF[exm[0]], p, quote || "") : null;
+  };
+  function exDoc(url) {
+    if (!exDocs[url]) exDocs[url] = import(new URL("pdfjs/pdf.min.mjs", D.baseURI).href).then(function (lib) {
+      lib.GlobalWorkerOptions.workerSrc = new URL("pdfjs/pdf.worker.min.mjs", D.baseURI).href;
+      return lib.getDocument({ url: new URL(url, D.baseURI).href }).promise;
+    });
+    return exDocs[url];
+  }
+  function squash(s) { return String(s || "").replace(/[\s·.,'"“”‘’()\[\]]/g, ""); }
+  function exPage(url, p, quote) {
+    var key = url + "#" + p + "#" + quote;
+    if (!exImgs[key]) exImgs[key] = exDoc(url).then(function (pdf) { return pdf.getPage(p); }).then(function (pg) {
+      var vp0 = pg.getViewport({ scale: 1 }), scale = Math.min(2.2, 1400 / vp0.width), vp = pg.getViewport({ scale: scale });
+      var cv = D.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      return pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise.then(function () { return quote ? pg.getTextContent() : null; }).then(function (tc) {
+        var box = null;
+        if (tc && quote) {
+          var acc = "", map = [];
+          tc.items.forEach(function (it, i) { var s = squash(it.str); for (var j = 0; j < s.length; j++) map.push(i); acc += s; });
+          var qq = squash(quote).slice(0, 18), at = qq.length >= 4 ? acc.indexOf(qq) : -1;
+          if (at < 0 && qq.length > 8) { qq = qq.slice(0, 8); at = acc.indexOf(qq); }
+          if (at >= 0) {
+            var full = squash(quote), end = Math.min(map.length - 1, at + Math.max(qq.length, Math.min(full.length, 60)) - 1);
+            var ids = {}; for (var k = at; k <= end; k++) ids[map[k]] = 1;
+            var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+            Object.keys(ids).forEach(function (i) {
+              var it = tc.items[i], tr = it.transform, h = Math.hypot(tr[2], tr[3]) || it.height || 10;
+              var r = vp.convertToViewportRectangle([tr[4], tr[5] - h * 0.25, tr[4] + it.width, tr[5] + h * 0.95]);
+              x0 = Math.min(x0, r[0], r[2]); x1 = Math.max(x1, r[0], r[2]); y0 = Math.min(y0, r[1], r[3]); y1 = Math.max(y1, r[1], r[3]);
+            });
+            if (x1 > x0) box = [Math.max(0, x0 / vp.width - 0.01), Math.max(0, y0 / vp.height - 0.006), Math.min(1, x1 / vp.width + 0.01), Math.min(1, y1 / vp.height + 0.006)];
+          }
+        }
+        return { url: cv.toDataURL("image/jpeg", 0.86), box: box };
+      });
+    });
+    return exImgs[key];
+  }
+  function exSrc(body, url, p, quote, tail, alive, fail) {
+    body.innerHTML = '<div class="tgm-page loading"><p class="tgm-note">원문 쪽을 불러오는 중이에요</p></div>' + tail;
+    exPage(url, p, quote).then(function (img) {
+      if (!alive()) return;
+      var slot = body.querySelector(".tgm-page"); if (!slot) return;
+      slot.classList.remove("loading");
+      slot.innerHTML = '<div class="tgm-pimg"><div class="tgz-in"><img alt="원문 ' + esc(p) + '쪽" src="' + img.url + '"></div></div>';
+      var pimg = slot.querySelector(".tgm-pimg");
+      try { zoomable(pimg); } catch (e) {}
+      if (!img.box) return;
+      var bx = img.box, mk = h("i", "tgm-marker");
+      mk.setAttribute("aria-hidden", "true");
+      mk.style.left = (bx[0] * 100).toFixed(2) + "%"; mk.style.top = (bx[1] * 100).toFixed(2) + "%";
+      mk.style.width = ((bx[2] - bx[0]) * 100).toFixed(2) + "%"; mk.style.height = ((bx[3] - bx[1]) * 100).toFixed(2) + "%";
+      (pimg.querySelector(".tgz-in") || pimg).appendChild(mk);
+      requestAnimationFrame(function () { mk.classList.add("on"); });
+      var im = pimg.querySelector("img");
+      var center = function () { var sc = body.closest(".tgm-body"); if (sc && im.clientHeight) sc.scrollTop = Math.max(0, bx[1] * im.clientHeight - sc.clientHeight / 3); };
+      if (im.complete) center(); else im.addEventListener("load", center, { once: true });
+    }).catch(function (e) { console.warn("[ex pdf]", e); if (alive()) fail(); });
+  }
   /* 원문 노트: the real PDF page with the quoted line marked, or a citation card with the page text */
   function buildSrc(body, info, alive) {
     var card = info.card || null, deck = info.deck || {}, q = info.quiz || null;
     var tge = card && card.tge || {};
     var p = card ? (card.p != null ? card.p : tge.src && tge.src.p != null ? tge.src.p : (deck.pages || [])[0]) : q && q.p;
     var quote = card ? plain(tge.src && tge.src.q || card.quote || "") : "";
-    var doc = ST.docOf ? ST.docOf(info.sid) || "" : "";
+    var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
     var saved = doc && ST.getText ? ST.getText(doc) : null;
     var pageText = (saved && saved.pages && p != null && saved.pages[p]) || (card && card.srcText) || "";
     var tail = "";
+    body.__srcInfo = info; body.__srcAlive = alive; wireReattach(body);
+    if (info.bare) quote = "";
     if (quote) tail += '<section class="tgm-sec"><h4>이 카드가 가져온 문장</h4><blockquote class="tgm-quote">' + esc(quote) + "</blockquote></section>";
     var g = null;
-    try { if (card && doc && ST.groundCheck) g = ST.groundCheck(doc, { cards: [card] }); } catch (e) {}
+    try { if (card && doc && !info.bare && ST.groundCheck) g = ST.groundCheck(doc, { cards: [card] }); } catch (e) {}
     if (g) tail += g.length ? '<p class="tgm-ground no">원문과 글자가 달라요 · 직접 확인해 보세요</p>' : '<p class="tgm-ground ok"><i aria-hidden="true">✓</i>원문과 글자가 같아요</p>';
+    if (!info.bare) try { tail += ccMapHTML(info.sid, p, card ? cardConcepts(deck, card) : []); } catch (e) {}
     function fallback(why) {
       var txt = String(pageText || "").trim();
       var bodyT = esc(txt ? txt.slice(0, 900) : "이 쪽의 글자가 이 기기에 남아 있지 않아요.");
       keysOf(card).forEach(function (k) { var e = esc(k); if (e) bodyT = bodyT.split(e).join('<mark class="tgm-mark-t">' + e + "</mark>"); });
       if (quote) { var eq = esc(quote.slice(0, 60)); if (eq.length >= 6 && bodyT.indexOf(eq) >= 0) bodyT = bodyT.split(eq).join('<mark class="tgm-mark-t">' + eq + "</mark>"); }
-      return '<div class="tgm-cite"><p class="tgm-note">' + esc(why) + '</p><div class="tgm-pagetext">' + bodyT + "</div></div>";
+      /* owner 12/9: never put our own text where the original PDF belongs. Ask for the PDF; the page text stays folded. */
+      var re = doc && !deck.ex && ST.openPdf && ST.attachPdf;
+      var file = re && ST.fileOf ? ST.fileOf(info.sid) || "" : "";
+      var ask = re ? '<div class="tgm-reat"><p class="tgm-reat-t">원본 PDF를 한 번만 다시 열어 주세요</p><p class="tgm-reat-d">' + (file ? "‘" + esc(file) + "’" : "같은 PDF") + '를 열면 이 자리에 원본 ' + esc(p != null ? p + "쪽" : "쪽") + '이 그대로 떠요. 이 기기에 저장해 두니까 다음부터는 안 물어봐요.</p><label class="tgm-reat-b">원본 PDF 열기<input type="file" accept="application/pdf,.pdf"></label><p class="tgm-reat-h">여기로 PDF 파일을 끌어 놓아도 돼요</p></div>' : '<p class="tgm-note">' + esc(why) + "</p>";
+      return '<div class="tgm-cite">' + ask + (txt ? '<details class="tgm-txt"' + (re ? "" : " open") + '><summary>이 쪽 글자만 보기</summary><div class="tgm-pagetext">' + bodyT + "</div></details>" : "") + "</div>";
     }
     var note = deck.ex ? "예시라서 원문 쪽 글만 보여 드려요." : "원문 그림이 이 기기에 없어요. 같은 PDF를 다시 올리면 볼 수 있어요.";
+    var exm = deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(deck.sid || ""));
+    if (exm && EXPDF[exm[0]] && p != null) { exSrc(body, EXPDF[exm[0]], p, quote, tail, alive, function () { body.innerHTML = fallback(note) + tail; }); return; }
     if (!doc || deck.ex || p == null || !ST.pageImage) { body.innerHTML = fallback(note) + tail; return; }
     body.innerHTML = '<div class="tgm-page loading"><p class="tgm-note">원문 쪽을 불러오는 중이에요</p></div>' + tail;
     Promise.resolve(ST.pageImage(doc, p)).then(function (img) {
@@ -350,8 +632,9 @@
       if (!slot) return;
       if (!img || !img.url) { slot.outerHTML = fallback(note); return; }
       slot.classList.remove("loading");
-      slot.innerHTML = '<div class="tgm-pimg"><img alt="원문 ' + esc(p) + '쪽" src="' + esc(img.url) + '"></div>';
+      slot.innerHTML = '<div class="tgm-pimg"><div class="tgz-in"><img alt="원문 ' + esc(p) + '쪽" src="' + esc(img.url) + '"></div></div>';
       var pimg = slot.querySelector(".tgm-pimg");
+      try { zoomable(pimg); } catch (e) {}
       if (!quote || !ST.findBox) return;
       Promise.resolve(ST.findBox(doc, p, quote)).then(function (r) {
         if (!alive() || !r || !r.box) return;
@@ -359,7 +642,7 @@
         mk.setAttribute("aria-hidden", "true");
         mk.style.left = (bx[0] * 100).toFixed(2) + "%"; mk.style.top = (bx[1] * 100).toFixed(2) + "%";
         mk.style.width = ((bx[2] - bx[0]) * 100).toFixed(2) + "%"; mk.style.height = ((bx[3] - bx[1]) * 100).toFixed(2) + "%";
-        pimg.appendChild(mk);
+        (pimg.querySelector(".tgz-in") || pimg).appendChild(mk);
         requestAnimationFrame(function () { mk.classList.add("on"); });
         var im = pimg.querySelector("img");
         var center = function () { var sc = body.closest(".tgm-body"); if (sc && im.clientHeight) sc.scrollTop = Math.max(0, bx[1] * im.clientHeight - sc.clientHeight / 3); };
@@ -367,6 +650,120 @@
       }).catch(function () {});
     }).catch(function () { if (alive()) { var slot = body.querySelector(".tgm-page"); if (slot) slot.outerHTML = fallback(note); } });
   }
+
+  /* 12/9: re-open the original PDF when this device lost it (an older series, another browser, cleared data) */
+  function wireReattach(body) {
+    if (body.__reat) return; body.__reat = 1;
+    function take(f) {
+      var info = body.__srcInfo, alive = body.__srcAlive;
+      if (!f || !info || !/\.pdf$|application\/pdf/i.test(f.name + " " + f.type)) return;
+      var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
+      if (!doc) return;
+      var box = body.querySelector(".tgm-reat"); if (box) box.classList.add("busy");
+      f.arrayBuffer().then(function (b) { return ST.openPdf(b); }).then(function (pdf) {
+        ST.attachPdf(doc, pdf);
+        if (alive && alive()) buildSrc(body, info, alive);
+      }).catch(function (e) { console.warn("[reattach]", e); if (box) { box.classList.remove("busy"); box.querySelector(".tgm-reat-h").textContent = "이 파일은 열 수 없어요. 다른 PDF를 골라 주세요."; } });
+    }
+    body.addEventListener("change", function (e) { var i = e.target; if (i && i.matches && i.matches(".tgm-reat input")) take(i.files && i.files[0]); });
+    body.addEventListener("dragover", function (e) { if (body.querySelector(".tgm-reat")) { e.preventDefault(); body.classList.add("tgm-drop"); } });
+    body.addEventListener("dragleave", function () { body.classList.remove("tgm-drop"); });
+    body.addEventListener("drop", function (e) { if (!body.querySelector(".tgm-reat")) return; e.preventDefault(); body.classList.remove("tgm-drop"); take(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+  }
+
+  /* 12/11 owner: "왼쪽 슬라이드하면 원본 pdf가 나오는데, 말 그대로 pdf를 그냥 볼 수 있게 … 그 개념이 있는 쪽이 바로 보이게 하되
+     앞뒤 쪽들 등 스크롤하면서 쭉 훑어볼 수 있게 … 닫았다가 다시 돌아오면 그 개념이 있는 쪽으로". The phone's source note is a
+     plain PDF reader: every page under the other, opened on the page of this concept, the other pages drawn as they come
+     near. Nothing of ours is added to it. Without the PDF on this device the old note (which asks for the file) is used. */
+  function buildPdf(body, info, alive, ui) {
+    var card = info.card || null, deck = info.deck || {}, q = info.quiz || null, tge = card && card.tge || {};
+    var p = card ? (card.p != null ? card.p : tge.src && tge.src.p != null ? tge.src.p : (deck.pages || [])[0]) : q && q.p;
+    var doc = info.doc || (ST.docOf ? ST.docOf(info.sid) || "" : "");
+    var exm = deck.ex && /tgx\d/.exec(String(info.sid || "") + " " + String(deck.sid || ""));
+    var url = exm && EXPDF[exm[0]], getImg, getN;
+    p = Math.max(1, parseInt(p, 10) || 1);
+    if (url) { getImg = function (n) { return exPage(url, n, ""); }; getN = exDoc(url).then(function (pdf) { return pdf.numPages; }); }
+    else if (doc && !deck.ex && ST.pageImage) {
+      getImg = function (n) { return Promise.resolve(ST.pageImage(doc, n)); };
+      var saved = ST.getText ? ST.getText(doc) : null, mx = p;
+      if (saved && saved.pages) Object.keys(saved.pages).forEach(function (k) { if (+k > mx) mx = +k; });
+      (deck.pages || []).forEach(function (k) { if (+k > mx) mx = +k; });
+      getN = Promise.resolve(-mx);   /* at least this many: more are looked for at the end */
+    }
+    else return false;
+    var sc = body.closest(".tgm-body") || body;
+    body.innerHTML = '<div class="tgpv"><div class="tgpv-p cur loading" data-p="' + p + '"><span>p.' + p + "</span></div></div>";
+    var list = body.firstChild, ar = 0, total = 0, open = true, io = null;
+    function slot(n) { var d = h("div", "tgpv-p" + (n === p ? " cur" : "")); d.dataset.p = n; d.innerHTML = "<span>p." + n + "</span>"; if (ar) d.style.aspectRatio = String(ar); return d; }
+    function fill(d) {
+      if (d._ld) return Promise.resolve(); d._ld = 1;
+      var n = +d.dataset.p;
+      return getImg(n).then(function (img) {
+        if (!alive()) return;
+        if (!img || !img.url) { d._ld = 0; d.classList.add("none"); throw new Error("no page"); }
+        var im = new Image(); im.alt = "원본 " + n + "쪽"; im.decoding = "async";
+        im.onload = function () { if (!ar && im.naturalWidth) { ar = im.naturalWidth / im.naturalHeight; Array.prototype.forEach.call(list.children, function (x) { if (!x.querySelector("img")) x.style.aspectRatio = String(ar); }); } };
+        im.src = img.url; d.classList.remove("loading"); d.style.aspectRatio = ""; d.appendChild(im);
+      });
+    }
+    function here() {   /* the page under the middle of the window, for the "p.3 / 12" chip */
+      var mid = sc.scrollTop + sc.clientHeight / 2, best = p;
+      Array.prototype.forEach.call(list.children, function (x) { if (x.offsetTop <= mid) best = +x.dataset.p; });
+      if (ui && ui.page) ui.page(best, total);
+    }
+    function watch() {
+      if (!("IntersectionObserver" in W)) { Array.prototype.forEach.call(list.children, function (x) { fill(x).catch(function () {}); }); return; }
+      io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) {
+          if (!e.isIntersecting || !alive()) return;
+          var d = e.target; io.unobserve(d);
+          fill(d).then(function () {
+            /* a file whose length is not known: one more page is tried after the last */
+            if (open && +d.dataset.p === total && total < 600) { var nx = slot(total + 1); nx.classList.add("probe"); list.appendChild(nx); total++; io.observe(nx); }
+          }, function () { if (d.classList.contains("probe")) { d.remove(); total--; open = false; here(); } });
+        });
+      }, { root: sc, rootMargin: "700px 0px" });
+      Array.prototype.forEach.call(list.children, function (x) { if (!x._ld) io.observe(x); });
+    }
+    var first = list.firstChild;
+    fill(first).then(function () {
+      return getN;
+    }).then(function (n) {
+      if (!alive()) return;
+      open = n < 0; total = Math.max(Math.abs(n), p);
+      var im = first.querySelector("img");
+      var lay = function () {
+        if (!alive()) return;
+        if (im && im.naturalWidth) ar = im.naturalWidth / im.naturalHeight;
+        var fr = D.createDocumentFragment();
+        for (var k = 1; k < p; k++) fr.appendChild(slot(k));
+        list.insertBefore(fr, first);
+        for (k = p + 1; k <= total; k++) list.appendChild(slot(k));
+        sc.scrollTop = Math.max(0, first.offsetTop - 8);
+        here(); watch();
+        sc.addEventListener("scroll", here, { passive: true });
+      };
+      if (im && !im.naturalWidth) { im.addEventListener("load", lay, { once: true }); im.addEventListener("error", lay, { once: true }); } else lay();
+    }).catch(function () {
+      if (!alive()) return;
+      /* the PDF is not on this device: back to the plain source note, header too (its PDF title, page chip and zoom
+         button were left over and piled up in the corner) */
+      var mm = body.closest(".tgmemo");
+      if (mm) {
+        mm.classList.remove("tgm-pdf");
+        var hb = mm.querySelector(".tgm-ht b"); if (hb) hb.textContent = "원문 노트";
+        mm.querySelectorAll(".tgpv-n, .tgpv-z").forEach(function (x) { x.remove(); });
+      }
+      buildSrc(body, info, alive);
+    });
+    return true;
+  }
+
+  /* 12/9 PC 웹: the big source pane beside the phone (tg-pc.js) draws the same 원문 view as the left note */
+  ST.renderSrc = function (body, info) {
+    var tok = {}; body.__srcTok = tok;
+    buildSrc(body, info, function () { return body.__srcTok === tok && body.isConnected; });
+  };
 
   function makeMemo(wcol, pager) {
     var bg = null, el = null, side = null, kind = null, opener = null, state = "closed", alive = 0;
@@ -378,14 +775,41 @@
       bg = h("div", "tgmemo-bg"); bg.setAttribute("aria-hidden", "true");
       el = h("div", "tgmemo tgm-" + kd + " from-" + side);
       el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
-      var tab = kd === "why" ? "왜?" : "원문" + (info.p != null ? " p." + info.p : "");
+      var tab = kd === "why" ? "왜?" : kd === "map" ? "쇼츠맵" : "원문" + (info.p != null ? " p." + info.p : "");
       var file = kd === "src" && ST.fileOf ? ST.fileOf(info.sid) : "";
       var w = kd === "why" ? whyHTML(info) : null;
-      el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : "원문 노트");
+      el.setAttribute("aria-label", kd === "why" ? "왜? 노트" : kd === "map" ? "쇼츠맵" : "원문 노트");
       el.innerHTML = '<div class="tgm-tab">' + esc(tab) + '</div><div class="tgm-head"><button type="button" class="tgm-x" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (side === "l" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7") + '"/></svg></button><div class="tgm-ht"><b>' + esc(kd === "why" ? "왜?" : "원문 노트") + "</b>" + (kd === "why" && w.title ? "<h3>" + esc(w.title) + "</h3>" : file ? '<span class="tgm-file">' + esc(file) + "</span>" : "") + '</div></div><div class="tgm-body"><div class="tgm-in"></div></div>';
       var inner = el.querySelector(".tgm-in");
+      var liveFn = function () { return myAlive === alive && !!el; };
       if (kd === "why") inner.innerHTML = w.html || '<p class="tgm-lock">이 장은 더 볼 설명이 없어요.</p>';
-      else buildSrc(inner, info, function () { return myAlive === alive && !!el; });
+      else if (kd === "map") {
+        /* 12/11 owner: "확인 퀴즈는 왜 넣은거야.. 개념 단어만 좌르륵 깔끔하고 간단하게". One word per row, nothing else. */
+        el.classList.add("tgm-pdf", "tgm-map");
+        var hb0 = el.querySelector(".tgm-ht b"); if (hb0) hb0.textContent = "쇼츠맵";
+        var rows = pager.mapRows ? pager.mapRows() : [];
+        inner.innerHTML = rows.length ? '<ol class="tgmp">' + rows.map(function (r, i) { return '<li class="' + (r.here ? "here" : r.done ? "done" : "") + '"><button type="button" data-j="' + r.j + '"' + (r.here ? ' aria-current="true"' : "") + "><i>" + (i + 1) + "</i><b>" + esc(r.name) + "</b></button></li>"; }).join("") + "</ol>" : '<p class="tgm-lock">아직 볼 수 있는 개념이 없어요.</p>';
+        inner.addEventListener("click", function (e) { var b = e.target.closest("button[data-j]"); if (!b) return; var j = +b.dataset.j; close(); setTimeout(function () { pager.to(j); }, 60); });
+        setTimeout(function () { var n = inner.querySelector("li.here"); if (n && n.scrollIntoView) n.scrollIntoView({ block: "center" }); }, 40);
+      }
+      else {
+        var hd = el.querySelector(".tgm-ht"), chip = h("span", "tgpv-n"), zb = h("button", "tgpv-z", "크게"); zb.type = "button"; zb.setAttribute("aria-label", "크게 보기");
+        var okPdf = false;
+        try { okPdf = buildPdf(inner, info, liveFn, { page: function (n, t) { chip.textContent = "p." + n + (t ? " / " + t : ""); } }); } catch (x) { okPdf = false; }
+        if (okPdf) {
+          el.classList.add("tgm-pdf");
+          var hb = hd && hd.querySelector("b"); if (hb) hb.textContent = "원본 PDF";
+          if (hd) { hd.appendChild(chip); hd.parentNode.appendChild(zb); }
+          var zs = [1, 1.6, 2.3], zi = 0;
+          zb.addEventListener("click", function () {
+            var scb = el.querySelector(".tgm-body"), fy = scb.scrollHeight ? (scb.scrollTop + scb.clientHeight / 2) / scb.scrollHeight : 0;
+            zi = (zi + 1) % zs.length; var pv = inner.querySelector(".tgpv"); if (!pv) return;
+            pv.style.width = (zs[zi] * 100) + "%"; el.classList.toggle("zoomed", zi > 0); zb.textContent = zi === zs.length - 1 ? "원래대로" : zi ? "더 크게" : "크게";
+            scb.scrollTop = Math.max(0, fy * scb.scrollHeight - scb.clientHeight / 2); if (zi) scb.scrollLeft = (scb.scrollWidth - scb.clientWidth) / 2; else scb.scrollLeft = 0;
+          });
+        }
+        else buildSrc(inner, info, liveFn);
+      }
       el.querySelector(".tgm-x").addEventListener("click", function () { close(); });
       inner.addEventListener("click", function (e) {
         var hb = e.target.closest(".tgm-hintbtn");
@@ -404,7 +828,7 @@
       if (reduce()) return "none";
       var sgn = side === "l" ? -1 : 1;
       var x = (sgn * 104 * (1 - p)).toFixed(2) + "%";
-      var r = settle ? sgn * 1.5 : sgn * (4 - 2.5 * p);
+      var r = el && el.classList.contains("tgm-pdf") ? 0 : settle ? sgn * 1.5 : sgn * (4 - 2.5 * p);
       return "translateX(" + x + ") rotate(" + r.toFixed(2) + "deg)";
     }
     function setP(p, anim, dur, ease, settle) {
@@ -485,6 +909,7 @@
       var d = null;
       node.addEventListener("pointerdown", function (e) {
         if (state !== "open" || e.button > 0) return;
+        if (el && el.classList.contains("zoomed") && node === el) return;   /* a zoomed page is dragged sideways to read it */
         d = { x0: e.clientX, y0: e.clientY, t: e.timeStamp, ax: null, lx: e.clientX, lt: e.timeStamp, vx: 0, id: e.pointerId };
         node._drag = false;
       });
@@ -522,6 +947,7 @@
     why: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>',
     save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
     share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v8h14v-8"/></svg>',
+    map: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="6" cy="19" r="2"/><path d="M11 5h9M11 12h9M11 19h9"/></svg>',
     wrong: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>'
   };
 
@@ -575,7 +1001,7 @@
       feed && feed.setAttribute("data-tgrail", g.rail ? "1" : "0");
       if (!info || !memoAllowed(info) || !g.rail) { rail.hidden = true; return g; }
       rail.hidden = false;
-      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기");
+      var html = railBtn("src", "원문", "원문 보기") + railBtn("why", "왜?", "왜? 보기") + railBtn("map", "쇼츠맵", "쇼츠맵 열기");
       if (info.kind === "card") {
         var sv = isSaved(info.sid, info.k, info.ci);
         html += railBtn("save", sv ? "저장됨" : "저장", "카드 저장", ' aria-pressed="' + sv + '"') + railBtn("share", "공유", "공유");
@@ -584,8 +1010,9 @@
       }
       if (rail._html !== html) { rail.innerHTML = html; rail._html = html; }
       rail.style.left = g.railX.toFixed(1) + "px";
-      rail.style.top = (g.top + 40).toFixed(1) + "px";
-      rail.style.height = (g.h - 40).toFixed(1) + "px";
+      rail.style.top = g.railY.toFixed(1) + "px";
+      rail.style.width = g.railW.toFixed(1) + "px";
+      rail.style.height = BB + "px";
       return g;
     }
     function renderInd(i) {
@@ -596,8 +1023,8 @@
       Array.prototype.forEach.call(sc.children, function (s, j) { if (s.dataset.ep === ep) { if (j === i) at = pages.length; pages.push(s.dataset.kind === "quiz" || (s.__tgpage && s.__tgpage.isQuiz) || s.dataset.q === "1" ? "q" : "c"); } });
       if (pages.length < 2) { ind.hidden = true; return; }
       ind.hidden = false;
-      ind.style.left = (g.rail ? g.railX + RAILW / 2 - 3 : g.left + g.w + 2).toFixed(1) + "px";
-      ind.style.top = (g.top + 6).toFixed(1) + "px";
+      ind.style.left = (g.left + g.w - 12).toFixed(1) + "px";
+      ind.style.top = (g.top + g.pt + 14).toFixed(1) + "px";
       if (pages.length > 9) {
         ind.className = "tgind track";
         var th = Math.max(14, 120 / pages.length);
@@ -618,9 +1045,16 @@
       coach = h("div", "tgcoach");
       coach.setAttribute("aria-hidden", "true");
       var html = "";
-      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + (g.top + g.h - 76).toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">왜?</span><span class="tgc-tab r" style="top:' + (g.top + g.h - 76).toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span><span class="tgc-pill" style="top:' + (g.top + g.h - 92).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">← 원문 · 왜? →</span>';
-      else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.top + g.h + 2).toFixed(0) + "px;left:" + (g.railX + RAILW).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
-      html += '<span class="tgc-up" style="top:' + (g.top + g.h - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px"><b>↑</b> 위로 넘기면 다음 장</span>';
+      /* 12/10 a reading card keeps "개념 = 쉬운 설명" on its bottom row, so the two edge tabs sit on the line between its
+         picture band and its story lines (both bands have padding there: nothing is covered) */
+      var tabY = g.top + g.h - g.pb - 76;
+      try {
+        var cap = info.el && info.el.querySelector(".rd-stage + .rd-cap");
+        if (cap) { var cy = cap.getBoundingClientRect().top - wcol.getBoundingClientRect().top; if (cy > g.top + 120 && cy < g.top + g.h - 150) tabY = cy; }
+      } catch (e) {}
+      if (mode !== "button") html += '<span class="tgc-tab l" style="top:' + tabY.toFixed(0) + "px;left:" + g.left.toFixed(0) + 'px">맵</span><span class="tgc-tab r" style="top:' + tabY.toFixed(0) + "px;left:" + (g.left + g.w).toFixed(0) + 'px">원문</span>';
+      else if (g.rail) html += '<span class="tgc-rail" style="top:' + (g.railY - 30).toFixed(0) + "px;left:" + (g.railX + 12).toFixed(0) + 'px">원문·왜?는 여기서 열어요</span>';
+      html += '<span class="tgc-up" style="top:' + (g.full ? tabY - 52 : g.top + g.h - g.pb - 48).toFixed(0) + "px;left:" + (g.left + g.w / 2).toFixed(0) + 'px">' + (ST.noteMode && ST.noteMode() ? "탭하면 다음 장 · <b>↑</b> 다음 개념" : scrollMode() === "concept" ? "탭하면 멈춤 · 꾹 누르면 2배속 · <b>↑</b> 다음 개념" : "<b>↑</b> 위로 넘기거나 탭하면 다음 장") + "</span>";
       coach.innerHTML = html;
       wcol.appendChild(coach);
     }
@@ -654,6 +1088,9 @@
       var prev = idx; idx = i;
       Array.prototype.forEach.call(sc.children, function (s, j) { s.classList.toggle("is-active", j === i); });
       var info = pageInfo(i);
+      ST._feedCur = info ? { kind: info.kind, sid: info.sid, k: info.k } : null;
+      try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: info })); } catch (e) {}
+      try { if (info && info.kind === "card" && info.deck && !info.deck.ex) ST.ccSeen(info.sid, info.deck, info.card); } catch (e) {}
       renderRail(info); renderInd(i);
       if (prev >= 0 && prev !== i) { expAdd("pages"); coachTick("page"); if (memo.isOpen()) memo.close(true); }
       if (prev < 0 || prev !== i) setTimeout(function () { if (alive && idx === i) { showCoach(pageInfo(i)); skipRow(pageInfo(i)); } }, 60);
@@ -664,12 +1101,13 @@
 
     /* ---------- animated move ---------- */
     function ease(t) { /* cubic-bezier(.2,.8,.2,1) approximation */ return 1 - Math.pow(1 - t, 3.2); }
-    function to(i, vel) {
+    function to(i, vel, cut) {
       var n = count(); if (!n) return;
       i = clamp(i, 0, n - 1);
       cancelAnimationFrame(anim);
       var from = sc.scrollTop, target = i * Hh(), dist = target - from;
-      if (Math.abs(dist) < 1 || reduce()) { sc.scrollTop = target; sync(false); return; }
+      /* cut: the next scene of the same concept replaces this one at once, like a cut in an edit (no slide) */
+      if (Math.abs(dist) < 1 || reduce() || cut) { sc.scrollTop = target; sync(false); return; }
       var dur = clamp(Math.abs(dist) / Math.max(Math.abs(vel || 0), 1.6), 200, 360), t0 = performance.now();
       var step = function (now) {
         var t = clamp((now - t0) / dur, 0, 1);
@@ -686,8 +1124,98 @@
       rubAnim = requestAnimationFrame(st);
     }
 
+    /* ---------- 스크롤 = 다음 개념 (experiment, see scrollMode) ----------
+       The app mounts only the page before and after the current one, so the first scene of another concept cannot follow the
+       finger the way the next scene does. The page in view moves with the finger instead, a chip names the concept that is
+       coming, and on release the page leaves and the new concept rises in while it mounts. */
+    function epKey(i) {
+      var s = sc.children[i], dd = s && s.dataset;
+      if (!dd || !dd.ep) return "";
+      var key = (dd.sid || "") + ":" + dd.ep;
+      /* 12/10 owner: a page that teaches several concepts is several shorts. Its cards carry their concept's id, and a
+         scroll turns from one concept to the next (a deck with one concept stays one group, its quiz page included) */
+      try {
+        var pg = s.__tgpage, dk = pg && pg.deck, ids = dk && dk.tge && dk.tge.ids, cc = pg && pg.card && pg.card.tge && pg.card.tge.c;
+        if (ids && ids.length > 1 && cc && cc[0]) key += ":" + cc[0];
+      } catch (e) {}
+      return key;
+    }
+    function isQuizPage(i) {
+      var s = sc.children[i], d = s && s.dataset; if (!d) return false;
+      if (d.kind === "quiz") return true;
+      var pg = s.__tgpage; return d.kind === "card" && !!(pg && pg.card && pg.card.k === "quiz");
+    }
+    function quizDone(i) { try { var inf = pageInfo(i); return !!(inf && inf.answered); } catch (e) { return false; } }
+    function hopTarget(i, dir) {
+      var n = count(), key = epKey(i), j;
+      /* 12/16 (review, "기말 이틀 전 학생"): the next concept waits for this short's quiz. A scroll from a story card stops at
+         the short's own quiz page first (one still to answer); from the quiz it goes on to the next concept. */
+      if (dir > 0 && key && !isQuizPage(i)) { for (var q = i + 1; q < n && epKey(q) === key; q++) if (isQuizPage(q) && !quizDone(q)) return q; }
+      if (dir > 0) { j = i + 1; if (key) while (j < n && epKey(j) === key) j++; return j < n ? j : -1; }
+      j = i; if (key) while (j > 0 && epKey(j - 1) === key) j--;
+      if (j === 0) return i > 0 ? 0 : -1;
+      j--; var k2 = epKey(j); if (k2) while (j > 0 && epKey(j - 1) === k2) j--;
+      return j;
+    }
+    var hint = null;
+    function hopHint(t, dir, prog) {
+      if (t == null || t < 0) { if (hint) { hint.remove(); hint = null; } return; }
+      if (!hint || hint._t !== t) {
+        if (hint) hint.remove();
+        hint = h("div", "tghop " + (dir > 0 ? "dn" : "up")); hint.setAttribute("aria-hidden", "true"); hint._t = t;
+        var inf = pageInfo(t), name = "";
+        if (inf && inf.deck) { var cs = inf.deck.tge && inf.deck.tge.cs; name = (cs && cs[0] && cs[0].name) || plain(inf.deck.title || ""); }
+        else if (inf && inf.kind === "quiz") name = "확인 퀴즈";
+        hint.innerHTML = "<small>" + (dir > 0 ? "↑ 다음 개념" : "↓ 이전 개념") + "</small>" + (name ? "<b>" + esc(name) + "</b>" : "");
+        var g = geom(sc.clientWidth, Hh());
+        hint.style.left = (g.left + g.w / 2).toFixed(1) + "px";
+        if (dir > 0) hint.style.top = (g.top + g.h - g.pb - 64).toFixed(1) + "px"; else hint.style.top = (g.top + g.pt + 14).toFixed(1) + "px";
+        wcol.appendChild(hint);
+      }
+      hint.style.opacity = clamp(prog * 1.4, 0, 1).toFixed(2);
+      hint.classList.toggle("go", prog >= 1);
+    }
+    var hopAnim = 0, hopping = null;
+    function hopEnd() {
+      if (!hopping) return;
+      cancelAnimationFrame(hopAnim); hopAnim = 0;
+      var hp = hopping; hopping = null;
+      rubber = 0; sc.style.transform = ""; sc.style.opacity = "";
+      if (!hp.switched) sc.scrollTop = hp.t * Hh();
+      hopHint(null); sync(false);
+    }
+    function hop(t, dir) {
+      hopEnd(); cancelAnimationFrame(anim); anim = 0; cancelAnimationFrame(rubAnim);
+      var H0 = Hh();
+      if (reduce()) { rubber = 0; sc.style.transform = ""; sc.scrollTop = t * H0; hopHint(null); sync(false); return; }
+      var from = rubber, t0 = performance.now(), OUT = 170, IN = 240;
+      hopping = { t: t, switched: false };
+      var step = function (now) {
+        if (!alive || !hopping) return;
+        var el = now - t0;
+        if (el < OUT) {
+          var p = el / OUT; p = p * p;
+          sc.style.transform = "translateY(" + (from + (-dir * 0.55 * H0 - from) * p).toFixed(1) + "px)"; sc.style.opacity = (1 - p).toFixed(3);
+        } else {
+          if (!hopping.switched) { hopping.switched = true; sc.scrollTop = t * H0; hopHint(null); sync(false); }
+          var q = ease(clamp((el - OUT) / IN, 0, 1)), y2 = dir * 0.26 * H0 * (1 - q);
+          if (q >= 1) { hopping = null; hopAnim = 0; rubber = 0; sc.style.transform = ""; sc.style.opacity = ""; return; }
+          sc.style.transform = "translateY(" + y2.toFixed(1) + "px)"; sc.style.opacity = (0.2 + 0.8 * q).toFixed(3);
+        }
+        hopAnim = requestAnimationFrame(step);
+      };
+      hopAnim = requestAnimationFrame(step);
+    }
+    /* one step of a scroll: a scene, or a whole concept */
+    function scrollStep(dir) {
+      if (scrollMode() !== "concept") { to(cur() + dir); return; }
+      var t = hopTarget(cur(), dir);
+      if (t >= 0) hop(t, dir); else { setRubber(-dir * 22, false); setRubber(0, true); }
+    }
+
     /* ---------- pointer: vertical paging, horizontal memo pull ---------- */
     var d = null, suppress = 0, lastTap = null;
+    var tapT = 0, tapD = 0;
     var IGN = "[data-nopager], input, textarea, select, .setwrap, .tgmemo, .tgmemo-bg, .tsheet, .tge-sheet";
     function scrollableIn(t, dy) {
       for (var e = t; e && e !== sc && e !== wcol; e = e.parentElement) {
@@ -706,7 +1234,7 @@
         d = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, top0: sc.scrollTop, i0: cur(), ax: null, vy: 0, vx: 0, ly: e.clientY, lx: e.clientX, lt: e.timeStamp, id: e.pointerId, t: e.target, hOnly: true };
         return;
       }
-      cancelAnimationFrame(anim); anim = 0;
+      cancelAnimationFrame(anim); anim = 0; hopEnd();
       d = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, top0: sc.scrollTop, i0: cur(), ax: null, vy: 0, vx: 0, ly: e.clientY, lx: e.clientX, lt: e.timeStamp, id: e.pointerId, t: e.target };
       if (Math.abs(d.top0 - d.i0 * Hh()) > 2) d.top0 = sc.scrollTop;
     }
@@ -734,7 +1262,12 @@
         try { sc.setPointerCapture(e.pointerId); } catch (x) {}
         d.dx0 = dx; d.dy0 = dy;
       }
-      if (d.ax === "v") {
+      if (d.ax === "v" && scrollMode() === "concept") {
+        /* the page in view follows the finger; where there is no concept that way it only gives a little */
+        var hdir = dy < 0 ? 1 : -1, ht = hopTarget(d.i0, hdir), Hc = Hh();
+        if (ht < 0) { hopHint(null); setRubber(clamp(0.35 * dy, -0.22 * Hc, 0.22 * Hc), false); }
+        else { setRubber(dy, false); hopHint(ht, hdir, Math.abs(dy) / (snapAt() * Hc)); }
+      } else if (d.ax === "v") {
         var max = (count() - 1) * Hh(), top = d.top0 - dy;
         if (top < 0) { sc.scrollTop = 0; setRubber(Math.min(0.22 * Hh(), 0.35 * -top), false); }
         else if (top > max) { sc.scrollTop = max; setRubber(-Math.min(0.22 * Hh(), 0.35 * (top - max)), false); }
@@ -750,6 +1283,13 @@
       if (dd.ax) suppress = performance.now();
       /* velocity is the average over the last ~100 ms: a finger that stopped before lifting has none */
       if (e.timeStamp - dd.lt > 100) { dd.vy = 0; dd.vx = 0; }
+      if (dd.ax === "v" && scrollMode() === "concept") {
+        var Hc = Hh(), hdir = dy < 0 ? 1 : -1, ht = hopTarget(dd.i0, hdir);
+        var hfast = Math.abs(dd.vy) > 0.45 && Math.sign(dd.vy) === Math.sign(dy) && Math.abs(dy) > 12;
+        if (e.type !== "pointercancel" && ht >= 0 && (Math.abs(dy) > snapAt() * Hc || hfast)) hop(ht, hdir);
+        else { hopHint(null); setRubber(0, true); }
+        return;
+      }
       if (dd.ax === "v") {
         var H0 = Hh(), base = dd.i0, target = base;
         var fast = Math.abs(dd.vy) > 0.45 && Math.sign(dd.vy) === Math.sign(dy) && Math.abs(dy) > 12;
@@ -762,7 +1302,39 @@
       if (dd.ax === "h") { memo.dragEnd(dx, e.type === "pointercancel" ? 0 : dd.vx); return; }
       /* a tap: two taps within 300 ms, <= 12 px apart, not on a control → replay the card's entrance */
       if (dd.hOnly) return;
-      if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail")) { lastTap = null; return; }
+      if (dd.t && dd.t.closest && dd.t.closest("button, a, [role=button], .tgrail > *")) { lastTap = null; return; }   /* the empty strip above the side buttons is screen too (12/11: a double tap on the right edge did nothing) */
+      /* 12/10 owner ("좌우 탭 하면 쇼츠 안에서 이전/다음"): on a text-type scene a tap turns the page, like stories.
+         Right half → next scene, left half → the one before. A scene has no clock, so there is nothing to pause, and
+         scrolling still turns the page too. A long press (reading with a finger down) turns nothing. */
+      var tin = e.type === "pointerup" ? pageInfo(cur()) : null;
+      var tscene = !!(tin && tin.kind === "card" && tin.card && tin.card.tge && tin.card.tge.scene);
+      /* with scroll = next concept a tap is the only way through one concept, so the empty parts of its quiz page turn too */
+      var tquiz = !tscene && scrollMode() === "concept" && !!tin && (tin.kind === "quiz" || tin.kind === "card") && !!tin.el.dataset.ep && !(dd.t && dd.t.closest && dd.t.closest(".opt, .topts, .opts, .tdock, .tres, label"));
+      if ((tscene || tquiz) && ST.pref("tapnav") !== false && e.timeStamp - dd.t0 < 450) {
+        lastTap = null;
+        var box = (tin.el || sc).getBoundingClientRect();
+        var dir0 = e.clientX - box.left >= box.width / 2 ? 1 : -1, t0 = cur() + dir0;
+        var turn = function () {
+          tapT = 0; tapD = 0;
+          if (!alive) return;
+          /* inside one concept a tap is a cut; crossing into another concept is the vertical move of a scroll */
+          if (scrollMode() === "concept" && t0 >= 0 && t0 < count() && epKey(t0) !== epKey(cur())) hop(t0, dir0);
+          else to(t0, 0, scrollMode() === "concept");
+        };
+        /* 12/11 owner: on a playing scene two quick taps on one side jump 5 s (left back, right ahead), so one tap waits
+           a moment to see whether a second one follows. Anywhere else a tap turns at once, as before. */
+        if (tscene && ST.playing && ST.playing() && ST.playSeek) {
+          /* 12/11 owner: "탭 한번 하면 정지". One tap stops the scene where it is and the next tap goes on, like a video.
+             The second of two quick taps on one side undoes that and jumps 5 s. A scene that has finished turns. */
+          if (tapT && tapD === dir0) { clearTimeout(tapT); tapT = 0; tapD = 0; if (ST.playToggle) ST.playToggle(true); ST.playSeek(dir0 * 5); return; }
+          clearTimeout(tapT);
+          if (ST.playToggle && ST.playToggle()) { tapD = dir0; tapT = setTimeout(function () { tapT = 0; tapD = 0; }, 260); return; }
+          turn();
+          return;
+        }
+        turn();
+        return;
+      }
       var now = performance.now();
       if (lastTap && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= 12) {
         lastTap = null;
@@ -791,7 +1363,7 @@
       var since = now - wLast; wLast = now;
       if (wLock) { if (now - wLock > 450 && since > 180) wLock = 0; else return; }
       wAcc += e.deltaY;
-      if (Math.abs(wAcc) >= 40) { var dir = wAcc > 0 ? 1 : -1; wAcc = 0; wLock = now; to(cur() + dir); }
+      if (Math.abs(wAcc) >= 40) { var dir = wAcc > 0 ? 1 : -1; wAcc = 0; wLock = now; scrollStep(dir); }
     }
     wcol.addEventListener("wheel", onWheel, { passive: false });
 
@@ -809,8 +1381,11 @@
       if (sc.hasAttribute("inert")) return;
       if (document.querySelector(".film .setwrap")) return;
       var onBtn = tag === "BUTTON" || tag === "A";
-      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === "j" || (e.key === " " && !e.shiftKey && !onBtn)) { e.preventDefault(); to(cur() + 1); return; }
-      if (e.key === "ArrowUp" || e.key === "PageUp" || e.key === "k" || (e.key === " " && e.shiftKey && !onBtn)) { e.preventDefault(); to(cur() - 1); return; }
+      /* ↑↓ and PageUp / PageDown go with the scroll (a scene, or a concept); Space and j k always turn one page */
+      if (e.key === "ArrowDown" || e.key === "PageDown") { e.preventDefault(); scrollStep(1); return; }
+      if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); scrollStep(-1); return; }
+      if (e.key === "j" || (e.key === " " && !e.shiftKey && !onBtn)) { e.preventDefault(); hopEnd(); to(cur() + 1); return; }
+      if (e.key === "k" || (e.key === " " && e.shiftKey && !onBtn)) { e.preventDefault(); hopEnd(); to(cur() - 1); return; }
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         var info = pageInfo(cur());
         if (!memoAllowed(info)) return;
@@ -825,7 +1400,7 @@
       var bt = e.target.closest(".tgr-b"); if (!bt) return;
       var info = pageInfo(cur()); if (!info) return;
       var act = bt.getAttribute("data-act");
-      if (act === "src" || act === "why") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
+      if (act === "src" || act === "why" || act === "map") { memo.open(act, info, "btn", bt, e.detail === 0); return; }
       if (act === "save" && info.kind === "card") {
         var on = toggleSaved(info);
         rail._html = ""; renderRail(info);
@@ -843,12 +1418,93 @@
         return;
       }
       if (act === "wrong") { location.hash = "#x-" + info.sid; }
+      if (act === "map") openMap(bt);
     });
 
-    function relayout() { idx = -1; sync(true); }
+    /* ---------- 개념맵 (12/9 owner): the whole series as one vertical map; tap a concept to jump to its short ---------- */
+    function mapData() {
+      var eps = [], byEp = {};
+      Array.prototype.forEach.call(sc.children, function (s, j) {
+        var d = s.dataset || {}; if (!d.sid) return;
+        var key = d.sid + ":" + d.k, ep = byEp[key];
+        var deck = ST.feedDeck ? ST.feedDeck(d.sid, +d.k || 0) : null;
+        if (!ep) { ep = byEp[key] = { key: key, title: deck ? plain(deck.title) : "", j: j, cs: deck && deck.tge && deck.tge.cs ? deck.tge.cs : [], at: {}, quiz: -1 }; eps.push(ep); }
+        if (d.kind === "card" && deck) {
+          var card = deck.cards[+d.ci || 0] || {};
+          if (card.k === "quiz" && ep.quiz < 0) ep.quiz = j;
+          ((card.tge && card.tge.c) || []).forEach(function (id) { if (ep.at[id] == null) ep.at[id] = j; });
+        } else if (d.kind === "quiz" && ep.quiz < 0) ep.quiz = j;
+      });
+      return eps;
+    }
+    /* the concept words of the series on screen, in order, each once */
+    function mapRows() {
+      var here = cur(), hi = pageInfo(here), out = [], seen = {};
+      mapData().forEach(function (ep) {
+        if (hi && hi.sid && ep.key.split(":")[0] !== hi.sid) return;
+        ep.cs.forEach(function (c) {
+          var nm = plain(c.name), k = nm.replace(/\s+/g, ""); if (!k || seen[k]) return; seen[k] = 1;
+          out.push({ name: nm, j: ep.at[c.id] != null ? ep.at[c.id] : ep.j });
+        });
+      });
+      var at = 0; out.forEach(function (r, i) { if (r.j <= here) at = i; });
+      out.forEach(function (r, i) { r.here = i === at; r.done = i < at; });
+      return out;
+    }
+    function openMap(from) {
+      var old = wcol.querySelector(".tgmap"); if (old) { old.remove(); return; }
+      var here = cur(), hi = pageInfo(here), eps = mapData().filter(function (ep) { return ep.cs.length && (!hi || !hi.sid || ep.key.split(":")[0] === hi.sid); });
+      var wrap = h("div", "tgmap"); wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-label", "개념맵");
+      var html = '<div class="tgmap-scrim"></div><div class="tgmap-sheet"><div class="tgmap-h"><b>개념맵</b><span>누르면 그 쇼츠로 가요</span><button type="button" class="tgmap-x" aria-label="닫기">✕</button></div><ol class="tgmap-eps">';
+      eps.forEach(function (ep, ei) {
+        var nowEp = here >= ep.j && (!eps[ei + 1] || here < eps[ei + 1].j);
+        html += '<li class="tgmap-ep' + (nowEp ? " now" : "") + '"><button type="button" class="tgmap-et" data-j="' + ep.j + '"><i>' + (ei + 1) + "편</i>" + esc(ep.title || "") + "</button><ol>";
+        ep.cs.forEach(function (c) {
+          var j = ep.at[c.id] != null ? ep.at[c.id] : ep.j;
+          html += '<li class="' + (j < here ? "done" : j === here ? "here" : "") + '"><button type="button" data-j="' + j + '"><span class="dot" aria-hidden="true"></span><b>' + esc(c.name) + (c.w >= 3 ? ' <em>★</em>' : "") + "</b>" + (c.keep ? "<small>" + esc(plain(c.keep)) + "</small>" : "") + "</button></li>";
+        });
+        if (ep.quiz >= 0) html += '<li class="q' + (ep.quiz < here ? " done" : "") + '"><button type="button" data-j="' + ep.quiz + '"><span class="dot" aria-hidden="true"></span><b>확인 퀴즈</b></button></li>';
+        html += "</ol></li>";
+      });
+      html += "</ol></div>";
+      wrap.innerHTML = html;
+      wcol.appendChild(wrap);
+      var close = function () { wrap.remove(); try { from && from.focus({ preventScroll: true }); } catch (x) {} };
+      wrap.addEventListener("click", function (e) {
+        if (e.target.closest(".tgmap-x") || e.target.classList.contains("tgmap-scrim")) { close(); return; }
+        var b = e.target.closest("button[data-j]"); if (!b) return;
+        close(); to(+b.dataset.j);
+      });
+      ["pointerdown", "pointerup", "touchstart", "touchmove", "wheel"].forEach(function (ev) { wrap.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });
+      wrap.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+      setTimeout(function () { var n = wrap.querySelector("li.here button, .tgmap-ep.now button"); if (n) { n.scrollIntoView({ block: "center" }); try { n.focus({ preventScroll: true }); } catch (x) {} } }, 30);
+    }
+
+    function relayout() { idx = -1; sync(true); renderSwitch(); }
     var ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(function () { if (!anim && !d) { var i = idx >= 0 ? idx : cur(); sc.scrollTop = i * Hh(); } relayout(); }) : null;
     if (ro) ro.observe(sc);
-    function onPref(e) { if (e.detail && (e.detail.k === "memo" || e.detail.k === "snap")) { if (memo.isOpen()) memo.close(true); if (coach) { coach.remove(); coach = null; } relayout(); } }
+    /* the switch for trying both scroll ways: shown where the page asks for it (the test build) or with pref scrollsw */
+    var sw = null;
+    function renderSwitch() {
+      if (!scrollSwitchOn()) { if (sw) { sw.remove(); sw = null; } return; }
+      if (!sw) {
+        sw = h("div", "tgsw"); sw.setAttribute("role", "group"); sw.setAttribute("aria-label", "스크롤로 넘기는 것");
+        sw.addEventListener("click", function (e) {
+          var b = e.target.closest("button[data-m]"); if (!b) return;
+          setScrollMode(b.getAttribute("data-m"));
+          ST.toast && ST.toast(scrollMode() === "concept" ? "스크롤하면 다음 개념 · 탭하면 멈춰요" : "스크롤하거나 탭하면 다음 장면으로 넘어가요");
+        });
+        wcol.appendChild(sw);
+      }
+      var m = scrollMode(), g = geom(sc.clientWidth, Hh());
+      var html = "<span>스크롤</span>" + '<button type="button" data-m="scene" aria-pressed="' + (m === "scene") + '">장면씩</button><button type="button" data-m="concept" aria-pressed="' + (m === "concept") + '">개념씩</button>';
+      if (sw._html !== html) { sw.innerHTML = html; sw._html = html; }
+      sw.style.left = (g.left + 10).toFixed(1) + "px"; sw.style.top = (g.top + g.pt + 8).toFixed(1) + "px";
+    }
+    function onPref(e) {
+      if (e.detail && (e.detail.k === "memo" || e.detail.k === "snap")) { if (memo.isOpen()) memo.close(true); if (coach) { coach.remove(); coach = null; } relayout(); }
+      if (e.detail && (e.detail.k === "scroll" || e.detail.k === "scrollsw")) { if (e.detail.k === "scroll") scrollPick = e.detail.v === "concept" ? "concept" : "scene"; hopEnd(); if (coach) { coach.remove(); coach = null; } renderSwitch(); }
+    }
     W.addEventListener("st-pref", onPref);
     function onStat() { if (idx >= 0) { rail._html = ""; renderRail(pageInfo(idx)); } }
     W.addEventListener("st-stat", onStat);
@@ -858,7 +1514,7 @@
 
     function api() {
       return {
-        to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur,
+        mapRows: mapRows, to: to, next: function () { to(cur() + 1); }, prev: function () { to(cur() - 1); }, index: cur, scrollStep: scrollStep,
         info: function () { return pageInfo(cur()); },
         openMemo: function (kd, how, op) { var inf = pageInfo(cur()); if (memoAllowed(inf)) memo.open(kd, inf, how === "chip" ? "btn" : how, op); },
         closeMemo: function () { memo.close(); },
@@ -868,19 +1524,29 @@
       };
     }
     var P = api();
+    /* 12/11 owner ("영상 보듯이 쭉"): the scene player (tg-fun.js) turns the page when a scene has been read out.
+       Inside one concept it is a cut, into another concept it is the move of a scroll. */
+    ST.feedStep = function (dir) {
+      if (!alive || sc.hasAttribute("inert") || memo.isOpen() || hopping) return false;
+      var t0 = cur() + (dir < 0 ? -1 : 1);
+      if (t0 < 0 || t0 >= count()) return false;
+      if (scrollMode() === "concept" && epKey(t0) !== epKey(cur())) hop(t0, dir < 0 ? -1 : 1); else to(t0, 0, epKey(t0) === epKey(cur()));
+      return true;
+    };
     P.destroy = function () {
-      alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf);
+      alive = false; cancelAnimationFrame(anim); cancelAnimationFrame(rubAnim); cancelAnimationFrame(sRaf); cancelAnimationFrame(hopAnim); hopping = null;
+      try { W.dispatchEvent(new CustomEvent("st-feed-page", { detail: null })); } catch (e) {}
       sc.removeEventListener("scroll", onScroll); wcol.removeEventListener("pointerdown", onDown); wcol.removeEventListener("pointermove", onMove);
       wcol.removeEventListener("pointerup", onUp); wcol.removeEventListener("pointercancel", onUp); wcol.removeEventListener("click", onClickCap, true);
       wcol.removeEventListener("wheel", onWheel); document.removeEventListener("keydown", onKey, true);
       W.removeEventListener("st-pref", onPref); W.removeEventListener("st-stat", onStat);
       if (ro) ro.disconnect(); mo.disconnect(); memo.destroy();
-      rail.remove(); ind.remove(); live.remove(); if (coach) coach.remove();
-      sc.removeAttribute("data-tgpager"); sc.style.transform = ""; sc.__pager = null;
+      rail.remove(); ind.remove(); live.remove(); if (coach) coach.remove(); if (hint) hint.remove(); if (sw) sw.remove();
+      sc.removeAttribute("data-tgpager"); sc.style.transform = ""; sc.style.opacity = ""; sc.__pager = null;
     };
     sc.__pager = P;
     /* the bundle's own '↑ 넘기면 다음' hint and progress bar are not used here */
-    requestAnimationFrame(function () { if (alive) sync(true); });
+    requestAnimationFrame(function () { if (alive) { sync(true); renderSwitch(); } });
     return P.destroy;
   };
 
@@ -893,6 +1559,9 @@
       el.innerHTML = "<h3>피드 실험</h3>" +
         '<p class="why">추가 정보 여는 법</p><div class="tgdbg-row">' + chip("memo", "both", "둘 다 · 기본", m === "both") + chip("memo", "swipe", "스와이프만", m === "swipe") + chip("memo", "button", "버튼만", m === "button") + "</div>" +
         '<p class="why">카드 개발 정보 보기</p><div class="tgdbg-row">' + chip("dev", "1", "켬", dv) + chip("dev", "0", "끔", !dv) + "</div>" +
+        '<p class="why">스크롤로 넘기는 것</p><div class="tgdbg-row">' + chip("scroll", "scene", "장면씩 · 기본", scrollMode() === "scene") + chip("scroll", "concept", "개념씩 (장면은 탭)", scrollMode() === "concept") + "</div>" +
+        '<p class="why">장면이 끝나면 저절로 다음 장면</p><div class="tgdbg-row">' + chip("auto", "1", "켬 · 기본", ST.pref("auto") !== false) + chip("auto", "0", "끔", ST.pref("auto") === false) + "</div>" +
+        (ST.voice && ST.voice.kinds ? '<p class="why">목소리</p><div class="tgdbg-row">' + ST.voice.kinds().map(function (x) { return chip("vkind", x.v, x.l, x.on); }).join("") + "</div>" : "") +
         '<p class="why">넘김 기준 (화면 높이)</p><div class="tgdbg-row">' + chip("snap", "0.12", "12%", sn === 0.12) + chip("snap", "0.18", "18%", sn === 0.18) + chip("snap", "0.25", "25%", sn === 0.25) + "</div>" +
         '<div class="tgdbg-row"><button type="button" class="tgdbg-chip" data-g="coach">코치 마크 다시 보기</button><button type="button" class="tgdbg-chip" data-g="reset">숫자 지우기</button></div>' +
         '<dl class="tgdbg-n"><dt>원문 열기</dt><dd>스와이프 ' + e.src.swipe + " · 버튼 " + e.src.btn + " · 키 " + (e.src.key || 0) + "</dd><dt>왜? 열기</dt><dd>스와이프 " + e.why.swipe + " · 버튼 " + e.why.btn + " · 키 " + (e.why.key || 0) + "</dd><dt>넘긴 장</dt><dd>" + e.pages + '</dd></dl><p class="why">이 기기에만 남아요. 어디에도 보내지 않아요.</p>';
@@ -903,6 +1572,9 @@
       if (g === "memo") ST.pref("memo", v);
       else if (g === "dev") ST.pref("dev", v === "1");
       else if (g === "snap") ST.pref("snap", +v);
+      else if (g === "auto") ST.pref("auto", v === "1");
+      else if (g === "vkind") { ST.pref("vkind", v); if (ST.voice && ST.voice.test) ST.voice.test(); }
+      else if (g === "scroll") setScrollMode(v);
       else if (g === "coach") { ls("st.tg.coach.v1", null); ST.toast && ST.toast("다음 카드에서 코치 마크가 다시 나와요"); }
       else if (g === "reset") { ls(EXK, null); }
       draw();

@@ -93,9 +93,13 @@
     var onText = typeof opts.onText === "function" ? opts.onText : null;
     return packImages(opts.images).then(function (images) {
       var body = { input: input, modelTier: opts.modelTier || "default" };
-      // 시험용: 주소에 ?plan=haiku|sonnet (설계), ?make=haiku|sonnet (제작) — 서버는 Sonnet·Haiku만 받는다
+      // 시험용: 주소에 ?plan=haiku|sonnet|gemini (설계), ?make=haiku|sonnet (제작) — 서버는 Opus를 주소로 받지 않는다
       var pick = (body.modelTier === "complex" ? QS.get("plan") : QS.get("make")) || "";
       if (/^(haiku|sonnet)$/.test(pick)) body.model = "claude-" + pick + "-5-5";
+      // 앱이 고른 모델(예: 긴 자료를 나눠 설계하는 Sonnet 3명). 서버는 Sonnet·Haiku만 받고 Opus는 서버 기본값으로 정한다
+      else if (opts.model === "claude-sonnet-5-5" || opts.model === "claude-haiku-5-5") body.model = opts.model;
+      // 시험용: ?plan=gemini 이면 설계를 Gemini로 (서버에 GEMINI_API_KEY가 있을 때만, 없으면 Claude로 그대로)
+      if (body.modelTier === "complex" && pick === "gemini") body.provider = "gemini";
       if (opts.effort) body.effort = opts.effort;
       if (images) body.images = images;
       return nativeFetch(ENDPOINT, {
@@ -150,6 +154,8 @@
       if (signal && signal.aborted) throw cancelled();
       if (st.error) throw err(st.error.code || "upstream_error", st.error.message || "AI 서버 오류");
       if (!st.done) throw err("network_error", "답이 끝나기 전에 연결이 끊겼어요", { text: st.text });
+      /* 12/9: the server says why design did not go to Gemini (no key, or Gemini failed) — shown once per page load */
+      if (st.done.note) { try { console.warn("[설계] " + st.done.note); if (!window.__stGemNote) { window.__stGemNote = 1; var T = window.StudyTok && window.StudyTok.toast; T && T("설계가 Claude로 갔어요 · " + st.done.note); } } catch (e) {} }
       if (st.done.usage && typeof opts.onUsage === "function") try { opts.onUsage(st.done.usage, st.done.model); } catch (e) {}
       return { text: st.text, truncated: !!st.done.truncated, modelApplied: st.done.model, usage: st.done.usage || null };
     }
