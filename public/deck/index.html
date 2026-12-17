@@ -358,6 +358,9 @@ td b{font-weight:800}
 #p10 .rq{font-size:29px;line-height:1.2;padding:10px 4px;display:flex;align-items:flex-end}
 #p10 .ra,#p10 .rl2{font-size:25px;padding:24px 22px}
 #p10 .rt{margin-top:40px;gap:16px}
+#p10 .rt{grid-template-columns:200px repeat(4,1fr);margin-top:70px;gap:22px}
+#p10 .ra{font-size:30px;padding:40px 28px;min-height:250px;display:flex;align-items:center}
+#p10 .rq{font-size:32px}
 </style>
 </head>
 <body>
@@ -596,7 +599,7 @@ td b{font-weight:800}
 
 
 <!-- 레드팀+한계 -->
-<section class="s" id="p10" data-ch="4" data-who="이유림" data-sec="50" data-notes="AI에게 8개 관점으로 우리를 공격시킴 → 55개|사람이 투자자가 물을 4가지로 묶음: 고객 → 대안 → 가치 → 돈|고객: 시험 3일 전 숏폼으로 새는 학부생, 시험 때만 사는 팩. 국내 근거는 아직 해외 조사로 대신|대안: 넘기는 흐름 안에서 퀴즈, 카드마다 원문 인용 페이지. 큰 회사도 같은 기능을 넣을 수 있다는 건 인정|가치: 10초 뒤 답 보기, 다른 AI로 교차 검수해 정답 오류를 고침. 사람이 원문과 대조한 정확도 숫자와 알림은 아직 없음|돈: 원가를 실측해 값을 매김(100쪽 약 1,015원), 파일은 저장 안 함. 지불 의향은 아직 확인 못 함|실제와 가정을 나눠서 말하기">
+<section class="s" id="p10" data-ch="4" data-who="이유림" data-sec="50" data-notes="AI에게 8개 관점으로 우리를 공격시킴 → 55개|사람이 투자자가 물을 4가지로 묶음: 고객 → 대안 → 가치 → 돈|고객: 시험 3일 전 숏폼으로 새는 학부생, 시험 때만 사는 팩|대안: 넘기는 흐름 안에서 퀴즈, 카드마다 원문 인용 페이지|가치: 10초 뒤 답 보기, 다른 AI로 교차 검수해 정답 오류를 고침|돈: 원가를 실측해 값을 매김(100쪽 약 1,015원), 파일은 저장 안 함|실제와 가정을 나눠서 말하기">
   <p class="eb a"><i>Red team.</i> <b>Attack ourselves first.</b></p>
   <div class="row a" style="--d:1;align-items:center;gap:40px">
     <h2 style="flex:1">AI가 낸 공격 <b class="c">55개</b>를,<br><b>투자자가 물을 4가지</b>로 묶었다</h2>
@@ -606,10 +609,8 @@ td b{font-weight:800}
     <div></div><div class="rq a" style="--d:2">누구의 어떤 순간인가</div><div class="rq a" style="--d:3">왜 NotebookLM·<br>ChatGPT 말고</div><div class="rq a" style="--d:4">믿고 끝까지 쓰나</div><div class="rq a" style="--d:5">돈은 누가, 얼마나</div>
     <div class="rh" data-f="1">지금 대응</div>
     <div class="ra" data-f="1">시험 3일 전 숏폼으로 새는 학부생, 시험 때만 사는 팩</div><div class="ra" data-f="1">넘기는 흐름 안에서 퀴즈, 카드마다 원문 인용 페이지 표시</div><div class="ra" data-f="1">10초 뒤 답 보기, 다른 AI로 교차 검수해 정답 오류 고침</div><div class="ra" data-f="1">원가 실측해 값 매김(100쪽 약 1,015원), 파일 저장 안 함</div>
-    <div class="rh" data-f="2" style="color:var(--coral)">아직 남은 것</div>
-    <div class="rl2" data-f="2">국내 근거는 해외 조사로 대신</div><div class="rl2" data-f="2">큰 회사도 같은 기능을 넣을 수 있음</div><div class="rl2" data-f="2">사람이 원문과 대조한 정확도 숫자 없음, 다시 부르는 알림 없음</div><div class="rl2" data-f="2">지불 의향 미확인</div>
   </div>
-  <div class="rl" data-f="3" style="margin:44px 0 0"><span class="chip real">실제</span> AI가 만든 카드·퀴즈 · 출처 있는 시장 숫자 · 경영학부 수업 PDF 시연 <span style="width:24px"></span><span class="chip ass">가정</span> 30·10% 비율 · 사용 패턴 · 손익분기</div>
+  <div class="rl" data-f="2" style="margin:44px 0 0"><span class="chip real">실제</span> AI가 만든 카드·퀴즈 · 출처 있는 시장 숫자 · 경영학부 수업 PDF 시연 <span style="width:24px"></span><span class="chip ass">가정</span> 30·10% 비율 · 사용 패턴 · 손익분기</div>
   <p class="src">레드팀: 1차 “망할 이유 10개”(4개 관점) → 2차 8개 관점 55개 · 교차 검수: PR 39·46 · 보안: 로그인·DB 없음, PDF 서버 저장 안 함, API 키는 서버에만</p>
 </section>
 
