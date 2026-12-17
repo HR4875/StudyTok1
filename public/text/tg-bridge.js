@@ -265,7 +265,7 @@
      JPEG (long side 1400px, quality 0.8, smaller if over the host's per-image cap) and handed to the engine as
      {fig:true, imageBlob}. The engine's existing scan path then sends them as labelled photos ([p.7 그림]) to the plan
      pass and to every batch whose concepts cite them (or reads them into text first when there are more than maxCount). */
-  var FIG = { scan: 40, chars: 150, area: 0.3, areaLow: 0.08, paths: 40, long: 1400, q: 0.8, max: 40 };
+  var FIG = { scan: 40, chars: 150, area: 0.3, areaLow: 0.08, paths: 40, long: 1400, q: 0.8, max: 300 };
   function mulM(m, t) { return [m[0] * t[0] + m[2] * t[1], m[1] * t[0] + m[3] * t[1], m[0] * t[2] + m[2] * t[3], m[1] * t[2] + m[3] * t[3], m[0] * t[4] + m[2] * t[5] + m[4], m[1] * t[4] + m[3] * t[5] + m[5]]; }
   /* {area: share of the page covered by painted images (0..1), paths, imgs} from one page's operator list */
   function measureOps(ol, OPS, pageArea) {
@@ -288,7 +288,9 @@
     var blank = chars < 3 && mz.area < 0.02 && mz.paths <= 5;
     /* a page that is one big image but already carries a full text layer (an OCR'd scan) reads fine as text */
     var ocrScan = mz.area >= 0.85 && chars >= 400;
-    var fig = !blank && !ocrScan && (chars < FIG.scan || mz.area >= FIG.area || (chars < FIG.chars && (mz.area >= FIG.areaLow || mz.paths > FIG.paths)));
+    /* 12/17 owner: "이미지로 읽어야지": any page with a picture, a drawn diagram or a table (images or many vector paths)
+       is also sent as a photo, so labels drawn inside the figure are read. A page of plain text stays text only. */
+    var fig = !blank && !ocrScan && (chars < FIG.chars || mz.area >= FIG.areaLow || mz.paths > FIG.paths);
     return { fig: fig, blank: blank };
   }
   async function imageLimits() {

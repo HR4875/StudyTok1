@@ -402,6 +402,7 @@
   /* a scene card enters the play look: its lines leave the band, one caption line takes their place */
   function dress(sh) {
     if (!sh || !sh._short || !sh._short.scene) return null;
+    if (NOTE) return null;   /* note mode keeps every line of the scene on the card */
     var tx = sh.querySelector(".rd-text");
     if (!tx) return null;
     var now = tx.querySelector(".rd-now");
@@ -428,9 +429,17 @@
   }
 
   var PL = null;
+  /* note mode: studytok-text (the experiment site), or ?note=1 / ?note=0 anywhere */
+  var NOTE = (function () {
+    var q = location.search, v = null;
+    try { if (/[?&]note=1\b/.test(q)) localStorage.setItem("st.note", "1"); else if (/[?&]note=0\b/.test(q)) localStorage.setItem("st.note", "0"); v = localStorage.getItem("st.note"); } catch (e) {}
+    return v ? v === "1" : /^studytok-text/.test(location.hostname);
+  })();
+  ST.noteMode = function () { return NOTE; };
+  if (NOTE) D.documentElement.classList.add("st-note");
   function stopPlay() {
     if (!PL) return;
-    var p = PL; PL = null; p.dead = true; p.clock.clear(); speedMul = 1;
+    var p = PL; PL = null; p.dead = true; p.clock.clear(); if (!fastHold) speedMul = 1;   /* 12/17: a held 2x carries over to the next scene */
     if (p.sh) p.sh.classList.remove("rd-fast", "rd-slow");
     try { if (SS) SS.cancel(); } catch (e) {}
     try { if (TTS && p.tts) TTS.stop(); } catch (e) {}
@@ -528,6 +537,7 @@
   var pendFrac = null;   /* a drag of the bar that ended in another scene: {i: that scene, f: how far into it} */
   var pendSeek = null;   /* a ±5 s jump that crossed into the next or the previous scene: where that scene starts */
   function startPlay(info, from) {
+    if (NOTE) return false;   /* note mode: nothing plays, the page is read */
     var frac = null; if (from && typeof from === "object") { frac = from.f; from = 1; }   /* a place on the bar, as a share of the scene */
     stopPlay(); spk++;
     try { if (SS) SS.cancel(); } catch (e) {}
@@ -535,6 +545,8 @@
     if (!sh || !sh._short || !sh._short.scene) return false;
     var S = sh._short, sc = S.scene;
     var P = PL = { info: info, sh: sh, clock: new Clock(), dead: false, tts: false, step: 0, shown: 0, total: 0 };
+    /* 12/17 owner: "2배속 누르고 있으면 쭉 부드럽게 안 끊기고 가야해": the finger is still down, so this scene starts at 2x */
+    if (speedMul !== 1) { P.clock.k = 1 / speedMul; sh.classList.toggle("rd-fast", speedMul === 2); sh.classList.toggle("rd-slow", speedMul === 0.5); }
     var first = !S.sn || S.sn[0] === 1;
     if (from == null) { var vt = sc.v && (sc.v.type || sc.v.t), CUT = { term: "ding", receipt: "cash", vs: "scratch", bars: "riser", line: "riser", gauge: "riser", donut: "riser", stamp: "boom", quote: "shutter", cast: "shutter", eq: "tada" }; sfxPlay(first ? "swish" : CUT[vt] || "whoosh"); }
     var voice = voOn() && canSpeak();
@@ -813,7 +825,7 @@
     return true;
   };
   /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
-  var speedMul = 1, fastEnd = 0;
+  var speedMul = 1, fastEnd = 0, fastHold = false;
   function fastPlay(k) {
     k = k === 2 || k === 0.5 ? k : 1;
     var P = PL; if (!P || P.dead || speedMul === k) return;
@@ -832,9 +844,9 @@
     /* planning lead 12/3 (Reels 식): 오른쪽 아래 꾹 = 빨리, 왼쪽 아래 꾹 = 느리게. owner 12/9: 오른쪽 위도 2배속 */
     /* 12/11 owner: "탭 하면 정지로 바꿨으니, 화면 전체 어디든 꾹 누르면 2배속" */
     if (e.target.closest(".rd-bar")) return;
-    holdT = setTimeout(function () { if (!PL || PL.tog || PL.drag) return; fastPlay(2); }, 320);
+    holdT = setTimeout(function () { if (!PL || PL.tog || PL.drag) return; fastPlay(2); fastHold = speedMul === 2; }, 320);
   }, { capture: true, passive: true });
-  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { fastEnd = Date.now(); if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
+  ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); fastHold = false; if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { fastEnd = Date.now(); if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
   /* the play bar is dragged like a video's: inside this scene it lands on the story line at that time, in another scene
      it opens that scene (the feed moves one scene per step) */
   var scrub = null;
@@ -890,6 +902,9 @@
       setTimeout(function () { if (cur === info) mountVo(info); }, 0);
       dressAround(info);
       var scene = info.kind === "card" && info.card && info.card.k !== "quiz" && info.card.k !== "hook" && info.card.k !== "recap";
+      /* 12/17 owner (StudyTok Text): "영상 형식이 아니라, 텍스트로 0.1초만에 좌르륵 … 시험 내용을 썰 형식으로 정리한 노트".
+         In note mode a scene is never played as captions: its whole text stands at once and a tap turns the page. */
+      if (NOTE) { speak(""); if (info.kind === "card") onCard(info); return; }
       if (scene) {
         /* the card may mount a beat after the page event */
         var tries = 0, kick = function () { if (cur !== info) return; dressAround(info); var ps = pendSeek; if (ps == null && pendFrac) { var s0 = shortOf(info), n0 = s0 && s0._short && s0._short.sn ? s0._short.sn[0] : 1; if (n0 === pendFrac.i) ps = { f: pendFrac.f }; } if (startPlay(info, ps == null ? undefined : ps)) { pendSeek = null; if (ps && typeof ps === "object") pendFrac = null; return; } if (tries++ < 10) setTimeout(kick, 120); else if (voOn()) speak(scriptOf(info)); };

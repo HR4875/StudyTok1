@@ -2817,6 +2817,22 @@
   }
   /* what a page call is given: the cleaned text and, for a picture page, its photo. One place, so the page's writer
      (pagePass) and the tail check (skipPass) always look at the same thing. */
+  /* 12/17 owner (품질경영 p.3·p.5: 그래프·도식 한 장뿐인 쪽이 "배울 내용 없음"으로 통째로 빠졌는데 시험에 나왔다): a page that is a
+     figure, or has little text beside a picture, is never skipped for "nothing to learn"; only a cover, contents, a blank or
+     an end page is. */
+  function figKeep(pg, img, why) {
+    if (/목차|차례|표지|빈 ?쪽|간지|감사|참고문헌|끝|Q ?& ?A|질문/.test(String(why || ''))) return false;
+    return !!(img || (pg && (pg.fig || (pg.chars | 0) < 150)));
+  }
+  /* 「terms」 written in a page answer's facts that its shown parts (title, open, scenes, quiz) never say */
+  function missingTerms(raw) {
+    if (!raw || typeof raw !== 'object') return [];
+    const want = []; (Array.isArray(raw.facts) ? raw.facts : []).forEach((f) => { String(f || '').replace(/「([^」]{1,16})」/g, (m, t) => { t = t.trim(); if (t && want.indexOf(t) < 0) want.push(t); return m; }); });
+    if (!want.length) return [];
+    const sq = (x) => String(x || '').replace(/[\s「」=*]/g, '');
+    const shown = sq(JSON.stringify([raw.hook, raw.title, raw.open, raw.scenes, raw.quiz, raw.keep]));
+    return want.filter((t) => shown.indexOf(sq(t)) < 0).slice(0, 6);
+  }
   async function pageGiven(o, sample) {
     const pg = normPages([o.page])[0];
     if (!pg) throw { code: 'no_text', message: '읽을 쪽이 없어요' };
@@ -2876,7 +2892,8 @@
     let raw;
     try { raw = await askJSON(sample, P.pageSkip({ n: pg.n, title: o.title || '', text: text.slice(0, SKIP_TEXT), hasImage: !!img, cut: text.length > SKIP_TEXT }), po); }
     catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
-    const why = raw && typeof raw.skip === 'string' ? clampR(plainR(raw.skip), 16) : (raw && raw.skip === true ? '배울 내용이 없는 쪽' : '');
+    let why = raw && typeof raw.skip === 'string' ? clampR(plainR(raw.skip), 16) : (raw && raw.skip === true ? '배울 내용이 없는 쪽' : '');
+    if (why && figKeep(pg, img, why)) why = '';
     return { page: pg.n, skip: why, usage: meter };
   }
   /** pagePass({page:{n,text,imageBlob?,fig?}, title, seed?, near?:{prev,next}, prior?:[titles already written], learned?:["개념 = 쉬운 말" of earlier pages], formulas?:[formulas earlier pages taught], rep?, signal, fresh?, fix?, onPart?, taken?, given?, slots?, keepLint?}) -> {page, skip? | data, usage, raw?}
@@ -3007,8 +3024,15 @@
         }
       }
     } catch (e) { if (e && typeof e === 'object' && !e.usage) { try { e.usage = meter; } catch (x) { /* frozen */ } } throw e; }
+    if (data.skip && figKeep(pg, img, data.skip) && !o.fix) throw { code: 'bad_math', message: '용어 빠짐: 이 쪽은 그림·도식에 시험에 나올 내용이 있다. 건너뛰지 말고 그림 속 이름표를 모두 다룬다', usage: meter };
     if (data.skip) return { page: pg.n, skip: data.skip, usage: meter };
     if (data.lint && !o.fix && !o.keepLint && !taken()) throw { code: 'bad_math', message: data.lint, usage: meter };
+    /* 12/17 owner (품질경영 p.3: 인질·사도·테러리스트·용병이 시험에 나왔는데 쇼츠에는 용병만): every 「term」 the writer listed in
+       facts must appear somewhere in the story it shows. A term that never does sends the page back once, like a wrong sum. */
+    if (!o.fix && !taken() && !data.brief) {
+      const miss = missingTerms(raw);
+      if (miss.length) throw { code: 'bad_math', message: '용어 빠짐: ' + miss.join(', '), usage: meter };
+    }
     const out = { page: pg.n, data, usage: meter };
     if (live || given) out.raw = { head: headOf(raw), scenes: arr(raw.scenes).slice(0, 8) };
     return out;
