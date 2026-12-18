@@ -363,31 +363,41 @@ td b{font-weight:800}
 #p10 .rq{font-size:32px}
 
 /* 아키텍처 */
-#parch h2{font-size:76px}
-#parch .aflow{display:grid;grid-template-columns:1fr 60px 1fr 60px 1.55fr 60px 1fr;align-items:stretch;margin-top:46px}
-#parch .ast{background:var(--gray,#F2F4F7);border-radius:30px;padding:28px 28px 26px;display:flex;flex-direction:column;gap:11px}
-#parch .ast.ai{background:#EAF2FC}
-#parch .an{display:flex;align-items:center;gap:14px;font-size:21px;font-weight:800;color:var(--blue);letter-spacing:.3px}
-#parch .an span{width:40px;height:40px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:22px}
-#parch .ast h3{margin:2px 0 4px;font-size:38px;font-weight:850;letter-spacing:-1.2px;color:var(--ink)}
-#parch .ast p{margin:0;font-size:24px;line-height:1.42;color:var(--body);font-weight:550}
-#parch .ast p b{color:var(--ink);font-weight:800}
-#parch .aic{height:80px;display:flex;align-items:center}
-#parch .aarr{display:flex;align-items:center;justify-content:center}
-#parch .aarr svg{width:50px;height:50px}
-#parch .aduo{display:flex;flex-direction:column;gap:12px;margin-top:2px}
-#parch .am{background:#fff;border-radius:20px;padding:16px 20px;border:2px solid #9CC0FA}
-#parch .at{font-size:19px;font-weight:800;color:var(--blue);letter-spacing:.3px}
-#parch .ak{font-size:29px;font-weight:850;letter-spacing:-.8px;margin:2px 0 4px;color:var(--ink)}
-#parch .am p{font-size:22px}
-#parch .adown{display:flex;justify-content:center}#parch .adown svg{width:34px;height:34px}
-#parch .adec{display:grid;grid-template-columns:1fr 60px 1fr 60px 1.55fr 60px 1fr;margin-top:22px}
-#parch .ad{border-top:4px solid var(--ink);padding-top:14px}
-#parch .ah{font-size:19px;font-weight:800;color:var(--mute);letter-spacing:.4px;margin-bottom:6px}
-#parch .av{font-size:26px;font-weight:800;line-height:1.35;letter-spacing:-.6px;color:var(--ink)}
-#parch .av em{font-style:normal;color:var(--blue)}
-#parch .aso{display:flex;align-items:center;gap:22px;margin-top:auto;font-size:34px;font-weight:700}
-#parch .aso span{flex:none;font-size:21px;font-weight:800;color:#fff;background:var(--ink);border-radius:999px;padding:8px 18px}
+#parch .ar3{flex:1;display:grid;grid-template-columns:520px 120px 1fr 120px 470px;align-items:center;margin-top:10px}
+#parch .z{display:flex;flex-direction:column;align-items:center}
+#parch .zl{margin:26px 0 0;font-size:40px;font-weight:800;letter-spacing:-1px;color:var(--ink)}
+#parch .zl em{font-style:normal;color:var(--blue)}
+#parch .zs{margin:10px 0 0;font-size:28px;font-weight:700;color:var(--body);display:flex;align-items:center;gap:12px}
+#parch .adot{width:16px;height:16px;border-radius:50%;background:var(--blue);display:inline-block;animation:rbp 1s ease-in-out infinite}
+#parch .pdfs{position:relative;width:480px;height:480px}
+#parch .pdfs img{position:absolute;left:50%;top:50%;width:330px;margin:-117px 0 0 -165px;border-radius:8px;background:#fff;box-shadow:0 14px 34px -12px rgba(10,40,90,.35),0 0 0 1px #DDE3EA;transform:translate(var(--x),var(--y)) rotate(var(--r))}
+.cur#parch .pdfs img{animation:pdfin .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.35s + var(--k)*.09s)}
+@keyframes pdfin{from{opacity:0;transform:translate(calc(var(--x) - 60px),calc(var(--y) + 40px)) rotate(0deg)}}
+#parch .rbs{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 18px}
+#parch .rb{display:flex;flex-direction:column;align-items:center;color:#C9D1DB}
+#parch .rb svg{width:78px;height:88px}
+#parch .rb .eye{fill:#fff}#parch .rb .ant{fill:#C9D1DB}
+#parch .rb b{font-size:17px;font-weight:800;color:#A7B0BA;margin-top:2px}
+#parch .rb.on{color:var(--blue)}#parch .rb.on .ant{fill:#FFD43B}#parch .rb.on .eye{fill:#FFD43B}#parch .rb.on b{color:var(--blue)}
+.cur#parch .rb{animation:rbin .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.8s + var(--i)*.05s)}
+.cur#parch .rb.on svg{animation:rbw .9s ease-in-out infinite;animation-delay:calc(var(--i)*.15s)}
+@keyframes rbin{from{opacity:0;transform:scale(.4)}}
+@keyframes rbw{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes rbp{50%{opacity:.25}}
+#parch .aflw{width:120px;height:40px;overflow:visible}
+#parch .aflw path{fill:none;stroke:var(--blue);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+#parch .aflw path:first-child{stroke-dasharray:14 12}
+.cur#parch .aflw path:first-child{animation:flw .8s linear infinite}
+@keyframes flw{to{stroke-dashoffset:-26}}
+#parch .phs{position:relative;width:440px;height:470px}
+#parch .phs .ph{position:absolute;width:200px;top:30px}
+#parch .phs .ph:nth-child(1){left:0;transform:rotate(-7deg)}
+#parch .phs .ph:nth-child(2){left:120px;top:0;z-index:2}
+#parch .phs .ph:nth-child(3){left:240px;transform:rotate(7deg)}
+.cur#parch .phs .ph{animation:phin .55s cubic-bezier(.2,.8,.2,1) both}
+.cur#parch .phs .ph:nth-child(1){animation-delay:1.5s}.cur#parch .phs .ph:nth-child(2){animation-delay:1.75s}.cur#parch .phs .ph:nth-child(3){animation-delay:2s}
+@keyframes phin{from{opacity:0;translate:0 60px}}
+@media (prefers-reduced-motion:reduce){.cur#parch *{animation:none!important}}
 /* 감사 */
 #pthx{align-items:center;justify-content:center;text-align:center}
 #pthx .ty{font-size:150px;font-weight:850;letter-spacing:-5px;margin:0;line-height:1.1}
@@ -540,54 +550,17 @@ td b{font-weight:800}
 </section>
 
 <!-- 아키텍처 -->
-<section class="s" id="parch" data-ch="3" data-who="지현우" data-sec="45" data-notes="시연 전에 뒤에서 무엇이 도는지 한 장으로|1 폰: PDF 글자는 폰 안에서 뽑는다, 파일은 서버로 안 보냄|2 서버(Vercel): API 키는 서버에만, IP당 하루 150회|3 AI: Opus가 한 번 설계, Haiku가 개념마다 10개 동시에 제작|4 폰: 만들어지는 대로 도착, 퀴즈 → 3장 뒤 → 1·3·7일 복습|(클릭) 아래 줄은 사람이 정한 것: 저작권, 보안, 비용, 로그인 없음|한 줄: AI는 속도, 비용·보안·저작권은 우리가 정함">
+<section class="s" id="parch" data-ch="3" data-who="지현우" data-sec="45" data-notes="시연 전에 뒤에서 무엇이 도는지 그림 한 장으로|왼쪽: 실제 강의 PDF(공급사슬관리 9강, 47쪽)를 그대로 넣는다|가운데: 쪽마다 AI 에이전트(로봇)가 하나씩 붙는다. 먼저 쪽마다 개념을 세고, 개념 하나에 쇼츠 한 편으로 설계|파란 로봇 5대가 동시에 대본·그림·퀴즈를 만든다(Haiku 5.5), 나머지는 차례를 기다림|오른쪽: 만들어지는 대로 폰에 쇼츠가 도착|기술 질문 오면: PDF는 폰 안에서 글자만 뽑고 서버에 저장 안 함, API 키는 서버에만, IP당 하루 150회">
   <p class="eb a"><i>Architecture.</i> <b>어떻게 돌아가나</b></p>
   <h2 class="a" style="--d:1">PDF 한 개가 <b>숏폼</b>이 되기까지</h2>
-<div class="aflow">
- <div class="a ast" style="--d:2">
-  <div class="an"><span>1</span>내 폰 · 브라우저</div>
-  <div class="aic"><svg width="56" height="80" viewBox="0 0 56 80"><rect x="3" y="3" width="50" height="74" rx="10" fill="#fff" stroke="#191F28" stroke-width="4"/><rect x="13" y="18" width="30" height="5" rx="2" fill="#0A5FC4"/><rect x="13" y="29" width="24" height="5" rx="2" fill="#9CC0FA"/><rect x="13" y="40" width="28" height="5" rx="2" fill="#9CC0FA"/><rect x="13" y="51" width="20" height="5" rx="2" fill="#9CC0FA"/></svg></div>
-  <h3>자료 읽기</h3>
-  <p>PDF·워드·사진을 고르면 <b>폰 안에서</b> 쪽마다 글자를 뽑아요 (pdf.js)</p>
-  <p>그림 위주 쪽만 그림으로 보내요</p>
- </div>
- <div class="a aarr" style="--d:3"><svg viewBox="0 0 52 52"><path d="M6 26h34M28 13l13 13-13 13" fill="none" stroke="#0A5FC4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
- <div class="a ast" style="--d:4">
-  <div class="an"><span>2</span>우리 서버 · Vercel</div>
-  <div class="aic"><svg width="80" height="76" viewBox="0 0 80 76"><rect x="4" y="4" width="72" height="30" rx="8" fill="#fff" stroke="#191F28" stroke-width="4"/><rect x="4" y="42" width="72" height="30" rx="8" fill="#fff" stroke="#191F28" stroke-width="4"/><circle cx="20" cy="19" r="5" fill="#0A5FC4"/><circle cx="20" cy="57" r="5" fill="#0A5FC4"/><rect x="34" y="16" width="30" height="6" rx="3" fill="#9CC0FA"/><rect x="34" y="54" width="30" height="6" rx="3" fill="#9CC0FA"/></svg></div>
-  <h3>문지기</h3>
-  <p><b>API 키는 서버에만</b> 두고 AI를 대신 불러요</p>
-  <p>한 사람(IP)당 하루 150회까지</p>
- </div>
- <div class="a aarr" style="--d:5"><svg viewBox="0 0 52 52"><path d="M6 26h34M28 13l13 13-13 13" fill="none" stroke="#0A5FC4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
- <div class="a ast ai" style="--d:6">
-  <div class="an"><span>3</span>AI · 두 단계로 나눠 만들기</div>
-  <div class="aduo">
-   <div class="am"><div class="at">설계 · 한 번</div><div class="ak">Claude Opus 5.5</div><p>자료 전체를 읽고 개념을 나눠요</p></div>
-   <div class="adown"><svg viewBox="0 0 34 34"><path d="M17 4v22M8 18l9 9 9-9" fill="none" stroke="#0A5FC4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-   <div class="am"><div class="at">제작 · 개념마다, 10개 동시에</div><div class="ak">Claude Haiku 5.5</div><p>카드 글 · SVG 그림 · 퀴즈를 만들어요 (큰 자료는 Sonnet 5.5)</p></div>
+  <div class="ar3">
+    <div class="z a" style="--d:2"><div class="pdfs"><img src="img/pdf9-p22.jpg" alt="" style="--r:-8deg;--x:-70px;--y:110px;--k:0"><img src="img/pdf9-p20.jpg" alt="" style="--r:6deg;--x:60px;--y:95px;--k:1"><img src="img/pdf9-p19.jpg" alt="" style="--r:-5deg;--x:-60px;--y:-10px;--k:2"><img src="img/pdf9-p18.jpg" alt="" style="--r:7deg;--x:70px;--y:-25px;--k:3"><img src="img/pdf9-p17.jpg" alt="" style="--r:-4deg;--x:-40px;--y:-125px;--k:4"><img src="img/pdf9-p13.jpg" alt="" style="--r:3deg;--x:40px;--y:-140px;--k:5"></div><p class="zl">원본 PDF <em>47쪽</em></p></div>
+    <div class="a" style="--d:4"><svg class="aflw" viewBox="0 0 140 40"><path d="M4 20H118" /><path class="hd" d="M104 6l16 14-16 14"/></svg></div>
+    <div class="z a" style="--d:5"><div class="rbs"><div class="rb on" style="--i:0"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.13</b></div><div class="rb on" style="--i:1"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.14</b></div><div class="rb on" style="--i:2"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.15</b></div><div class="rb on" style="--i:3"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.16</b></div><div class="rb on" style="--i:4"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.17</b></div><div class="rb" style="--i:5"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.18</b></div><div class="rb" style="--i:6"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.19</b></div><div class="rb" style="--i:7"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.20</b></div><div class="rb" style="--i:8"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.21</b></div><div class="rb" style="--i:9"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.22</b></div><div class="rb" style="--i:10"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.23</b></div><div class="rb" style="--i:11"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.24</b></div><div class="rb" style="--i:12"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.25</b></div><div class="rb" style="--i:13"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.26</b></div><div class="rb" style="--i:14"><svg viewBox="0 0 64 72"><line x1="32" y1="4" x2="32" y2="14" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle class="ant" cx="32" cy="5" r="5"/><rect x="8" y="14" width="48" height="34" rx="12" fill="currentColor"/><circle class="eye" cx="23" cy="31" r="6"/><circle class="eye" cx="41" cy="31" r="6"/><rect x="16" y="52" width="32" height="18" rx="7" fill="currentColor"/><rect x="2" y="54" width="10" height="12" rx="5" fill="currentColor"/><rect x="52" y="54" width="10" height="12" rx="5" fill="currentColor"/></svg><b>p.27</b></div></div><p class="zl">쪽마다 <em>AI 에이전트</em></p><p class="zs"><i class="adot"></i>5대가 동시에 설계하고 만든다</p></div>
+    <div class="a" style="--d:7"><svg class="aflw" viewBox="0 0 140 40"><path d="M4 20H118" /><path class="hd" d="M104 6l16 14-16 14"/></svg></div>
+    <div class="z a" style="--d:8"><div class="phs"><div class="ph"><img src="img/shorts-hook.jpg" alt=""></div><div class="ph"><img src="img/shorts-card.jpg" alt=""></div><div class="ph"><img src="img/shorts-scm.jpg" alt=""></div></div><p class="zl">개념마다 <em>쇼츠 1편</em></p></div>
   </div>
- </div>
- <div class="a aarr" style="--d:7"><svg viewBox="0 0 52 52"><path d="M6 26h34M28 13l13 13-13 13" fill="none" stroke="#0A5FC4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
- <div class="a ast" style="--d:8">
-  <div class="an"><span>4</span>다시 내 폰</div>
-  <div class="aic"><svg width="56" height="80" viewBox="0 0 56 80"><rect x="3" y="3" width="50" height="74" rx="10" fill="#191F28"/><rect x="11" y="14" width="34" height="40" rx="5" fill="#fff"/><path d="M28 72V60M22 65l6-6 6 6" fill="none" stroke="#FFD43B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-  <h3>넘기고 · 풀고</h3>
-  <p>만들어지는 대로 <b>바로 도착</b> (스트리밍)</p>
-  <p>숏폼 피드 → 바로 퀴즈 → 오답 3장 뒤 → 1·3·7일 복습</p>
-  <p>읽어 주는 목소리는 서버 음성, 안 되면 폰 음성</p>
- </div>
-</div>
-
-<div class="adec" data-f="1">
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av">파일은 <em>서버로 안 보냄</em><br>저작권 · 개인정보 부담을 줄임</div></div><div></div>
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av">키 노출 · 호출 폭주를<br><em>서버에서 막음</em></div></div><div></div>
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av">비싼 모델은 <em>설계만</em>, 싼 모델이 <em>대량 제작</em><br>100쪽에 약 1,000원 (실측)</div></div><div></div>
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av"><em>로그인 · DB 없음</em><br>기록은 이 폰에만</div></div>
-</div>
-
-<div class="aso a" style="--d:9"><span>한 줄</span>AI는 속도를 맡고, 비용 · 보안 · 저작권은 우리가 정했습니다</div>
-  <p class="src">기준: StudyTok 저장소 README (12/16) · 동시 10개: PR 36 · 원가: Claude 콘솔 잔액 실측, 100쪽 $0.70 ≈ 1,015원</p>
+  <p class="src">원본: 공급사슬관리 9강 PDF(47쪽, 저장소 public/text/test/9.pdf) · 동시 5개: tg-bridge.js(12/11 결정) · 설계 Opus 5.5, 제작 Haiku 5.5 (README)</p>
 </section>
 
 <!-- 9 시연 -->
@@ -643,7 +616,7 @@ td b{font-weight:800}
 </section>
 
 <!-- 11 AI 협업 -->
-<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: 문제 → 해결 → 결과, 네 가지 고생|비용: Opus로 설계·구현하니 쇼츠 1편 147원, 목표는 10원 → 디자인 템플릿을 미리 만들고 제작은 Haiku로 → 1편 약 3원|시간: PDF를 다 읽어야 첫 편이 나옴 → 쪽마다 AI 작가를 붙여 10명이 동시에(한 명 약 3원이라 가능) → 실제 PDF로 20초에 6편|기능: 쪽 단위라 한 쪽에 몰린 개념이 빠짐 → 개념부터 세고 개념마다 1편 → 개념 하나 = 쇼츠 하나, 빠짐없이|재미: AI 냄새, 템플릿 때문에 다 똑같음 → 템플릿은 그래프·표에만, 설명은 개념마다 맞춤 → 재미는 사람이 직접 보고 판단|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
+<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: 문제 → 해결 → 결과, 네 가지 고생|비용: Opus로 설계·구현하니 쇼츠 1편 147원, 목표는 10원 → 디자인 템플릿을 미리 만들고 제작은 Haiku로 → 1편 약 3원|시간: PDF를 다 읽어야 첫 편이 나옴 → 쪽마다 AI 작가를 붙여 5명이 동시에(한 명 약 3원이라 가능, 12/10엔 10명 → 발표용으로 5명 고정) → 실제 PDF로 20초에 6편|기능: 쪽 단위라 한 쪽에 몰린 개념이 빠짐 → 개념부터 세고 개념마다 1편 → 개념 하나 = 쇼츠 하나, 빠짐없이|재미: AI 냄새, 템플릿 때문에 다 똑같음 → 템플릿은 그래프·표에만, 설명은 개념마다 맞춤 → 재미는 사람이 직접 보고 판단|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
   <p class="eb a"><i>AI collaboration.</i> <b>Generate, then decide.</b></p>
   <h2 class="a" style="--d:1">AI가 만들고, <b>우리가 고르고 버렸다</b></h2>
   <div class="sc3 sc4">
@@ -659,7 +632,7 @@ td b{font-weight:800}
       <p class="sct">시간</p>
       <div class="sa"><p class="sl">문제</p><p>PDF를 다 읽어야<br>첫 편이 나옴</p></div>
       <div class="sdn"></div>
-      <div class="sq"><p class="sl">해결</p><p>쪽마다 AI 작가,<br>10명이 동시에</p></div>
+      <div class="sq"><p class="sl">해결</p><p>쪽마다 AI 작가,<br>5명이 동시에</p></div>
       <div class="sdn"></div>
       <div class="so2"><p class="sl">결과</p><p>20초에 6편</p></div>
     </div>
