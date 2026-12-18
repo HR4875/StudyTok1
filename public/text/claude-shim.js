@@ -82,8 +82,54 @@
     });
   }
 
+  /* 12/18 발표 끝: 새로 만들기를 닫는다. 누르면 "Claude 콘솔 크레딧이 부족해요" 안내만 띄우고 AI를 부르지 않는다.
+   * 예시 채널·미리 만든 쇼츠는 그대로 볼 수 있다. 서버(/api/text/sample 등)도 같은 이유로 402를 돌려준다 (middleware.ts). 다시 열려면 CLOSED = false */
+  var CLOSED = true;
+  var CREDIT_MSG = "Claude 콘솔 크레딧이 부족해서 지금은 새 숏폼을 만들 수 없어요";
+  function creditNotice() {
+    try {
+      if (document.getElementById("st-credit")) return;
+      if (!document.getElementById("st-credit-css")) {
+        var css = document.createElement("style");
+        css.id = "st-credit-css";
+        css.textContent = "#st-credit{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(17,24,39,.55)}" +
+          "#st-credit .box{width:100%;max-width:360px;background:#fff;color:#191f28;border-radius:22px;padding:26px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.25);font-family:var(--f-body,Pretendard,system-ui,-apple-system,sans-serif);text-align:center}" +
+          "#st-credit .ic{font-size:34px;line-height:1;margin-bottom:12px}#st-credit h3{margin:0 0 8px;font-size:19px;font-weight:800;line-height:1.35;word-break:keep-all}" +
+          "#st-credit p{margin:0 0 18px;font-size:15px;line-height:1.55;color:#4e5968;word-break:keep-all}" +
+          "#st-credit button{width:100%;border:0;border-radius:14px;padding:14px 0;font-size:16px;font-weight:700;background:#3182f6;color:#fff;cursor:pointer;font-family:inherit}";
+        document.head.appendChild(css);
+      }
+      var o = document.createElement("div");
+      o.id = "st-credit";
+      o.setAttribute("role", "alertdialog");
+      o.setAttribute("aria-modal", "true");
+      o.innerHTML = '<div class="box"><div class="ic">🪫</div><h3>Claude 콘솔 크레딧이 부족해요</h3>' +
+        '<p>그래서 지금은 새 숏폼을 만들 수 없어요.<br>예시 채널과 미리 만든 쇼츠는 계속 볼 수 있어요.</p><button type="button">확인</button></div>';
+      var close = function () { if (o.parentNode) o.parentNode.removeChild(o); };
+      o.addEventListener("click", function (e) { if (e.target === o || e.target.tagName === "BUTTON") close(); });
+      document.body.appendChild(o);
+      var b = o.querySelector("button");
+      if (b) b.focus();
+    } catch (e) {}
+  }
+  if (CLOSED) {
+    window.__stCreditClosed = true;
+    // 만들기 버튼은 React가 받기 전에 가로챈다 (document 캡처 단계가 React 루트보다 먼저)
+    document.addEventListener("click", function (e) {
+      var t = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!t || t.disabled || t.closest("#st-credit")) return;
+      var label = (t.textContent || "").replace(/\s+/g, " ").trim();
+      if (/숏폼 만들기$/.test(label) || label === "다시 시도하기") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        creditNotice();
+      }
+    }, true);
+  }
+
   function sample(input, opts) {
     opts = opts || {};
+    if (CLOSED) { creditNotice(); return Promise.reject(err("upstream_error", CREDIT_MSG)); }
     var signal = opts.signal;
     if (signal && signal.aborted) return Promise.reject(cancelled());
     if (typeof input !== "string") {
