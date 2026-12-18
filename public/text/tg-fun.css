@@ -99,6 +99,7 @@
 .tge .short.rd-short.rd-play.fit .rd-in { transform: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .tge .short.rd-short.rd-play .rd-in { transform: none !important; } }
 .tge .short.rd-short.rd-fast .card::after { content: "2배속 ▶▶"; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 13px/1 system-ui, sans-serif; pointer-events: none; }
+.tge .short.rd-short.rd-fast3 .card::after { content: "3배속 ▶▶▶"; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 13px/1 system-ui, sans-serif; pointer-events: none; }
 .tge .short.rd-short.rd-slow .card::after { content: "0.5배속"; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font: 800 13px/1 system-ui, sans-serif; pointer-events: none; }
 
 /* 12/11 목소리 비교 (ST.voice.compare) */

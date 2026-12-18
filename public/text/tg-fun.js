@@ -546,7 +546,7 @@
     var S = sh._short, sc = S.scene;
     var P = PL = { info: info, sh: sh, clock: new Clock(), dead: false, tts: false, step: 0, shown: 0, total: 0 };
     /* 12/17 owner: "2배속 누르고 있으면 쭉 부드럽게 안 끊기고 가야해": the finger is still down, so this scene starts at 2x */
-    if (speedMul !== 1) { P.clock.k = 1 / speedMul; sh.classList.toggle("rd-fast", speedMul === 2); sh.classList.toggle("rd-slow", speedMul === 0.5); }
+    if (speedMul !== 1) { P.clock.k = 1 / speedMul; sh.classList.toggle("rd-fast", speedMul >= 2); sh.classList.toggle("rd-fast3", speedMul === 3); sh.classList.toggle("rd-slow", speedMul === 0.5); }
     var first = !S.sn || S.sn[0] === 1;
     if (from == null) { var vt = sc.v && (sc.v.type || sc.v.t), CUT = { term: "ding", receipt: "cash", vs: "scratch", bars: "riser", line: "riser", gauge: "riser", donut: "riser", stamp: "boom", quote: "shutter", cast: "shutter", eq: "tada" }; sfxPlay(first ? "swish" : CUT[vt] || "whoosh"); }
     var voice = voOn() && canSpeak();
@@ -827,13 +827,13 @@
   /* hold the right edge, top or bottom (owner 12/9: "오른쪽 상단 꾹 누르면 2배속 … 오른쪽 아래도"): twice as fast while held */
   var speedMul = 1, fastEnd = 0, fastHold = false;
   function fastPlay(k) {
-    k = k === 2 || k === 0.5 ? k : 1;
+    k = k === 2 || k === 3 || k === 0.5 ? k : 1;
     var P = PL; if (!P || P.dead || speedMul === k) return;
     P.clock.scale(speedMul / k);
     speedMul = k;
-    P.sh.classList.toggle("rd-fast", k === 2); P.sh.classList.toggle("rd-slow", k === 0.5);
+    P.sh.classList.toggle("rd-fast", k >= 2); P.sh.classList.toggle("rd-fast3", k === 3); P.sh.classList.toggle("rd-slow", k === 0.5);
     try { if (P.audio) P.audio.playbackRate = (P.audio._base || 1) * k; } catch (e) {}
-    try { if (P.tts && TTS && TTS.setRate) TTS.setRate(Math.max(0.7, Math.min(1.5, rate() * (k === 2 ? 1.2 : k === 0.5 ? 0.6 : 1)))); } catch (e) {}
+    try { if (P.tts && TTS && TTS.setRate) TTS.setRate(Math.max(0.7, Math.min(1.5, rate() * (k === 3 ? 1.4 : k === 2 ? 1.2 : k === 0.5 ? 0.6 : 1)))); } catch (e) {}
   }
   /* hold to pause, like a short: a finger (or the mouse) resting on the scene for a moment freezes it until it lifts */
   var holdT = 0;
@@ -844,7 +844,9 @@
     /* planning lead 12/3 (Reels 식): 오른쪽 아래 꾹 = 빨리, 왼쪽 아래 꾹 = 느리게. owner 12/9: 오른쪽 위도 2배속 */
     /* 12/11 owner: "탭 하면 정지로 바꿨으니, 화면 전체 어디든 꾹 누르면 2배속" */
     if (e.target.closest(".rd-bar")) return;
-    holdT = setTimeout(function () { if (!PL || PL.tog || PL.drag) return; fastPlay(2); fastHold = speedMul === 2; }, 320);
+    /* 12/18 owner: "화면 절반 위쪽 꾹 누르면 3배속" — upper half 3x, lower half 2x as before */
+    var mul = fy < 0.5 ? 3 : 2;
+    holdT = setTimeout(function () { if (!PL || PL.tog || PL.drag) return; fastPlay(mul); fastHold = speedMul === mul; }, 320);
   }, { capture: true, passive: true });
   ["pointerup", "pointercancel"].forEach(function (ev) { D.addEventListener(ev, function () { clearTimeout(holdT); fastHold = false; if (PL && PL.held) pausePlay(false); if (speedMul !== 1) { fastEnd = Date.now(); if (PL) fastPlay(1); else speedMul = 1; } }, { capture: true, passive: true }); });
   /* the play bar is dragged like a video's: inside this scene it lands on the story line at that time, in another scene
