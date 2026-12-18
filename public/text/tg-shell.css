@@ -305,3 +305,15 @@ html[data-theme="dark"] .toss .film .setsheet .glabel { color: #9E9EA4; }
 .thome.fresh .tgdrop { flex: 1 1 200px; min-height: 150px; display: flex; flex-direction: column; }
 .thome.fresh .tgdrop-in { flex: 1 1 auto; min-height: 0 !important; height: auto !important; }
 .thome.fresh .thlinks { flex: none; text-align: center; margin-top: auto !important; }
+
+/* 12/18 owner: "홈 화면에 홈, 채널, 복습, 오답노트 ui가 화면 맨 아래에 요금제 아래에 고정되게" — on a phone the first
+   home was taller than the screen (the subject list came after 요금제 and the tab pill sat over it). Now the home is one
+   screen tall, the subject list sits above 요금제 and scrolls inside itself, 요금제 is the last line, and the tab pill is
+   fixed under it at the very bottom. */
+#app:not([data-fixed-frame]) .film .thome.fresh { height: 100vh !important; height: 100dvh !important; min-height: 0 !important; max-height: 100dvh; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
+#app:not([data-fixed-frame]) .film .thome.fresh > .thvid { flex: 0 1 240px !important; min-height: 0 !important; }
+#app:not([data-fixed-frame]) .film .thome.fresh > .tgdrop { flex: 0 0 auto !important; }
+#app:not([data-fixed-frame]) .film .thome.fresh > .tghch { order: 1 !important; flex: 0 1 auto !important; min-height: 112px !important; overflow-y: auto !important; margin-top: 10px !important; }
+#app:not([data-fixed-frame]) .film .thome.fresh > .thlinks { order: 2 !important; margin-top: 6px !important; }
+/* a short phone (SE, 700px or less): the example strip gives its room to the upload box and the subject list */
+@media (max-height: 760px) { #app:not([data-fixed-frame]) .film .thome.fresh > .thvid { display: none !important; } }
