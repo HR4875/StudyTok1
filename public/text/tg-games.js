@@ -276,13 +276,13 @@
     var s;
     function hx() { return clamp(Math.round(env.W * 0.12), 34, 56); }
     var self = {
-      id: 'A', name: '개념 러너', rule: '점프로 책을 넘고, 맞는 개념을 잡아요',
-      hint: ['탭하면 점프, 꾹 누르면 더 높이 · 아래로 밀면 숙여요', '스페이스·↑로 점프 (꾹 누르면 더 높이) · ↓로 숙여요'],
+      id: 'A', name: '개념 러너', rule: '책을 넘고, 날아오는 걸 피해요. 점점 빨라져요',
+      hint: ['탭하면 점프, 공중에서 한 번 더 탭하면 이단 점프 · 공중에서 아래로 밀면 내려찍기', '스페이스·↑ 점프, 공중에서 한 번 더 이단 점프 · 공중에서 ↓ 내려찍기'],
       score: 0, over: false,
       reset: function () {
         s = { t: 0, dist: 0, jy: 0, vy: 0, air: false, hold: false, fast: false, jumpAt: -9, jumpBy: '', buf: -1,
           duckKey: false, duckPtr: false, duckUntil: -1, lives: 3, bonus: 0, inv: -1, fx: {}, shake: -1, flash: -1, end: -1, ang: 0,
-          gap: 0, obs: [], coins: [], items: [], far: [], wantItem: false, nextItem: 12, nextQuiz: 8, clue: null, clueAt: 0,
+          gap: 0, obs: [], coins: [], items: [], far: [], wantItem: false, nextItem: 12, nextQuiz: Infinity, clue: null, clueAt: 0, dj: false, slam: false,
           gate: null, say: null, combo: 0 };
         s.gap = (170 + 0.12 * env.W) * 1.2;
         for (var i = 0; i < 4; i++) addShelf(i === 0 ? rnd(0, 40) : s.far[s.far.length - 1].x + s.far[s.far.length - 1].w + rnd(30, 100));
@@ -303,7 +303,12 @@
       update: update, draw: draw
     };
     function jump(by) {
-      if (s.air) { if (s.vy < 0 && s.jy < 30) { s.buf = s.t + 0.15; s.jumpBy = by; } return; }
+      if (s.air) {
+        /* 12/18 owner: 이단 점프. 공중에서 한 번 더 누르면 한 번 더 뛰어요 (땅 바로 위에서 내려오는 중이면 착지 뒤 점프로 받아 둬요) */
+        if (!s.dj && !(s.vy < 0 && s.jy < 30)) { s.dj = true; s.vy = V0 * 0.88; s.jumpAt = s.t; s.fast = false; s.slam = false; env.burst(hx() + HW / 2, GY - s.jy, 6); return; }
+        if (s.vy < 0 && s.jy < 30) { s.buf = s.t + 0.15; s.jumpBy = by; }
+        return;
+      }
       s.air = true; s.vy = V0; s.jumpAt = s.t; s.jumpBy = by; s.fast = false; s.duckUntil = -1; s.duckPtr = false; s.duckKey = false;
     }
     function duck(src) {
@@ -311,7 +316,7 @@
       if (s.air) {
         /* 손가락으로 아래로 민 거라면 방금 누른 점프는 취소해요 */
         if (src === 'ptr' && s.jumpBy === 'ptr' && s.t - s.jumpAt < 0.2) { s.jy = 0; s.vy = 0; s.air = false; }
-        else { s.fast = true; s.hold = false; s.vy = Math.min(s.vy, -240); }
+        else { s.fast = true; s.slam = true; s.hold = false; s.vy = Math.min(s.vy, -1100); }
       }
       if (src === 'key') s.duckKey = true;
       else { s.duckPtr = true; s.duckUntil = s.t + 0.5; }
@@ -324,7 +329,8 @@
     }
     function hit2(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
     function speed() {
-      var k = 1 + Math.min(0.7, s.t / 130);
+      /* 12/18 owner: 구글 공룡처럼 점점 빨라져요 (2분쯤에 두 배 반까지) */
+      var k = 1 + Math.min(1.5, s.t / 80);
       if (s.clue || (s.gate && !s.gate.done)) k *= 0.85;
       if (itemOn(s, 'slow')) k *= 0.65;
       return (170 + 0.12 * env.W) * k * env.pace;
@@ -356,14 +362,14 @@
       var r = Math.random(), band = s.t > 20 && r < 0.2 ? 'high' : r < 0.62 ? 'head' : 'low';
       var kind = Math.random() < 0.5 ? 'plane' : 'pencil', w = kind === 'plane' ? 40 : 54, h = kind === 'plane' ? 20 : 14;
       var bottom = band === 'head' ? GY - 24 : band === 'low' ? GY - 6 : GY - 74;
-      s.obs.push({ kind: kind, x: x, y: bottom - h, w: w, h: h, vx: 34, band: band, ph: rnd(0, 6) });
+      s.obs.push({ kind: kind, x: x, y: bottom - h, w: w, h: h, vx: kind === 'pencil' ? rnd(60, 140) : 34, band: band, ph: rnd(0, 6) });
       return w;
     }
     function chipW(text) { env.g.font = '800 17px ' + FB; return Math.min(env.W * 0.5, env.g.measureText(text).width + 28); }
     function coin(x, y) { var it = env.pool.pick(); s.coins.push({ x: x, y: y, w: chipW(it.w), word: it.w, got: false, ph: rnd(0, 6) }); }
     function spawn(W, v) {
       var x0 = W + 12, r = Math.random(), width;
-      if (s.t > 6 && r < 0.27) width = flyer(x0);
+      if (s.t > 4 && r < 0.27 + Math.min(0.15, s.t / 400)) width = flyer(x0);
       else if (s.t > 14 && r < 0.42 && v * 0.36 - 12 > 60) {
         /* 붙어 있는 두 더미: 한 번에 넘을 수 있는 너비만 (꾹 누르면 더 여유 있게) */
         var span = v * 0.36 - 12, a = stack(x0, 'low', rnd(22, 28)), gp = clamp(span - a.w - 26, 14, 40), b = stack(x0 + a.w + gp, 'low', rnd(22, 26));
@@ -400,7 +406,8 @@
         var gr = s.fast ? G * 2.2 : (s.hold && s.vy > 0 && s.t - s.jumpAt < HOLD) ? GH : G;
         s.vy -= gr * dt; s.jy += s.vy * dt;
         if (s.jy <= 0) {
-          s.jy = 0; s.vy = 0; s.air = false; s.fast = false;
+          if (s.slam) { s.shake = s.t + 0.18; env.burst(X + HW / 2, GY, 10); }
+          s.jy = 0; s.vy = 0; s.air = false; s.fast = false; s.dj = false; s.slam = false;
           if (s.buf > s.t) { s.buf = -1; jump(s.jumpBy); }
         }
       }
@@ -488,6 +495,12 @@
           var shrink = ob.kind === 'stack' ? 3 : 4;
           if (!hit2(hb, { x: ob.x + shrink, y: ob.y + 3, w: ob.w - shrink * 2, h: ob.h - 4 })) continue;
           knock(ob);
+          /* 내려찍기로 책 더미 위를 찍으면 부서지고 점수, 다시 튀어 올라요 */
+          if (s.slam && ob.kind === 'stack' && hb.y + hb.h <= ob.y + 16) {
+            var sp = 20 * mult(); s.bonus += sp; s.slam = false; s.fast = false; s.vy = V0 * 0.7; s.dj = false;
+            env.burst(ob.x + ob.w / 2, ob.y, 14); env.float(ob.x + ob.w / 2, ob.y - 20, '쾅! +' + sp, 'sun'); s.shake = s.t + 0.15;
+            continue;
+          }
           if (itemOn(s, 'shield')) { env.burst(ob.x, ob.y + ob.h / 2, 10); env.float(X + 20, hb.y - 16, '방패로 막았어요', 'blue'); continue; }
           s.lives--; s.inv = s.t + 1.4; s.shake = s.t + 0.3; s.flash = s.t + 0.25; s.combo = 0;
           env.burst(X + HW / 2, hb.y + hb.h / 2, 12);
@@ -503,9 +516,17 @@
       var by = o.y + o.h;
       for (var k = 0; k < o.books.length; k++) {
         var bk = o.books[k]; by -= bk.h;
-        g.fillStyle = bk.c; rr(g, o.x + bk.dx, by, bk.w, bk.h - 1, 3); g.fill();
-        g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(o.x + bk.dx + 4, by + 2, 3, bk.h - 5);
-        g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillRect(o.x + bk.dx + bk.w - 5, by + 2, 3, bk.h - 5);
+        var bx = o.x + bk.dx, bw = bk.w, bh = bk.h - 1;
+        /* 표지 · 책등 띠 · 종이 단면 · 그림자: 책 더미처럼 보이게 */
+        g.fillStyle = 'rgba(0,0,0,0.18)'; rr(g, bx + 2, by + 2, bw, bh, 3); g.fill();
+        g.fillStyle = bk.c; rr(g, bx, by, bw, bh, 3); g.fill();
+        g.fillStyle = '#FFF8E7'; g.fillRect(bx + bw - 7, by + 2, 5, bh - 4);
+        g.strokeStyle = 'rgba(160,140,110,0.6)'; g.lineWidth = 1; g.beginPath();
+        for (var pl = by + 4; pl < by + bh - 2; pl += 2.5) { g.moveTo(bx + bw - 7, pl); g.lineTo(bx + bw - 2, pl); }
+        g.stroke();
+        g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(bx + 3, by + 2, bw - 12, 2);
+        if (bh >= 9) { g.fillStyle = 'rgba(255,215,0,0.85)'; g.fillRect(bx + 6, by + bh / 2 - 1.5, Math.max(6, bw * 0.35), 3); }
+        g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(bx, by + bh - 2, bw - 7, 2);
       }
     }
     function drawPlane(g, o) {

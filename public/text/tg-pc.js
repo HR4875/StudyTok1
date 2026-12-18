@@ -19,8 +19,17 @@
     if (on) { ensurePane(); render(cur, true); }
     try { if (typeof renderTop === "function") renderTop(cur); } catch (e) {}
     /* the 모바일/PC 웹 switch sits in the source pane's header in PC 웹 (one window), and floats bottom-left otherwise */
+    fitPhone();
     if (sw) { var host = on && head ? head : D.body; if (sw.parentNode !== host) host.appendChild(sw); sw.classList.toggle("in-h", !!(on && head)); }
   }
+  /* 12/17: zoom the 390×844 shorts column to fit the window (see tg-pc.css). Leaves the PDF pane at least 420px. */
+  function fitPhone() {
+    var ph = D.getElementById("phone"); if (!ph) return;
+    if (!D.documentElement.classList.contains("pcweb")) { ph.style.removeProperty("--pz"); return; }
+    var z = Math.min((W.innerHeight - 32) / 844, (W.innerWidth - 32 - 420) / 390);
+    ph.style.setProperty("--pz", String(Math.max(0.4, Math.round(z * 1000) / 1000)));
+  }
+  W.addEventListener("resize", fitPhone);
   var sw = null;
   function mountSwitch() {
     sw = D.createElement("div");

@@ -188,3 +188,15 @@ html[data-theme="dark"] .tgsc-dd { background: rgba(255, 255, 255, .08); box-sha
 .tgsc-hd .tgsc-dd { margin-left: auto; align-self: flex-start; margin-top: 6px; } .tgsc-hd .tgsc-ht { min-width: 0; }
 .tgsc .tgsc-more input[type="file"][hidden], .tgsc input[type="file"][hidden] { display: none !important; }
 .tghch-i .st.ex { padding: 6px 10px; border-radius: 999px; background: var(--t-line, #F2F4F6); color: var(--t-sub, #8B95A1); font-weight: 600; }
+
+/* 12/17 owner (아이폰 사파리 첫 화면: "글씨 다 짤리고 난리도 아니네"): on a short screen (Safari's bars take ~170 px) the
+   first screen no longer squeezes every block into one screen height, where they overlapped and cut text. Each block
+   keeps its own size and the page scrolls; the tab bar stays on top. */
+@media (max-height: 780px) {
+  html:not(.pcweb) .thome.fresh, html:not(.pcweb) .thome.fresh:has(> .tghch) { height: auto !important; max-height: none !important; overflow: visible !important; padding-bottom: 120px !important; }
+  html:not(.pcweb) .thome.fresh > *, html:not(.pcweb) .thome.fresh .thvid, html:not(.pcweb) .thome.fresh .tgdrop, html:not(.pcweb) .thome.fresh:has(> .tghch) > .tghch, html:not(.pcweb) .thome.fresh:has(> .tghch) > .thvid { flex: none !important; }
+  html:not(.pcweb) .thome.fresh .thvid { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  html:not(.pcweb) .thome.fresh .tgdrop-in { flex: none !important; }
+  html:not(.pcweb) .thome.fresh > .tghch { max-height: none !important; overflow: visible !important; -webkit-mask-image: none !important; mask-image: none !important; }
+  html:not(.pcweb) .film > .wrap:has(> .thome.fresh) { height: auto !important; min-height: 100% !important; }
+}

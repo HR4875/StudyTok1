@@ -115,3 +115,23 @@
 .film .wcol > .tgtop:focus-visible { outline: 3px solid #4C9AFF; outline-offset: -3px; }
 .film .wcol.tgmemo-open > .tgtop { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .film .wcol > .tgtop .tgtop-in { transition: none !important; } }
+
+/* 12/17 owner: "오른쪽 쇼츠 부분 … 확대 축소 해도 문제 없어야해". The column used to lay itself out again at every window
+   height (125% zoom and up squeezed the home screen until its parts overlapped). Now the shorts column is always laid out
+   as one iPhone 14 screen (390×844) and the whole column is zoomed to fit the window (tg-pc.js sets --pz), so it looks
+   the same at every browser zoom and window size. */
+@media (min-width: 1100px) {
+  html.pcweb #phone { flex: none !important; width: 390px !important; height: 844px !important; max-height: none !important; min-width: 0 !important; max-width: none !important; aspect-ratio: auto !important; zoom: var(--pz, 1); }
+}
+/* inside the zoomed column a viewport unit no longer means "the screen": the parts that used one use the column's height (--fh) */
+@media (min-width: 1100px) {
+  html.pcweb #phone .thome.fresh:has(> .tghch) { max-height: var(--fh, 844px); }
+  html.pcweb #phone .film .xpsheet { height: calc(var(--fh, 844px) * .62); }
+  html.pcweb #phone .tgm-pimg { max-height: calc(var(--fh, 844px) * .62); }
+  html.pcweb #phone .tgu[data-open] .tgu-drawer { max-height: var(--tgu-max, calc(var(--fh, 844px) * .5)); }
+  html.pcweb #phone .tgvc-sheet { max-height: calc(var(--fh, 844px) * .82); }
+}
+/* the 디버그 button sat over the shorts column's tab bar at 150% zoom: in PC 웹 it goes bottom-left, over the PDF pane's corner */
+@media (min-width: 1100px) {
+  html.pcweb .sd-open { right: auto; left: 28px; top: auto; bottom: 28px; }
+}

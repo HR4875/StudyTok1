@@ -1,0 +1,90 @@
+/* StudyTok Text: blog view (tg-blog.js). One episode = one article that scrolls like a page. */
+.tgb { position: absolute; inset: 0; z-index: 90; display: flex; flex-direction: column; background: #0F0D1A; color: #F4F2FF; font-family: "Wanted Sans Variable", "Pretendard Variable", system-ui, sans-serif; }
+.tgb-top { flex: none; display: flex; align-items: center; gap: 6px; height: 54px; padding: 0 6px; background: rgba(15, 13, 26, .92); border-bottom: 1px solid rgba(255, 255, 255, .06); position: relative; z-index: 3; }
+.tgb .tgb-ic { width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.tgb-ic svg { width: 24px; height: 24px; }
+.tgb-ic:active { background: rgba(255, 255, 255, .08); }
+.tgb-ch { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; color: inherit; text-decoration: none; }
+.tgb-av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; background: linear-gradient(135deg, #7C5CFF, #FF6FB1); }
+.tgb-ch b { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgb-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-behavior: smooth; }
+.tgb-art { padding: 0 0 150px; }
+.tgb-head { padding: 26px 22px 14px; }
+.tgb-hook { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: #FFD84D; }
+.tgb-head h1 { margin: 0; font-size: 27px; line-height: 1.28; font-weight: 800; letter-spacing: -.02em; }
+.tgb-meta { margin: 10px 0 0; font-size: 13px; color: rgba(244, 242, 255, .55); }
+
+/* a scene, laid flat: picture, then its lines; no headline row, no play bar, no repeated summary box */
+.tgb-sec { padding: 6px 0 4px; }
+.tgb-card, .tgb-card .tge, .tgb-card .tgew { position: static !important; height: auto !important; min-height: 0 !important; width: 100% !important; transform: none !important; }
+.tgb .tge .short { position: relative !important; inset: auto !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; background: none !important; display: block !important; transform: none !important; }
+.tgb .tge .short .tge-pile, .tgb .tge .short .card { position: static !important; height: auto !important; min-height: 0 !important; max-height: none !important; overflow: visible !important; display: block !important; padding: 0 !important; background: none !important; box-shadow: none !important; border: 0 !important; transform: none !important; }
+.tgb .tge .short .z-body, .tgb .tge .short .rd-body { position: static !important; height: auto !important; min-height: 0 !important; display: block !important; overflow: visible !important; }
+.tgb .tge .rd-head, .tgb .tge .z-title, .tgb .tge .rd-intro, .tgb .tge .rd-bar, .tgb .tge .tgsrc, .tgb .tge .swipe-hint, .tgb-sec .rd-sum { display: none !important; }
+.tgb .tge .rd-stage { position: relative !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 8px 16px; padding: 14px 12px; border-radius: 18px; background: rgba(255, 255, 255, .045); overflow: hidden; }
+.tgb .tge .rd-in { transform: none !important; }
+.tgb .tge .rd-mid, .tgb .tge .rd-cap { position: static !important; height: auto !important; min-height: 0 !important; display: block !important; padding: 0 !important; background: none !important; }
+.tgb .tge .rd-text { position: static !important; display: block !important; height: auto !important; padding: 10px 24px 6px !important; text-align: left !important; }
+.tgb .tge .rd-text .ln { display: block; margin: 0 0 7px; font-size: 17.5px !important; line-height: 1.6 !important; font-weight: 600; text-align: left !important; letter-spacing: -.01em; }
+.tgb .tge .rd-text .ln.t-small { font-size: 14px !important; opacity: .65; }
+.tgb .tge .rd-text .ln.t-red, .tgb .tge .rd-text .ln[data-a=slam] { font-size: 20px !important; font-weight: 800; }
+
+/* pop in as it scrolls into view: about 0.1 s, in reading order */
+.tgb-in { opacity: 0; transform: translateY(14px); }
+.tgb-in.tgb-on { opacity: 1; transform: none; transition: opacity 120ms ease-out, transform 140ms cubic-bezier(.2, .9, .3, 1); }
+.tgb-in.tgb-on .rd-text .ln { animation: tgb-ln 140ms cubic-bezier(.2, .9, .3, 1) both; }
+.tgb-in.tgb-on .rd-text .ln:nth-child(2) { animation-delay: 25ms; }
+.tgb-in.tgb-on .rd-text .ln:nth-child(3) { animation-delay: 50ms; }
+.tgb-in.tgb-on .rd-text .ln:nth-child(4) { animation-delay: 75ms; }
+.tgb-in.tgb-on .rd-text .ln:nth-child(n+5) { animation-delay: 100ms; }
+@keyframes tgb-ln { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tgb-in, .tgb-in.tgb-on { opacity: 1; transform: none; transition: none; } .tgb-in.tgb-on .rd-text .ln { animation: none; } }
+
+/* the end: the line to keep, the quiz, the next episode */
+.tgb-keep { margin: 10px 0 18px; padding: 14px 16px; border-radius: 16px; background: rgba(255, 216, 77, .09); border: 1px solid rgba(255, 216, 77, .35); }
+.tgb-kk { margin: 0 0 4px; display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: rgba(244, 242, 255, .6); }
+.tgb-kk i { font-style: normal; }
+.tgb-kh { margin: 0 0 3px; font-size: 19px; font-weight: 800; color: #FFD84D; }
+.tgb-kd { margin: 0; font-size: 15.5px; line-height: 1.55; }
+.tgb-end { padding: 10px 16px 0; }
+.tgb-quiz { margin: 8px 0 18px; padding: 18px 16px; border-radius: 20px; background: #1B1830; border: 1px solid rgba(124, 92, 255, .35); }
+.tgb-qk { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: #A995FF; }
+.tgb-quiz h2 { margin: 0 0 14px; font-size: 18px; line-height: 1.45; font-weight: 800; }
+.tgb .tgb-opt { display: flex; gap: 10px; align-items: flex-start; width: 100%; margin: 0 0 8px; padding: 12px 13px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 14px; background: rgba(255, 255, 255, .04); color: inherit; font: inherit; font-size: 15px; line-height: 1.45; text-align: left; cursor: pointer; }
+.tgb-opt i { font-style: normal; color: #A995FF; font-weight: 800; }
+.tgb-opt.ok { border-color: #3DDC97; background: rgba(61, 220, 151, .14); }
+.tgb-opt.no { border-color: #FF5C7A; background: rgba(255, 92, 122, .14); }
+.tgb-quiz.done .tgb-opt:not(.ok):not(.no) { opacity: .5; }
+.tgb-why { margin: 10px 0 0; font-size: 14.5px; line-height: 1.55; color: rgba(244, 242, 255, .85); }
+.tgb-why b { color: #FFD84D; margin-right: 4px; }
+.tgb .tgb-next { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 16px 18px; border: 0; border-radius: 18px; background: linear-gradient(135deg, #7C5CFF, #B05CFF) !important; color: #fff !important; font: inherit; text-align: left; cursor: pointer; }
+.tgb-next span { font-size: 12.5px; font-weight: 700; opacity: .8; }
+.tgb-next b { font-size: 17px; font-weight: 800; }
+
+/* share and save: hollow icons over the page, bottom right, see-through */
+.tgb-fab { position: absolute; right: 12px; bottom: 22px; z-index: 4; display: flex; flex-direction: column; gap: 12px; }
+.tgb .tgb-f { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .32); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); cursor: pointer; opacity: .82; }
+.tgb-f svg { width: 25px; height: 25px; }
+.tgb-f:active { transform: scale(.92); }
+
+/* settings, from the top right */
+.tgb-sheet { position: absolute; inset: 0; z-index: 6; }
+.tgb-sheet-bg { position: absolute; inset: 0; background: rgba(0, 0, 0, .35); }
+.tgb-sheet-in { position: absolute; top: 52px; right: 10px; min-width: 210px; padding: 6px; border-radius: 16px; background: #221F38; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.tgb .tgb-sheet-in button { display: block; width: 100%; padding: 12px 14px; border: 0; border-radius: 10px; background: none; color: #F4F2FF; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.tgb-sheet-in button:active { background: rgba(255, 255, 255, .08); }
+
+/* the feed's own bottom buttons and rail are not used in blog view */
+html.st-blog .film .watch.feed .tgrail, html.st-blog .film .watch.feed .tgdock, html.st-blog .film .watch.feed .tgbar { visibility: hidden; }
+
+/* older card-style shorts (the example channels): their own white card, in the flow */
+.tgb .tgb-classic .tgb-card { width: auto !important; margin: 8px 14px; border-radius: 20px; overflow: hidden; background: #fff; }
+.tgb .tgb-classic .tge .short { background: #fff !important; color: #191F28; padding: 14px 4px 10px !important; }
+.tgb .tgb-classic .tge .short .z-foot, .tgb .tgb-classic .tge .short .s-foot { display: none !important; }
+
+/* the page as read: every fact the writer took off the page, picture labels included */
+.tgb-facts { margin: 10px 0 18px; padding: 16px 16px 8px; border-radius: 16px; background: rgba(124, 92, 255, .1); border: 1px solid rgba(124, 92, 255, .4); }
+.tgb-fk { margin: 0 0 10px; font-size: 14px; font-weight: 800; color: #C9BCFF; }
+.tgb-facts ul { margin: 0; padding: 0 0 0 18px; }
+.tgb-facts li { margin: 0 0 9px; font-size: 15.5px; line-height: 1.55; }
+.tgb-facts li b { color: #FFD84D; font-weight: 800; }
