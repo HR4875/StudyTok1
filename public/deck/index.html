@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko">
-<head>
-<base href="/deck/">
+<head><base href="/deck/">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTML PPT 디자인 초안</title>
@@ -363,31 +362,41 @@ td b{font-weight:800}
 #p10 .rq{font-size:32px}
 
 /* 아키텍처 */
-#parch h2{font-size:76px}
-#parch .aflow{display:grid;grid-template-columns:1fr 60px 1fr 60px 1.55fr 60px 1fr;align-items:stretch;margin-top:46px}
-#parch .ast{background:var(--gray,#F2F4F7);border-radius:30px;padding:28px 28px 26px;display:flex;flex-direction:column;gap:11px}
-#parch .ast.ai{background:#EAF2FC}
-#parch .an{display:flex;align-items:center;gap:14px;font-size:21px;font-weight:800;color:var(--blue);letter-spacing:.3px}
-#parch .an span{width:40px;height:40px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:22px}
-#parch .ast h3{margin:2px 0 4px;font-size:38px;font-weight:850;letter-spacing:-1.2px;color:var(--ink)}
-#parch .ast p{margin:0;font-size:24px;line-height:1.42;color:var(--body);font-weight:550}
-#parch .ast p b{color:var(--ink);font-weight:800}
-#parch .aic{height:80px;display:flex;align-items:center}
-#parch .aarr{display:flex;align-items:center;justify-content:center}
-#parch .aarr svg{width:50px;height:50px}
-#parch .aduo{display:flex;flex-direction:column;gap:12px;margin-top:2px}
-#parch .am{background:#fff;border-radius:20px;padding:16px 20px;border:2px solid #9CC0FA}
-#parch .at{font-size:19px;font-weight:800;color:var(--blue);letter-spacing:.3px}
-#parch .ak{font-size:29px;font-weight:850;letter-spacing:-.8px;margin:2px 0 4px;color:var(--ink)}
-#parch .am p{font-size:22px}
-#parch .adown{display:flex;justify-content:center}#parch .adown svg{width:34px;height:34px}
-#parch .adec{display:grid;grid-template-columns:1fr 60px 1fr 60px 1.55fr 60px 1fr;margin-top:22px}
-#parch .ad{border-top:4px solid var(--ink);padding-top:14px}
-#parch .ah{font-size:19px;font-weight:800;color:var(--mute);letter-spacing:.4px;margin-bottom:6px}
-#parch .av{font-size:26px;font-weight:800;line-height:1.35;letter-spacing:-.6px;color:var(--ink)}
-#parch .av em{font-style:normal;color:var(--blue)}
-#parch .aso{display:flex;align-items:center;gap:22px;margin-top:auto;font-size:34px;font-weight:700}
-#parch .aso span{flex:none;font-size:21px;font-weight:800;color:#fff;background:var(--ink);border-radius:999px;padding:8px 18px}
+#parch .ar3{flex:1;display:grid;grid-template-columns:520px 120px 1fr 120px 470px;align-items:center;margin-top:10px}
+#parch .z{display:flex;flex-direction:column;align-items:center}
+#parch .zl{margin:26px 0 0;font-size:40px;font-weight:800;letter-spacing:-1px;color:var(--ink)}
+#parch .zl em{font-style:normal;color:var(--blue)}
+#parch .zs{margin:10px 0 0;font-size:28px;font-weight:700;color:var(--body);display:flex;align-items:center;gap:12px}
+#parch .adot{width:16px;height:16px;border-radius:50%;background:var(--blue);display:inline-block;animation:rbp 1s ease-in-out infinite}
+#parch .pdfs{position:relative;width:480px;height:480px}
+#parch .pdfs img{position:absolute;left:50%;top:50%;width:330px;margin:-117px 0 0 -165px;border-radius:8px;background:#fff;box-shadow:0 14px 34px -12px rgba(10,40,90,.35),0 0 0 1px #DDE3EA;transform:translate(var(--x),var(--y)) rotate(var(--r))}
+.cur#parch .pdfs img{animation:pdfin .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.35s + var(--k)*.09s)}
+@keyframes pdfin{from{opacity:0;transform:translate(calc(var(--x) - 60px),calc(var(--y) + 40px)) rotate(0deg)}}
+#parch .rbs{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 18px}
+#parch .rb{display:flex;flex-direction:column;align-items:center;color:#C9D1DB}
+#parch .rb svg{width:78px;height:88px}
+#parch .rb .eye{fill:#fff}#parch .rb .ant{fill:#C9D1DB}
+#parch .rb b{font-size:17px;font-weight:800;color:#A7B0BA;margin-top:2px}
+#parch .rb.on{color:var(--blue)}#parch .rb.on .ant{fill:#FFD43B}#parch .rb.on .eye{fill:#FFD43B}#parch .rb.on b{color:var(--blue)}
+.cur#parch .rb{animation:rbin .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.8s + var(--i)*.05s)}
+.cur#parch .rb.on svg{animation:rbw .9s ease-in-out infinite;animation-delay:calc(var(--i)*.15s)}
+@keyframes rbin{from{opacity:0;transform:scale(.4)}}
+@keyframes rbw{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes rbp{50%{opacity:.25}}
+#parch .aflw{width:120px;height:40px;overflow:visible}
+#parch .aflw path{fill:none;stroke:var(--blue);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+#parch .aflw path:first-child{stroke-dasharray:14 12}
+.cur#parch .aflw path:first-child{animation:flw .8s linear infinite}
+@keyframes flw{to{stroke-dashoffset:-26}}
+#parch .phs{position:relative;width:440px;height:470px}
+#parch .phs .ph{position:absolute;width:200px;top:30px}
+#parch .phs .ph:nth-child(1){left:0;transform:rotate(-7deg)}
+#parch .phs .ph:nth-child(2){left:120px;top:0;z-index:2}
+#parch .phs .ph:nth-child(3){left:240px;transform:rotate(7deg)}
+.cur#parch .phs .ph{animation:phin .55s cubic-bezier(.2,.8,.2,1) both}
+.cur#parch .phs .ph:nth-child(1){animation-delay:1.5s}.cur#parch .phs .ph:nth-child(2){animation-delay:1.75s}.cur#parch .phs .ph:nth-child(3){animation-delay:2s}
+@keyframes phin{from{opacity:0;translate:0 60px}}
+@media (prefers-reduced-motion:reduce){.cur#parch *{animation:none!important}}
 /* 감사 */
 #pthx{align-items:center;justify-content:center;text-align:center}
 #pthx .ty{font-size:150px;font-weight:850;letter-spacing:-5px;margin:0;line-height:1.1}
@@ -397,6 +406,15 @@ td b{font-weight:800}
 #pthx .tq p{margin:0;font-size:30px;color:var(--body);font-weight:600;line-height:1.5}
 #pthx .tq b{color:var(--blue);font-weight:800;font-size:38px}
 #pthx .tteam{white-space:nowrap;margin-top:56px;font-size:28px;color:var(--mute);font-weight:600}
+
+/* 로비 음악 버튼 */
+#p7 .lbcr{position:absolute;right:500px;bottom:34px;margin:0;font-size:15px;color:#9aa0a6}
+#p7 .lobby{position:absolute;right:500px;bottom:70px;z-index:5;display:flex;align-items:center;gap:14px;padding:18px 30px 18px 22px;border-radius:999px;border:2px solid rgba(0,0,0,.12);background:#fff;color:#111;font-family:inherit;font-size:28px;font-weight:700;line-height:1;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.12);transition:transform .15s,background .2s,color .2s}
+#p7 .lobby:hover{transform:translateY(-2px)}
+#p7 .lobby .lbi{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--blue);color:#fff;font-size:26px}
+#p7 .lobby.on{background:var(--blue);color:#fff;border-color:transparent}
+#p7 .lobby.on .lbi{background:#fff;color:var(--blue);animation:lbpulse 1.7s ease-in-out infinite}
+@keyframes lbpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
 </style>
 </head>
 <body>
@@ -412,8 +430,8 @@ td b{font-weight:800}
   </div>
   <div class="cv">
     <div class="pdf a" style="--d:2"><b>PDF</b><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="ph a" style="--d:4"><img src="img/shorts-card.jpg" alt="StudyTok 쇼츠 화면: 인질 개념 카드"></div>
-    <div class="float a" style="--d:6;left:60px;top:600px;color:var(--blue)">원문 p.3</div>
+    <div class="ph a" style="--d:4"><img src="img/app-card-nobar.jpg" alt="StudyTok 개념 카드 화면: 9강 EOQ"></div>
+    <div class="float a" style="--d:6;left:60px;top:600px;color:var(--blue)">원문 p.17</div>
     <div class="float a" style="--d:7;right:-70px;top:200px">바로 퀴즈</div>
   </div>
 </section>
@@ -515,7 +533,7 @@ td b{font-weight:800}
 
 
 <!-- 8 작동 방식 -->
-<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="2쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(9·10쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
+<section class="s" id="pmap" data-ch="2" data-who="김석휘" data-sec="30" data-notes="2쪽 그림을 지도로: 같은 손동작, 왼쪽은 아무거나 오른쪽은 내 시험 범위|세로: 내 강의 PDF냐, 남이 올린 콘텐츠냐 · 가로: 앉아서 길게 보냐, 숏폼처럼 넘기냐 (둘 다 화면만 보면 확인되는 사실)|위 왼쪽(교재·유니브·NotebookLM): 내 범위지만 앉아서|아래 오른쪽(릴스·지식 숏폼): 넘기지만 내 범위 아님 → 숏폼으로 배우려는 수요는 이미 있다|위 오른쪽: Scrolled 가장 가깝다고 인정(같은 칸 = 수요 신호) · 차이는 형식: Scrolled가 인스타 피드라면 우리는 릴스|빈자리: 내 범위 × 숏폼 칸은 Scrolled 정도, 숏폼 21분은 아직 아무도 공부로 안 잡음|수요: 유니브 AI 가입 62만(회사 주장) · 유료 월 9,900원|NotebookLM은 7월에 Gemini Notebook으로 이름이 바뀜, 익숙한 이름으로 표기|“교재 대신?” 질문 오면: 아니다, 교재 정독 후 복습용으로 숏폼 + 퀴즈|“Scrolled가 숏폼으로 바꾸면?”: 형식은 베낄 수 있다, 인정 → 원가: 우리는 편당 $6~8 영상 대신 카드를 골라 자료 1개 487~592원 실측(8·9쪽), 그래서 4,900원 팩이 가능 → 돈 버는 방식: 무료 피드+구독은 오래 붙잡아야, 우리는 시험 때 크레딧이라 끝내게 해야 → 시립대 거점부터 · “한국어 미지원”은 말하지 않기(확인 전)">
   <p class="eb a"><i>Positioning.</i> <b>Where nobody stood.</b></p>
   <h2 class="a" style="--d:1">손은 숏폼처럼, <b>남는 건 시험 범위</b></h2>
   <div class="row" style="gap:56px;margin-top:40px;flex:1;align-items:flex-start">
@@ -539,63 +557,14 @@ td b{font-weight:800}
   </div>
 </section>
 
-<!-- 아키텍처 -->
-<section class="s" id="parch" data-ch="3" data-who="지현우" data-sec="45" data-notes="시연 전에 뒤에서 무엇이 도는지 한 장으로|1 폰: PDF 글자는 폰 안에서 뽑는다, 파일은 서버로 안 보냄|2 서버(Vercel): API 키는 서버에만, IP당 하루 150회|3 AI: Opus가 한 번 설계, Haiku가 개념마다 10개 동시에 제작|4 폰: 만들어지는 대로 도착, 퀴즈 → 3장 뒤 → 1·3·7일 복습|(클릭) 아래 줄은 사람이 정한 것: 저작권, 보안, 비용, 로그인 없음|한 줄: AI는 속도, 비용·보안·저작권은 우리가 정함">
-  <p class="eb a"><i>Architecture.</i> <b>어떻게 돌아가나</b></p>
-  <h2 class="a" style="--d:1">PDF 한 개가 <b>숏폼</b>이 되기까지</h2>
-<div class="aflow">
- <div class="a ast" style="--d:2">
-  <div class="an"><span>1</span>내 폰 · 브라우저</div>
-  <div class="aic"><svg width="56" height="80" viewBox="0 0 56 80"><rect x="3" y="3" width="50" height="74" rx="10" fill="#fff" stroke="#191F28" stroke-width="4"/><rect x="13" y="18" width="30" height="5" rx="2" fill="#0A5FC4"/><rect x="13" y="29" width="24" height="5" rx="2" fill="#9CC0FA"/><rect x="13" y="40" width="28" height="5" rx="2" fill="#9CC0FA"/><rect x="13" y="51" width="20" height="5" rx="2" fill="#9CC0FA"/></svg></div>
-  <h3>자료 읽기</h3>
-  <p>PDF·워드·사진을 고르면 <b>폰 안에서</b> 쪽마다 글자를 뽑아요 (pdf.js)</p>
-  <p>그림 위주 쪽만 그림으로 보내요</p>
- </div>
- <div class="a aarr" style="--d:3"><svg viewBox="0 0 52 52"><path d="M6 26h34M28 13l13 13-13 13" fill="none" stroke="#0A5FC4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
- <div class="a ast" style="--d:4">
-  <div class="an"><span>2</span>우리 서버 · Vercel</div>
-  <div class="aic"><svg width="80" height="76" viewBox="0 0 80 76"><rect x="4" y="4" width="72" height="30" rx="8" fill="#fff" stroke="#191F28" stroke-width="4"/><rect x="4" y="42" width="72" height="30" rx="8" fill="#fff" stroke="#191F28" stroke-width="4"/><circle cx="20" cy="19" r="5" fill="#0A5FC4"/><circle cx="20" cy="57" r="5" fill="#0A5FC4"/><rect x="34" y="16" width="30" height="6" rx="3" fill="#9CC0FA"/><rect x="34" y="54" width="30" height="6" rx="3" fill="#9CC0FA"/></svg></div>
-  <h3>문지기</h3>
-  <p><b>API 키는 서버에만</b> 두고 AI를 대신 불러요</p>
-  <p>한 사람(IP)당 하루 150회까지</p>
- </div>
- <div class="a aarr" style="--d:5"><svg viewBox="0 0 52 52"><path d="M6 26h34M28 13l13 13-13 13" fill="none" stroke="#0A5FC4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
- <div class="a ast ai" style="--d:6">
-  <div class="an"><span>3</span>AI · 두 단계로 나눠 만들기</div>
-  <div class="aduo">
-   <div class="am"><div class="at">설계 · 한 번</div><div class="ak">Claude Opus 5.5</div><p>자료 전체를 읽고 개념을 나눠요</p></div>
-   <div class="adown"><svg viewBox="0 0 34 34"><path d="M17 4v22M8 18l9 9 9-9" fill="none" stroke="#0A5FC4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-   <div class="am"><div class="at">제작 · 개념마다, 10개 동시에</div><div class="ak">Claude Haiku 5.5</div><p>카드 글 · SVG 그림 · 퀴즈를 만들어요 (큰 자료는 Sonnet 5.5)</p></div>
-  </div>
- </div>
- <div class="a aarr" style="--d:7"><svg viewBox="0 0 52 52"><path d="M6 26h34M28 13l13 13-13 13" fill="none" stroke="#0A5FC4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
- <div class="a ast" style="--d:8">
-  <div class="an"><span>4</span>다시 내 폰</div>
-  <div class="aic"><svg width="56" height="80" viewBox="0 0 56 80"><rect x="3" y="3" width="50" height="74" rx="10" fill="#191F28"/><rect x="11" y="14" width="34" height="40" rx="5" fill="#fff"/><path d="M28 72V60M22 65l6-6 6 6" fill="none" stroke="#FFD43B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-  <h3>넘기고 · 풀고</h3>
-  <p>만들어지는 대로 <b>바로 도착</b> (스트리밍)</p>
-  <p>숏폼 피드 → 바로 퀴즈 → 오답 3장 뒤 → 1·3·7일 복습</p>
-  <p>읽어 주는 목소리는 서버 음성, 안 되면 폰 음성</p>
- </div>
-</div>
 
-<div class="adec" data-f="1">
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av">파일은 <em>서버로 안 보냄</em><br>저작권 · 개인정보 부담을 줄임</div></div><div></div>
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av">키 노출 · 호출 폭주를<br><em>서버에서 막음</em></div></div><div></div>
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av">비싼 모델은 <em>설계만</em>, 싼 모델이 <em>대량 제작</em><br>100쪽에 약 1,000원 (실측)</div></div><div></div>
- <div class="ad"><div class="ah">사람이 정한 것</div><div class="av"><em>로그인 · DB 없음</em><br>기록은 이 폰에만</div></div>
-</div>
-
-<div class="aso a" style="--d:9"><span>한 줄</span>AI는 속도를 맡고, 비용 · 보안 · 저작권은 우리가 정했습니다</div>
-  <p class="src">기준: StudyTok 저장소 README (12/16) · 동시 10개: PR 36 · 원가: Claude 콘솔 잔액 실측, 100쪽 $0.70 ≈ 1,015원</p>
-</section>
 
 <!-- 9 시연 -->
 <section class="s" id="p7" data-ch="3" data-who="지현우" data-sec="140" data-notes="노트북 연결은 앞 팀 발표 중에|9강 EOQ: 미리 만든 시리즈로 안전하게, 새로 만들기는 대기 화면·게임까지만 라이브|마지막에 사용 기록을 열어 방금 든 실제 비용 → 다음 장 수익으로|안 열리면 시연 영상으로 바로 전환">
   <p class="eb a"><i>Live demo.</i> <b>Try it now.</b></p>
   <h2 class="a" style="--d:1">지금 <b>휴대폰으로</b> 열어 보세요</h2>
   <div class="row" style="flex:1;align-items:center;gap:90px;margin-top:20px">
-    <div class="col a" style="--d:2;align-items:center;gap:18px;flex:none"><div class="qr" style="background:#111"><img src="img/qr-demo.png" alt="studytokdemo.vercel.app QR" style="width:300px;height:300px;display:block"></div><p class="lab" style="font-size:26px">studytokdemo.vercel.app</p></div>
+    <div class="col a" style="--d:2;align-items:center;gap:18px;flex:none"><div class="qr" style="background:#111"><img src="img/qr-app.png" alt="studytokdemo.vercel.app QR" style="width:300px;height:300px;display:block"></div><p class="lab" style="font-size:26px">studytokdemo.vercel.app</p></div>
     <div class="steps4">
       <div class="a" style="--d:3"><em>0:00</em>QR로 접속 · 설치 없이 바로</div>
       <div class="a" style="--d:4"><em>0:20</em>공급사슬관리 9강(EOQ) PDF 올리기</div>
@@ -606,6 +575,8 @@ td b{font-weight:800}
     <div class="ph a" style="--d:4;width:330px;margin-left:auto"><img src="img/app-home-1218.jpg" alt="홈 화면: 예시 쇼츠와 PDF 올리기"></div>
   </div>
   <p class="src">링크가 안 열리면 1~2분 시연 영상으로 대체</p>
+  <button class="lobby" id="lobbyBtn" type="button" aria-pressed="false"><span class="lbi">♪</span><span class="lbt">로비 음악</span></button>
+  <p class="lbcr">음악: Kevin MacLeod, "Bossa Antigua" (incompetech.com, CC BY 4.0)</p>
 </section>
 
 <!-- 수익 -->
@@ -643,7 +614,7 @@ td b{font-weight:800}
 </section>
 
 <!-- 11 AI 협업 -->
-<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: 문제 → 해결 → 결과, 네 가지 고생|비용: Opus로 설계·구현하니 쇼츠 1편 147원, 목표는 10원 → 디자인 템플릿을 미리 만들고 제작은 Haiku로 → 1편 약 3원|시간: PDF를 다 읽어야 첫 편이 나옴 → 쪽마다 AI 작가를 붙여 10명이 동시에(한 명 약 3원이라 가능) → 실제 PDF로 20초에 6편|기능: 쪽 단위라 한 쪽에 몰린 개념이 빠짐 → 개념부터 세고 개념마다 1편 → 개념 하나 = 쇼츠 하나, 빠짐없이|재미: AI 냄새, 템플릿 때문에 다 똑같음 → 템플릿은 그래프·표에만, 설명은 개념마다 맞춤 → 재미는 사람이 직접 보고 판단|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
+<section class="s" id="p9" data-ch="4" data-who="이유림" data-sec="60" data-notes="표 읽는 법: 문제 → 해결 → 결과, 네 가지 고생|비용: Opus로 설계·구현하니 쇼츠 1편 147원, 목표는 10원 → 디자인 템플릿을 미리 만들고 제작은 Haiku로 → 1편 약 3원|시간: PDF를 다 읽어야 첫 편이 나옴 → 쪽마다 AI 작가를 붙여 5명이 동시에(한 명 약 3원이라 가능, 12/10엔 10명 → 발표용으로 5명 고정) → 한 편에 30초|기능: 쪽 단위라 한 쪽에 몰린 개념이 빠짐 → 개념부터 세고 개념마다 1편 → 개념 하나 = 쇼츠 하나, 빠짐없이|재미: AI 냄새, 템플릿 때문에 다 똑같음 → 템플릿은 그래프·표에만, 설명은 개념마다 맞춤 → 재미는 사람이 직접 보고 판단|AI는 빨리 만들고, 남길지 버릴지는 우리가 정함">
   <p class="eb a"><i>AI collaboration.</i> <b>Generate, then decide.</b></p>
   <h2 class="a" style="--d:1">AI가 만들고, <b>우리가 고르고 버렸다</b></h2>
   <div class="sc3 sc4">
@@ -659,9 +630,9 @@ td b{font-weight:800}
       <p class="sct">시간</p>
       <div class="sa"><p class="sl">문제</p><p>PDF를 다 읽어야<br>첫 편이 나옴</p></div>
       <div class="sdn"></div>
-      <div class="sq"><p class="sl">해결</p><p>쪽마다 AI 작가,<br>10명이 동시에</p></div>
+      <div class="sq"><p class="sl">해결</p><p>쪽마다 AI 작가,<br>5명이 동시에</p></div>
       <div class="sdn"></div>
-      <div class="so2"><p class="sl">결과</p><p>20초에 6편</p></div>
+      <div class="so2"><p class="sl">결과</p><p>30초에 1편</p></div>
     </div>
     <div class="sc" data-f="3">
       <p class="sct">기능</p>
@@ -681,7 +652,7 @@ td b{font-weight:800}
     </div>
   </div>
   <div class="so" data-f="4" style="margin:34px 0 40px"><span>그래서</span>AI는 빨리 만들었고, 남길지 버릴지는 우리가 정했다</div>
-  <p class="src">팀 AI 사용 기록 72줄(12/10까지) · 147원: 팀 정리 · 20초 6편: PR 43 · 단계별 도구·대화 전체는 부록 B AI 사용 명세표</p>
+  <p class="src">팀 AI 사용 기록 72줄(12/10까지) · 147원: 팀 정리 · 단계별 도구·대화 전체는 부록 B AI 사용 명세표</p>
 </section>
 
 
@@ -718,7 +689,7 @@ td b{font-weight:800}
 <section class="s" id="pthx" data-ch="5" data-who="다같이" data-sec="10" data-notes="감사합니다, 다 같이 인사|QR은 지금 폰으로 바로 써 볼 수 있는 주소|질문 받기 → 부록 쪽으로 이동">
   <p class="ty a">감사합니다</p>
   <p class="tw wm a" style="--d:2">StudyT<span class="o">o</span>k</p>
-  <div class="tq a" style="--d:4"><img src="img/qr-demo.png" alt="studytokdemo.vercel.app QR"><p><b>studytokdemo.vercel.app</b><br>지금 폰으로 바로 써 보세요</p></div>
+  <div class="tq a" style="--d:4"><img src="img/qr-app.png" alt="studytokdemo.vercel.app QR"><p><b>studytokdemo.vercel.app</b><br>지금 폰으로 바로 써 보세요</p></div>
   <p class="tteam a" style="--d:6">서울시립대학교 경영학부 3조 · 지현우 · 김석휘 · 이유림 · 김연주</p>
 </section>
 
@@ -849,6 +820,19 @@ setTimeout(()=>document.getElementById('hint').style.opacity=0,4000);
 const h=/^#p(\d+)$/.exec(location.hash);go(h?Math.min(S.length-1,Math.max(0,h[1]-1)):0);play();
 addEventListener('hashchange',()=>{const m=/^#p(\d+)$/.exec(location.hash);if(m&&+m[1]-1!==i){go(+m[1]-1);play()}});
 }
+</script>
+
+<script>
+/* 로비 음악: Kevin MacLeod "Bossa Antigua" (CC BY 4.0) */
+(()=>{const b=document.getElementById('lobbyBtn');if(!b)return;const au=new Audio('img/lobby-bossa.mp3');au.loop=true;au.volume=0;let on=false,fade;
+function ramp(to,ms,done){clearInterval(fade);const from=au.volume,st=performance.now();fade=setInterval(()=>{const k=Math.min(1,(performance.now()-st)/ms);au.volume=from+(to-from)*k;if(k>=1){clearInterval(fade);done&&done()}},40)}
+function lab(t){b.querySelector('.lbt').textContent=t}
+function start(){on=true;au.play().catch(()=>{});ramp(.6,1500);b.classList.add('on');b.setAttribute('aria-pressed','true');lab('음악 끄기')}
+function stop(){if(!on)return;on=false;ramp(0,1000,()=>{if(!on)au.pause()});b.classList.remove('on');b.setAttribute('aria-pressed','false');lab('로비 음악')}
+b.addEventListener('click',e=>{e.stopPropagation();on?stop():start();b.blur()});
+b.addEventListener('keydown',e=>e.stopPropagation());
+const sec=document.getElementById('p7');new MutationObserver(()=>{if(!sec.classList.contains('cur'))stop()}).observe(sec,{attributes:true,attributeFilter:['class']});
+})();
 </script>
 </body>
 </html>
